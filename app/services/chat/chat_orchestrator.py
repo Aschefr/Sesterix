@@ -559,6 +559,14 @@ def append_recovered_actions(content: str, actions: List[Dict[str, Any]]) -> str
     return content
 
 
+def _read_context(msgs) -> Optional[str]:
+    """Ce que le modèle a lu pour répondre (résumé, conversation, consultations) : les badges ne retiennent que ce
+    qu'il y a vu. Rien de lisible (génération interrompue avant la préparation des messages) : pas de filtre."""
+    if not msgs:
+        return None
+    return "\n".join(m.get("content") or "" for m in msgs if isinstance(m, dict) and isinstance(m.get("content"), str))
+
+
 async def _run_generation_task(
     session_id: int,
     req: ChatSendMessage,
@@ -1200,7 +1208,7 @@ async def _run_generation_task(
                     snap_y, snap_m = user_y, user_m
                 else:
                     snap_y, snap_m = detect_mentioned_month_year(_visible_answer(final_text), now_dt.year, now_dt.month, require_month=True)
-            snapshots = build_entity_snapshots(final_text, db, snap_y, snap_m)
+            snapshots = build_entity_snapshots(final_text, db, snap_y, snap_m, context=_read_context(locals().get("ollama_msgs")))
             snapshots_json = json.dumps(snapshots, ensure_ascii=False) if snapshots else None
             if snapshots:
                 await _emit(f"data: {json.dumps({'entity_snapshots': snapshots})}\n\n")
@@ -1285,7 +1293,7 @@ async def _run_generation_task(
                         snap_y, snap_m = user_y, user_m
                     else:
                         snap_y, snap_m = detect_mentioned_month_year(_visible_answer(final_text), now_dt.year, now_dt.month, require_month=True)
-                snapshots = build_entity_snapshots(final_text, db, snap_y, snap_m)
+                snapshots = build_entity_snapshots(final_text, db, snap_y, snap_m, context=_read_context(locals().get("ollama_msgs")))
                 snapshots_json = json.dumps(snapshots, ensure_ascii=False) if snapshots else None
                 clean_final_text = re.sub(r'<!--\s*TOOLS_USED:[^>]*-->\n?', '', final_text)
                 if not _done_sent or error_yielded:

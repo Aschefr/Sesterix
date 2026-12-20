@@ -155,6 +155,17 @@
     display: none;
     font-family: inherit;
 }
+/* Boutons de la fenêtre d'un badge : les écrans étroits fixent la hauteur et la ligne des boutons à 36 px, si bien
+   qu'un libellé sur deux lignes (« Gérer dans Récurrences ») sortait du bouton. Ici le bouton grandit avec son texte. */
+#aiEntityPopover .entity-popover-actions .btn {
+    height: auto !important;
+    max-height: none !important;
+    min-height: 36px !important;
+    line-height: 1.25 !important;
+    white-space: normal;
+    text-align: center;
+}
+
 #aiEntityPopover.visible {
     opacity: 1;
     transform: translateY(0) scale(1);

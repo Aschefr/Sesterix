@@ -218,8 +218,8 @@ def test_build_entity_snapshots(db_session):
     assert "account:Compte Courant" in snapshots
     assert snapshots["account:Compte Courant"]["type"] == "account"
 
-    assert "category:Alimentation" in snapshots
-    assert len(snapshots["category:Alimentation"]["recent_txs"]) == 1
+    # Même nom pour l'enveloppe et la catégorie : un seul badge, l'enveloppe (la plus précise)
+    assert "category:Alimentation" not in snapshots
 
 def test_detect_anomalies_and_duplicates_accounting_awareness(db_session):
     from datetime import date

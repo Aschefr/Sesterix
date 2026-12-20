@@ -15,6 +15,7 @@ export interface Snapshot {
     spent?:number;limit?:number;percent?:number;balance?:number;recent_txs?:ChatTransaction[];is_future?:boolean;
     balance_reconciled?:number;balance_projected?:number;account_type?:string;description?:string;amount?:number;
     frequency?:string;day_of_month?:number;category?:string;from_account?:string;to_account?:string;date_operation?:string;is_reconciled?:boolean;
+    mention?:string;
 }
 interface Cache {budgets:Budget[];accounts:Account[];categories:Category[];recurrences:Recurrence[];transactions:ChatTransaction[]}
 interface Badge {type:EntityKind;id:number;name:string;icon:string}
@@ -61,89 +62,36 @@ export const chatEntities = controllerMethods<Host & Pick<typeof chatMessageCont
         return this._entityLoadingPromise;
     },
 
+    // Badges contextuels : seuls les éléments que le serveur a retenus pour cette réponse (ceux que le modèle a lus et
+    // qu'elle cite, avec le passage exact). Sans eux (réponse en cours d'écriture), pas de badge : chercher tous les noms
+    // connus dans le texte faisait de « l'assurance habitation » un badge de la catégorie « Assurance ».
     prepareEntityMarkup(html:string, entitySnapshots:Record<string,Snapshot> | null = null):EntityReplyMarkup {
         const badges:EntityBadgeData[] = [];
-        if (!html || typeof html !== 'string') return {html,badges};
+        if (!html || typeof html !== 'string' || !entitySnapshots || typeof entitySnapshots !== 'object') return {html,badges};
 
-        // Build list of entities sorted by length descending to match longest phrases first
-        const entities:Badge[] = [];
-
-        // 1. If message has historical snapshots attached, extract all snapshot entities directly!
-        if (entitySnapshots && typeof entitySnapshots === 'object') {
-            for (const [snapKey, snapData] of Object.entries(entitySnapshots)) {
-                if (!snapData) continue;
-                let type:EntityKind = 'category';
-                let name = snapKey;
-                let id = snapData.id || 0;
-                if (snapKey.startsWith('budget:')) {
-                    type = 'budget';
-                    name = snapKey.substring(7);
-                } else if (snapKey.startsWith('account:')) {
-                    type = 'account';
-                    name = snapKey.substring(8);
-                } else if (snapKey.startsWith('category:')) {
-                    type = 'category';
-                    name = snapKey.substring(9);
-                } else if (snapKey.startsWith('recurrence:')) {
-                    type = 'recurrence';
-                    name = snapKey.substring(11);
-                } else if (snapKey.startsWith('transaction:')) {
-                    type = 'transaction';
-                    name = snapKey.substring(12);
-                }
-                if (name && name.length >= 3 && !entities.some(e => e.name.toLowerCase() === name.toLowerCase())) {
-                    let icon = '🏷️';
-                    if (type === 'budget') icon = snapData.envelope_type === 'savings' ? '🎯' : '🏷️';
-                    else if (type === 'account') icon = '🏦';
-                    else if (type === 'category') icon = '🛒';
-                    else if (type === 'recurrence') icon = '🔄';
-                    else if (type === 'transaction') icon = '💳';
-                    entities.push({
-                        type,
-                        id,
-                        name,
-                        icon,
-                    });
-                }
-            }
+        const entities:(Badge & {patterns:RegExp[]})[] = [];
+        const kinds:EntityKind[] = ['budget','account','category','recurrence','transaction'];
+        const icons:Record<EntityKind,string> = {budget:'🏷️',account:'🏦',category:'🛒',recurrence:'🔄',transaction:'💳'};
+        const escape = (value:string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const word = (value:string, flags:string) => new RegExp(`(?<![\\wÀ-ÿ])(${escape(value)})(?![\\wÀ-ÿ])`, flags);
+        for (const [snapKey, snapData] of Object.entries(entitySnapshots)) {
+            if (!snapData) continue;
+            const sep = snapKey.indexOf(':');
+            const type = kinds.find(kind => kind === snapKey.substring(0, sep)) ?? 'category';
+            const name = sep >= 0 ? snapKey.substring(sep + 1) : snapKey;
+            // Un même nom en récurrence et en opération (anciennes réponses) : un seul badge, le premier enregistré
+            if (!name || name.length < 3 || entities.some(e => e.name.toLowerCase() === name.toLowerCase())) continue;
+            // Un nom d'un seul mot n'est un badge qu'écrit tel quel : en minuscules, c'est un mot de la phrase
+            const single = !/[\s\-–—]/.test(name.trim());
+            const patterns = [word(name.trim(), single ? '' : 'i')];
+            if (snapData.mention && snapData.mention.toLowerCase() !== name.toLowerCase()) patterns.unshift(word(snapData.mention, 'i'));
+            const icon = type === 'budget' && snapData.envelope_type === 'savings' ? '🎯' : icons[type];
+            entities.push({type,id:snapData.id || 0,name,icon,patterns});
         }
-
-        // 2. Supplement with global cache or live globals
-        if (!this._entityCache || !this._entityCache.recurrences) {
-            this.loadEntityCache();
-        }
-        let budgets = this._entityCache?.budgets;
-        if (!budgets && window.BudgetsView?.statusData?.budgets) {
-            budgets = window.BudgetsView.statusData.budgets;
-        }
-        let accounts = this._entityCache?.accounts;
-        if (!accounts && window.accounts) {
-            accounts = window.accounts;
-        }
-        let categories = this._entityCache?.categories;
-        if (!categories && window.categories) {
-            categories = window.categories;
-        }
-        let recurrences = this._entityCache?.recurrences;
-        let transactions = this._entityCache?.transactions;
-
-        if (!budgets && !accounts && !categories && !recurrences && !transactions && entities.length === 0) {
-            return {html,badges};
-        }
-
-        const add = (type:EntityKind, id:number, name:string, icon:string, sameTypeOnly = false) => {
-            if (!name || name.length < 3) return;
-            const found = entities.some(e => (!sameTypeOnly || e.type === type) && e.name.toLowerCase() === name.toLowerCase());
-            if (!found) entities.push({type,id,name,icon});
-        };
-        for (const b of budgets ?? []) add('budget', b.id, b.name, b.envelope_type === 'savings' ? '🎯' : '🏷️', true);
-        for (const a of accounts ?? []) add('account', a.id, a.name, '🏦', true);
-        for (const c of categories ?? []) add('category', typeof c === 'string' ? 0 : c.id, typeof c === 'string' ? c : c.name, '🛒');
-        for (const r of recurrences ?? []) add('recurrence', r.id, r.description, '🔄');
-        for (const tx of transactions ?? []) add('transaction', tx.id, tx.description, '💳');
-
         if (entities.length === 0) return {html,badges};
         entities.sort((a, b) => b.name.length - a.name.length);
+        const exactNames = new Set(Object.entries(entitySnapshots).flatMap(([key, snap]) =>
+            [key.substring(key.indexOf(':') + 1), snap?.mention ?? ''].map(value => value.trim().toLowerCase()).filter(Boolean)));
 
         // Safe DOM parsing & text replacement
         try {
@@ -158,7 +106,9 @@ export const chatEntities = controllerMethods<Host & Pick<typeof chatMessageCont
                 if (node instanceof Element) {
                     const tag = node.tagName.toLowerCase();
                     const isHeadingTag = tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6' || tag === 'th';
-                    const isPseudoHeading = (tag === 'strong' || tag === 'b') && (
+                    // Un gras qui est exactement le nom d'un élément cité (« **Divers et Imprévus** : … ») reste un badge
+                    const boldText = (node.textContent || '').trim().replace(/\s*:$/, '').toLowerCase();
+                    const isPseudoHeading = (tag === 'strong' || tag === 'b') && !exactNames.has(boldText) && (
                         /^\s*(?:\d+[\.\)]|[A-ZÀ-ÿ\s]{4,}|[^\n\r]{15,}:?\s*$)/.test(node.textContent || '') ||
                         (node.textContent && node.textContent.trim().length > 25)
                     );
@@ -179,9 +129,7 @@ export const chatEntities = controllerMethods<Host & Pick<typeof chatMessageCont
                     if (!text || !text.trim()) return;
 
                     for (const ent of entities) {
-                        const escapedName = ent.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                        const regex = new RegExp(`(?<![\\wÀ-ÿ])(${escapedName})(?![\\wÀ-ÿ])`, 'i');
-                        const match = text.match(regex);
+                        const match = ent.patterns.map(regex => text.match(regex)).find(Boolean);
                         if (match) {
                             const matchIndex = match.index ?? 0;
                             const matchStr = match[0];

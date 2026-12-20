@@ -9,6 +9,8 @@ d'une ancienne conversation.
 import json
 import logging
 import calendar
+import re
+import unicodedata
 from datetime import date
 from typing import Optional
 from sqlalchemy.orm import Session
@@ -18,108 +20,136 @@ from app.models import Transaction, Account, Category, Budget, BudgetAllocation,
 logger = logging.getLogger(__name__)
 
 
-def build_entity_snapshots(final_text: str, db: Session, year: int, month: int) -> dict:
-    """
-    Détecte les noms d'entités (budgets, comptes, catégories, récurrences, transactions)
-    mentionnés dans le texte de la réponse IA et capture leur état financier actuel.
+# Mots qui ne distinguent pas un élément d'un autre : « CA Assurance - Habitation » se reconnaît à « assurance habitation »
+_STOPWORDS = {"de", "du", "des", "la", "le", "les", "et", "d", "l", "a", "au", "aux", "pour", "en", "sur", "par", "un", "une"}
+# À même passage dans le texte, l'élément le plus précis l'emporte : un prélèvement plutôt que sa catégorie
+_PRIORITY = {"recurrence": 0, "budget": 1, "transaction": 2, "account": 3, "category": 4}
 
-    Args:
-        final_text: Texte brut de la réponse de l'IA (après traitement Markdown).
-        db: Session SQLAlchemy.
-        year: Année courante (au moment de la génération).
-        month: Mois courant (au moment de la génération).
+
+def _fold(text: str) -> str:
+    """Minuscules sans accents, caractère pour caractère : les positions restent celles du texte d'origine."""
+    return "".join((unicodedata.normalize("NFKD", c)[:1] or c).lower() for c in text)
+
+
+def _tokens(name: str) -> list:
+    """Mots qui distinguent le nom : sans liaisons ni sigles courts (« CA »)."""
+    return [w for w in re.findall(r"[^\W_]+", _fold(name)) if w not in _STOPWORDS and not (len(w) <= 2 and w.isalpha())]
+
+
+def _phrase_regex(words: list) -> str:
+    """Les mots dans l'ordre, séparés par des espaces, tirets, apostrophes ou liaisons (« assurance de l'habitation »)."""
+    gap = r"(?:[\s\-–—'’.,/]+(?:(?:" + "|".join(sorted(_STOPWORDS, key=len, reverse=True)) + r")[\s'’]+)*)"
+    return r"(?<![^\W_])" + gap.join(re.escape(w) for w in words) + r"(?![^\W_])"
+
+
+def _find_mentions(text: str, entities: list) -> list:
+    """Passages du texte qui désignent un élément : (début, fin, type, nom, objet).
+
+    - le nom entier, sans tenir compte des accents ni des majuscules ;
+    - un nom d'un seul mot (« Assurance », « Divers ») seulement écrit tel quel, majuscule comprise : en minuscules,
+      c'est un mot courant de la phrase (« l'assurance habitation »), pas la catégorie ;
+    - une partie distinctive d'au moins deux mots d'un nom plus long, si elle ne désigne qu'un seul élément
+      (« assurance habitation » → « CA Assurance - Habitation ») ;
+    - le passage le plus long l'emporte, puis l'élément le plus précis.
+    """
+    folded = _fold(text)
+    found = []
+    phrase_owners = {}
+    for kind, name, obj in entities:
+        words = _tokens(name)
+        for n in range(2, len(words) + 1):
+            for i in range(len(words) - n + 1):
+                # Un même nom en récurrence et en opération reste un seul élément (la priorité choisit)
+                phrase_owners.setdefault(tuple(words[i:i + n]), set()).add(_fold(name.strip()))
+    for kind, name, obj in entities:
+        words = _tokens(name)
+        if len(re.findall(r"[^\W_]+", name)) <= 1:
+            for m in re.finditer(r"(?<![^\W_])" + re.escape(name.strip()) + r"(?![^\W_])", text):
+                found.append((m.start(), m.end(), kind, name, obj))
+            continue
+        for m in re.finditer(r"(?<![^\W_])" + re.escape(_fold(name.strip())) + r"(?![^\W_])", folded):
+            found.append((m.start(), m.end(), kind, name, obj))
+        for n in range(len(words), 1, -1):
+            for i in range(len(words) - n + 1):
+                part = tuple(words[i:i + n])
+                if len(phrase_owners.get(part, ())) != 1:
+                    continue
+                for m in re.finditer(_phrase_regex(list(part)), folded):
+                    found.append((m.start(), m.end(), kind, name, obj))
+    found.sort(key=lambda f: (-(f[1] - f[0]), _PRIORITY.get(f[2], 9), f[0]))
+    kept = []
+    for f in found:
+        if all(f[1] <= k[0] or f[0] >= k[1] for k in kept):
+            kept.append(f)
+    return sorted(kept)
+
+
+def build_entity_snapshots(final_text: str, db: Session, year: int, month: int, context: Optional[str] = None) -> dict:
+    """
+    Détecte les éléments financiers (enveloppes, comptes, catégories, récurrences, opérations) cités dans la réponse
+    affichée et capture leur état au moment de la réponse, pour les badges de la conversation.
+
+    context : ce que le modèle a lu pour répondre (résumé, conversation, résultats des consultations). Donné, seuls les
+    éléments qui y figurent deviennent des badges : ceux dont la réponse parle vraiment, pas un mot qui ressemble
+    par hasard au nom d'une catégorie.
 
     Returns:
-        Dict sérialisable en JSON avec les snapshots, clé = "type:name".
+        Dict sérialisable en JSON, clé = "type:nom" ; chaque snapshot porte « mention », le passage exact du texte.
     """
     from app.services.chat.thinking import without_thinking
     # Les entités viennent de la réponse affichée, pas du raisonnement du modèle
     final_text = without_thinking(final_text, unclosed=True)
     if not final_text or not final_text.strip():
         return {}
+    # Les suggestions et les cartes ne sont pas du texte affiché avec des badges
+    final_text = re.sub(r"```(?:suggestions|action|json)[\s\S]*?(?:```|$)", " ", final_text)
 
-    text_lower = final_text.lower()
-    snapshots = {}
-
+    entities = []
     try:
-        # ── 1. Budgets ────────────────────────────────────────────────────────
-        try:
-            budgets = _get_all_budgets_with_status(db, year, month)
-            for b in budgets:
-                if b.get("name") and b["name"].lower() in text_lower:
-                    key = f"budget:{b['name']}"
-                    if key not in snapshots:
-                        snap = _snapshot_budget(db, b, year, month)
-                        if snap:
-                            snapshots[key] = snap
-        except Exception as e:
-            logger.warning(f"[Snapshot] Erreur budgets: {e}")
-
-        # ── 2. Comptes bancaires ──────────────────────────────────────────────
-        try:
-            accounts = db.query(Account).all()
-            for acc in accounts:
-                if acc.name and acc.name.lower() in text_lower:
-                    key = f"account:{acc.name}"
-                    if key not in snapshots:
-                        snap = _snapshot_account(db, acc)
-                        if snap:
-                            snapshots[key] = snap
-        except Exception as e:
-            logger.warning(f"[Snapshot] Erreur comptes: {e}")
-
-        # ── 3. Catégories ─────────────────────────────────────────────────────
-        try:
-            categories = db.query(Category).all()
-            for cat in categories:
-                if cat.name and len(cat.name) >= 3 and cat.name.lower() in text_lower:
-                    key = f"category:{cat.name}"
-                    if key not in snapshots:
-                        snap = _snapshot_category(db, cat, year, month)
-                        if snap:
-                            snapshots[key] = snap
-        except Exception as e:
-            logger.warning(f"[Snapshot] Erreur catégories: {e}")
-
-        # ── 4. Récurrences & Abonnements ─────────────────────────────────────
-        try:
-            recurrences = db.query(RecurrenceTemplate).filter(
-                (RecurrenceTemplate.is_closed == False) | (RecurrenceTemplate.is_closed == None)
-            ).all()
-            for r in recurrences:
-                if r.description and len(r.description) >= 3 and r.description.lower() in text_lower:
-                    key = f"recurrence:{r.description}"
-                    if key not in snapshots:
-                        snap = _snapshot_recurrence(db, r)
-                        if snap:
-                            snapshots[key] = snap
-        except Exception as e:
-            logger.warning(f"[Snapshot] Erreur récurrences: {e}")
-
-        # ── 5. Opérations & Transactions ─────────────────────────────────────
-        try:
-            start_date = date(year, month, 1)
-            end_date = date(year, month, calendar.monthrange(year, month)[1])
-            month_txs = db.query(Transaction).filter(
-                Transaction.date_operation >= start_date,
-                Transaction.date_operation <= end_date,
-            ).all()
-            recent_txs = db.query(Transaction).order_by(Transaction.id.desc()).limit(150).all()
-            candidate_txs = {t.id: t for t in (month_txs + recent_txs)}.values()
-
-            for t in candidate_txs:
-                desc = (t.description or "").strip()
-                if desc and len(desc) >= 4 and not desc.isdigit() and desc.lower() in text_lower:
-                    key = f"transaction:{desc}"
-                    if key not in snapshots:
-                        snap = _snapshot_transaction(db, t)
-                        if snap:
-                            snapshots[key] = snap
-        except Exception as e:
-            logger.warning(f"[Snapshot] Erreur transactions: {e}")
-
+        budgets = {b["name"]: b for b in _get_all_budgets_with_status(db, year, month) if b.get("name")}
+        entities += [("budget", n, b) for n, b in budgets.items()]
     except Exception as e:
-        logger.error(f"[Snapshot] Erreur générale build_entity_snapshots: {e}")
+        logger.warning(f"[Snapshot] Erreur budgets: {e}")
+    try:
+        entities += [("account", a.name, a) for a in db.query(Account).all() if a.name and len(a.name) >= 3]
+        entities += [("category", c.name, c) for c in db.query(Category).all() if c.name and len(c.name) >= 3]
+        entities += [("recurrence", r.description, r) for r in db.query(RecurrenceTemplate).filter(
+            (RecurrenceTemplate.is_closed == False) | (RecurrenceTemplate.is_closed == None)  # noqa: E712
+        ).all() if r.description and len(r.description) >= 3]
+        start_date = date(year, month, 1)
+        end_date = date(year, month, calendar.monthrange(year, month)[1])
+        month_txs = db.query(Transaction).filter(Transaction.date_operation >= start_date,
+                                                 Transaction.date_operation <= end_date).all()
+        recent_txs = db.query(Transaction).order_by(Transaction.id.desc()).limit(150).all()
+        seen_tx = set()
+        for t in {t.id: t for t in (month_txs + recent_txs)}.values():
+            desc = (t.description or "").strip()
+            if desc and len(desc) >= 4 and not desc.isdigit() and desc.lower() not in seen_tx:
+                seen_tx.add(desc.lower())
+                entities.append(("transaction", desc, t))
+    except Exception as e:
+        logger.warning(f"[Snapshot] Erreur entités: {e}")
+
+    ctx = _fold(context) if context else None
+    snapshots = {}
+    for start, end, kind, name, obj in _find_mentions(final_text, entities):
+        key = f"{kind}:{name}"
+        # Un élément que le modèle n'a jamais vu ne peut pas être celui dont il parle. Le filtre vient après le
+        # choix des passages : « Assurance » dans « CA Assurance - Habitation » reste le nom entier, pas la catégorie
+        if key in snapshots or (ctx is not None and _fold(name.strip()) not in ctx):
+            continue
+        try:
+            snap = {"budget": lambda: _snapshot_budget(db, obj, year, month),
+                    "account": lambda: _snapshot_account(db, obj),
+                    "category": lambda: _snapshot_category(db, obj, year, month),
+                    "recurrence": lambda: _snapshot_recurrence(db, obj),
+                    "transaction": lambda: _snapshot_transaction(db, obj)}[kind]()
+        except Exception as e:
+            logger.warning(f"[Snapshot] Erreur {key}: {e}")
+            snap = None
+        if snap:
+            snap["mention"] = final_text[start:end]
+            snapshots[key] = snap
 
     logger.debug(f"[Snapshot] {len(snapshots)} entités snapshotées pour {year}-{month:02d}")
     return snapshots

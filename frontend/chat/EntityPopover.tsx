@@ -58,9 +58,10 @@ export function EntityPopover({data,close,money,t,runAction=(run)=>run()}:{data:
                 <span style={{display:b ? 'block' : undefined,fontWeight:field.weight || 600,color:field.color || main}}>{field.value}</span></div>)}</div>}
         {!!data.recent?.length && <RecentOperations items={data.recent} detailed={kind==='category'} money={money} title={t('chat_entity_recent_txs')}/>}
         {data.empty && <div style={{fontSize:11,color:muted,margin:'10px 0',fontStyle:'italic'}}>{data.empty}</div>}
-        <div style={{display:'flex',gap:8,marginTop:b || kind==='category' ? 12 : undefined}}>{actions.map((action,i)=>
+        {/* Chaque bouton prend la largeur de son libellé ; trop long, il passe sur deux lignes dans le bouton (chat.css) */}
+        <div className="entity-popover-actions" style={{display:'flex',gap:8,marginTop:b || kind==='category' ? 12 : undefined}}>{actions.map((action,i)=>
             <button type="button" key={i} className={'btn btn-'+(i ? 'secondary' : 'primary')} onClick={()=>runAction(action.run)}
-                style={{flex:actions.length>1 || kind==='transaction' ? 1 : undefined,width:actions.length===1 && kind!=='transaction' ? '100%' : undefined,padding:'6px 8px',fontSize:11,borderRadius:6}}>{action.label}</button>)}</div></>;
+                style={{flex:actions.length>1 || kind==='transaction' ? '1 1 auto' : undefined,width:actions.length===1 && kind!=='transaction' ? '100%' : undefined,padding:'6px 8px',fontSize:11,borderRadius:6}}>{action.label}</button>)}</div></>;
 }
 
 export function EntityLoading({kind,name,t}:{kind:EntityKind;name:string;t(key:string):string}) {

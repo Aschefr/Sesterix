@@ -82,6 +82,55 @@ def test_build_entity_snapshots_includes_recurrence_and_transaction(test_db):
     assert tx_snap["category"] == "Automobile"
 
 
+def _badge_data(db):
+    from app.models import Category
+    acc = Account(name="Compte Courant Test", type="checking", initial_balance=1000.0)
+    db.add(acc)
+    db.commit()
+    db.add_all([
+        Category(name="Assurance", type="expense_fixed"),
+        Category(name="Divers", type="expense_var"),
+        RecurrenceTemplate(description="CA Assurance - Habitation", amount=50.93, category="Assurance",
+                           frequency="Monthly", day_of_month=22, type="expense_fixed", from_account_id=acc.id),
+        RecurrenceTemplate(description="CA Assurance - Auto", amount=70.92, category="Assurance",
+                           frequency="Monthly", day_of_month=25, type="expense_fixed", from_account_id=acc.id),
+    ])
+    db.commit()
+
+
+def test_badges_partial_name_points_to_the_precise_item(test_db):
+    """« l'assurance habitation » désigne le prélèvement, pas la catégorie « Assurance » (conversation de prod du 20/12)."""
+    _badge_data(test_db)
+    text = "Les primes augmentent : l'assurance habitation passe à 50,93 € et l'assurance auto à 70,92 €."
+    snaps = build_entity_snapshots(final_text=text, db=test_db, year=2026, month=12)
+    assert snaps["recurrence:CA Assurance - Habitation"]["mention"] == "assurance habitation"
+    assert snaps["recurrence:CA Assurance - Auto"]["mention"] == "assurance auto"
+    assert "category:Assurance" not in snaps
+
+
+def test_badges_common_word_in_lowercase_is_not_a_category(test_db):
+    _badge_data(test_db)
+    snaps = build_entity_snapshots(final_text="Quelques achats divers et une assurance à revoir.", db=test_db, year=2026, month=12)
+    assert snaps == {}
+    snaps = build_entity_snapshots(final_text="La catégorie Divers a augmenté.", db=test_db, year=2026, month=12)
+    assert list(snaps) == ["category:Divers"]
+
+
+def test_badges_only_items_the_model_read(test_db):
+    """Avec le contexte lu par le modèle, un élément qu'il n'a pas vu ne devient pas un badge."""
+    _badge_data(test_db)
+    text = "« CA Assurance - Habitation » et « CA Assurance - Auto » sont prélevées ce mois-ci."
+    snaps = build_entity_snapshots(final_text=text, db=test_db, year=2026, month=12,
+                                   context="Prochains prélèvements : 'CA Assurance - Auto' 70.92 le 2026-12-25")
+    assert list(snaps) == ["recurrence:CA Assurance - Auto"]
+
+
+def test_badges_ignore_suggestions_block(test_db):
+    _badge_data(test_db)
+    text = "Rien à signaler.\n```suggestions\n- Voir CA Assurance - Auto\n```"
+    assert build_entity_snapshots(final_text=text, db=test_db, year=2026, month=12) == {}
+
+
 def _fake_ollama(monkeypatch, response_message, seen, json_answers=()):
     """Ollama simulé : répond à la relance avec le message donné (appels d'outils), puis aux demandes en JSON
     structuré (paramètre format) avec json_answers, dans l'ordre."""
