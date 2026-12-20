@@ -1,11 +1,11 @@
 {
     "platforms":  {
                       "windows-x86_64":  {
-                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RDFKL3hkRTc0VTF6ajRqcDFEUzc1cTVGODdNZ2hFcHNPSmVXQnIrNS9zZjh3ME50dm1mOG9ISk5kdmpJTWR4cmNyTlVhN3M2L0FrYXdiakpDcDh2aEFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Njc2NDQyCWZpbGU6U2VzdGVyaXhfMS4yMS4yX3g2NF9mci1GUi5tc2kKZWRvUnZWTXNHWmk4VFpYOHVYazJGMm50MmRzeWJ5TkVTeU1sOXFIdGgycUFDVDhVMW9SVVdCNi9JcXNkTjVGcUZtK1pWanZtTUY5Wm04dmc1aXZhQXc9PQo=",
-                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.21.2/Sesterix_1.21.2_x64_fr-FR.msi"
+                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RDYzaTh6RWlac2h0dERCWHNsc3kvS3hlNmc4dDhoZFpTbW9aYmwyYVJrdXRxRVdoOXRjZnpRbXZNeVVkNXY2YkNtb3ZYOE41TlgxUFdxTmdpN2FDOWc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzYxNDkzCWZpbGU6U2VzdGVyaXhfMS4yMi4wX3g2NF9mci1GUi5tc2kKNUgzalVMcXp0V2JVQmJHc3cvczNXVlZyaExFVnpNaU1rUGFtYzRVLyszeGxOSWtOYThIdmVYcGFldWRiK3U3Wm9Nc05HVDloUklhODRmcDYzUklCRGc9PQo=",
+                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.22.0/Sesterix_1.22.0_x64_fr-FR.msi"
                                          }
                   },
-    "pub_date":  "2026-12-19T10:34:03Z",
-    "version":  "1.21.2",
-    "notes":  "Mises a jour Windows : nouveau fichier latest-v2.json (pont vers la nouvelle cle) ; le moteur reste en marche quand une mise a jour echoue"
+    "pub_date":  "2026-12-20T10:11:33Z",
+    "version":  "1.22.0",
+    "notes":  "Assistant : periode serree et badges contextuels"
 }
