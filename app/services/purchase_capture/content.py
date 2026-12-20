@@ -20,6 +20,7 @@ _TEXT = {
         "totals_none": "La capture n'affiche pas le prix des articles : chaque commande est cherchée sur son total.",
         "nothing": "Aucun achat lisible sur cette capture. Une capture plus nette, ou recadrée sur la commande, aide la lecture.",
         "summary": "{matched} débit(s) retrouvé(s) à confirmer, {other} à vérifier.",
+        "ocr": "Lu sans IA, à partir du texte de la capture : les noms d'articles peuvent être approximatifs, le libellé actuel est donc gardé par défaut.",
     },
     "en": {
         "default_prompt": "Link these purchases to my accounts",
@@ -29,6 +30,7 @@ _TEXT = {
         "totals_none": "The screenshot shows no item prices: each order is searched by its total.",
         "nothing": "No readable purchase on this screenshot. A sharper screenshot, or one cropped to the order, helps.",
         "summary": "{matched} payment(s) found to confirm, {other} to check.",
+        "ocr": "Read without AI, from the screenshot's text: item names may be approximate, so the current label is kept by default.",
     },
 }
 
@@ -51,6 +53,8 @@ def reply_content(cards: List[dict], orders: int, lang: str) -> str:
               else "totals_none")
     lines = [text(lang, "read", orders=orders, items=items) + " " + text(lang, totals),
              text(lang, "summary", matched=matched, other=len(cards) - matched)]
+    if any(card.get("source") == "ocr" for card in cards):
+        lines.append(text(lang, "ocr"))
     block = json.dumps({"cards": cards}, ensure_ascii=False)
     return "\n\n".join(lines) + f"\n\n```purchase\n{block}\n```"
 

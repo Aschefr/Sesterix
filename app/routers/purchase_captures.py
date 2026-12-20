@@ -1,4 +1,5 @@
 """Captures d'achats envoyées à l'assistant : lecture + propositions, puis application d'une proposition."""
+import json
 from typing import List, Optional
 from urllib.parse import unquote
 
@@ -37,8 +38,9 @@ def _user_name(request: Request, db: Session) -> Optional[str]:
 
 @router.post("")
 async def send_captures(session_id: int = Form(...), prompt: str = Form(""), lang: str = Form("fr"),
-                        files: List[UploadFile] = File(...), db: Session = Depends(get_db)):
-    """Lit les captures et ajoute à la conversation le message de l'utilisateur et les propositions."""
+                        ocr: str = Form(""), files: List[UploadFile] = File(...), db: Session = Depends(get_db)):
+    """Lit les captures et ajoute à la conversation le message de l'utilisateur et les propositions.
+    `ocr` : liste JSON du texte lu sur l'appareil pour chaque image."""
     if len(files) > MAX_CAPTURES:
         raise _error(CaptureError("capture_err_count", max=MAX_CAPTURES))
     images = []
@@ -46,7 +48,12 @@ async def send_captures(session_id: int = Form(...), prompt: str = Form(""), lan
         data = await upload.read(MAX_IMAGE_BYTES + 1)
         images.append(data)
     try:
-        user, reply = await run_in_threadpool(process_captures, db, session_id, images, prompt, lang)
+        texts = json.loads(ocr) if ocr else []
+    except ValueError:
+        texts = []
+    texts = [t if isinstance(t, str) else "" for t in texts] if isinstance(texts, list) else []
+    try:
+        user, reply = await run_in_threadpool(process_captures, db, session_id, images, prompt, lang, None, texts)
     except CaptureError as exc:
         raise _error(exc, 404 if exc.key == "capture_err_session" else 400)
     return {"user_message_id": user.id, "reply_message_id": reply.id}

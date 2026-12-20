@@ -4762,8 +4762,7 @@
   "capture_err_count": "Entre 1 et {max} captures par envoi.",
   "capture_err_size": "Une capture dépasse {max} Mo.",
   "capture_err_format": "Format d'image non pris en charge : PNG ou JPEG.",
-  "capture_err_ai_off": "L'assistant IA n'est pas activé ou son modèle n'est pas choisi (Configuration > IA).",
-  "capture_err_no_vision": "Le modèle {model} ne sait pas lire les images. Un modèle qui le fait, comme gemma4:e4b, est à choisir dans Configuration > IA.",
+  "capture_err_no_text": "Le texte de la capture n'a pas pu être lu sur cet appareil, et aucun modèle d'IA qui lit les images n'est réglé (Configuration > IA). Une capture plus nette, ou recadrée sur la commande, aide la lecture.",
   "capture_err_ollama": "Ollama n'a pas pu lire la capture : {detail}",
   "capture_err_card": "Cette proposition ne peut pas s'appliquer à cette opération.",
   "capture_err_category": "Cette catégorie n'existe plus.",
@@ -4772,5 +4771,6 @@
   "capture_label_items": "d'après les articles de la capture",
   "capture_label_current": "libellé actuel, gardé tel quel",
   "capture_label_keep_generic": "Garder le libellé actuel de l'opération choisie",
+  "capture_label_none": "Aucun article reconnu : l'opération garde son libellé actuel.",
   "capture_applied_kept": "Appliqué : l'opération garde son libellé « {description} »."
 }

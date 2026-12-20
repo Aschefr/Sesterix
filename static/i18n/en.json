@@ -4762,8 +4762,7 @@
   "capture_err_count": "Between 1 and {max} screenshots per message.",
   "capture_err_size": "A screenshot is larger than {max} MB.",
   "capture_err_format": "Unsupported image format: PNG or JPEG.",
-  "capture_err_ai_off": "The AI assistant is off or no model is chosen (Settings > AI).",
-  "capture_err_no_vision": "The {model} model cannot read images. A model that can, such as gemma4:e4b, can be chosen in Settings > AI.",
+  "capture_err_no_text": "The screenshot's text could not be read on this device, and no AI model that reads images is set (Settings > AI). A sharper screenshot, or one cropped to the order, helps.",
   "capture_err_ollama": "Ollama could not read the screenshot: {detail}",
   "capture_err_card": "This proposal cannot be applied to this transaction.",
   "capture_err_category": "This category no longer exists.",
@@ -4772,5 +4771,6 @@
   "capture_label_items": "from the items in the screenshot",
   "capture_label_current": "current label, kept as it is",
   "capture_label_keep_generic": "Keep the current label of the chosen transaction",
+  "capture_label_none": "No item recognised: the payment keeps its current label.",
   "capture_applied_kept": "Applied: the transaction keeps its label “{description}”."
 }

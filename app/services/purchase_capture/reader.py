@@ -50,6 +50,11 @@ PROMPT = ("Copy this purchase screenshot (online order page, invoice or shop rec
           "(many order lists show only the order total). Skip cancelled orders. Dates copied exactly as "
           "written, in the screenshot's language, without converting them. The shop name only if it is written. "
           "Never copy the delivery name or address.")
+# Texte lu par l'OCR de l'appareil, donné en appui : banc du 20/12/2026, le modèle range mieux les colis dans leur
+# commande (13 commandes sur 13 contre 11) pour le même temps.
+OCR_HINT = ("\n\nText read by OCR from this screenshot (it may contain misread characters; use it to copy amounts, "
+            "dates and names exactly, the image decides how blocks are grouped):\n")
+OCR_MAX_CHARS = 6000
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 _SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
@@ -84,12 +89,13 @@ def model_reads_images(cfg: dict) -> Optional[bool]:
         return None
 
 
-def _ask_model(image: bytes, cfg: dict) -> dict:
+def _ask_model(image: bytes, cfg: dict, ocr_text: str = "") -> dict:
     url = (cfg.get("url") or "").rstrip("/")
+    prompt = PROMPT + (OCR_HINT + ocr_text[:OCR_MAX_CHARS] if ocr_text.strip() else "")
     payload = {
         "model": cfg["model"], "stream": False, "think": False, "format": SCHEMA,
         "options": {"temperature": 0, "num_ctx": max(int(cfg.get("num_ctx") or 0), 8192)},
-        "messages": [{"role": "user", "content": PROMPT, "images": [base64.b64encode(image).decode()]}],
+        "messages": [{"role": "user", "content": prompt, "images": [base64.b64encode(image).decode()]}],
     }
     try:
         resp = post_chat(f"{url}/api/chat", payload, timeout=httpx.Timeout(300.0, connect=10.0))
@@ -145,15 +151,20 @@ def normalize(raw: dict, today: Optional[date] = None) -> Dict[str, Any]:
             items = [item for item in items if item["label"]]
             if not items:
                 continue
+            delivered = parse_capture_date(raw_group.get("date"), reference=order_date, today=today)
             groups.append({
-                "date": parse_capture_date(raw_group.get("date"), reference=order_date, today=today) or order_date,
+                "date": delivered or order_date,
+                "dated": bool(delivered),
                 "items": items,
                 "sum": round(sum(item["price"] or 0 for item in items), 2),
             })
-        if not groups:
-            continue
-        items_sum = round(sum(group["sum"] for group in groups), 2)
         total = _number(raw_order.get("total")) or None
+        if not groups:
+            if not total:
+                continue
+            # Total lu sans article reconnu (lecture sans IA) : la commande est quand même cherchée sur son total
+            groups = [{"date": order_date, "dated": False, "items": [], "sum": 0.0}]
+        items_sum = round(sum(group["sum"] for group in groups), 2)
         priced = any(item["price"] for group in groups for item in group["items"])
         if not priced and not total:
             continue
@@ -169,12 +180,19 @@ def normalize(raw: dict, today: Optional[date] = None) -> Dict[str, Any]:
     return {"shop": str((raw or {}).get("shop") or "").strip(), "orders": orders}
 
 
-def read_capture(image: bytes, cfg: dict, today: Optional[date] = None) -> Dict[str, Any]:
-    """Lit une capture ; relit une fois si rien n'est lu ou si une commande est incomplète."""
+def read_text_capture(ocr_text: str, today: Optional[date] = None) -> Dict[str, Any]:
+    """Lecture sans IA : règles appliquées au texte lu par l'OCR de l'appareil."""
+    from app.services.purchase_capture.ocr_rules import read_text
+    return {**normalize(read_text(ocr_text), today=today), "source": "ocr"}
+
+
+def read_capture(image: bytes, cfg: dict, today: Optional[date] = None, ocr_text: str = "") -> Dict[str, Any]:
+    """Lit une capture (avec le texte de l'OCR en appui s'il y en a) ; relit une fois si rien n'est lu ou si une
+    commande est incomplète."""
     best = None
     for attempt in (1, 2):
         started = time.monotonic()
-        result = normalize(_ask_model(image, cfg), today=today)
+        result = normalize(_ask_model(image, cfg, ocr_text), today=today)
         complete = bool(result["orders"]) and all(order["complete"] for order in result["orders"])
         logger.info(f"[Captures] Lecture {attempt} : {len(result['orders'])} commande(s), "
                     f"{'complète' if complete else 'incomplète'}, {time.monotonic() - started:.1f} s")

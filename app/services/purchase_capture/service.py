@@ -17,7 +17,7 @@ from app.services.chat.ollama_client import get_ollama_config, post_chat
 from app.services.purchase_capture import content
 from app.services.purchase_capture.matcher import EXPENSE_TYPES, match_orders, purchase_label
 from app.services.purchase_capture.reader import (MAX_IMAGE_BYTES, CaptureError, is_supported_image,
-                                                  model_reads_images, read_capture)
+                                                  model_reads_images, read_capture, read_text_capture)
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +75,23 @@ def suggest_categories(db: Session, cfg: dict, cards: List[dict]) -> None:
             card["category"] = name
 
 
+def _read(data: bytes, text: str, cfg: dict, vision: bool, today: Optional[date]) -> Dict[str, Any]:
+    """Modèle qui lit les images : il lit la capture, le texte de l'OCR en appui. Sans lui (IA coupée, modèle sans
+    vision, Ollama injoignable) : règles appliquées au texte lu par l'OCR de l'appareil."""
+    if vision:
+        try:
+            return {**read_capture(data, cfg, today=today, ocr_text=text), "source": "ai"}
+        except CaptureError as exc:
+            if exc.key != "capture_err_ollama" or not text.strip():
+                raise
+            logger.warning("[Captures] Ollama injoignable : lecture sans IA à partir du texte de l'OCR")
+    return read_text_capture(text, today=today)
+
+
 def process_captures(db: Session, session_id: int, images: List[bytes], prompt: str, lang: str,
-                     today: Optional[date] = None) -> Tuple[ChatMessage, ChatMessage]:
-    """Lit les captures, cherche les débits et ajoute l'échange à la conversation."""
+                     today: Optional[date] = None, ocr_texts: Optional[List[str]] = None) -> Tuple[ChatMessage, ChatMessage]:
+    """Lit les captures, cherche les débits et ajoute l'échange à la conversation. `ocr_texts` : texte lu sur
+    l'appareil pour chaque image (vide si la lecture y a échoué)."""
     session = db.get(ChatSession, session_id)
     if not session:
         raise CaptureError("capture_err_session")
@@ -88,20 +102,23 @@ def process_captures(db: Session, session_id: int, images: List[bytes], prompt: 
             raise CaptureError("capture_err_size", max=MAX_IMAGE_BYTES // (1024 * 1024))
         if not is_supported_image(data):
             raise CaptureError("capture_err_format")
+    texts = [str(t or "") for t in (ocr_texts or [])][:len(images)]
+    texts += [""] * (len(images) - len(texts))
     cfg = get_ollama_config(db)
-    if not cfg.get("enabled") or not cfg.get("url") or not cfg.get("model"):
-        raise CaptureError("capture_err_ai_off")
-    if model_reads_images(cfg) is False:
-        raise CaptureError("capture_err_no_vision", model=cfg["model"])
+    ai_on = bool(cfg.get("enabled") and cfg.get("url") and cfg.get("model"))
+    vision = ai_on and model_reads_images(cfg) is not False
+    if not vision and not any(text.strip() for text in texts):
+        raise CaptureError("capture_err_no_text")
 
     paths, cards, orders = [], [], 0
-    for data in images:
+    for data, text in zip(images, texts):
         path = save_capture(data)
         paths.append(path)
-        reading = read_capture(data, cfg, today=today)
+        reading = _read(data, text, cfg, vision, today)
         orders += len(reading["orders"])
         cards.extend(match_orders(db, reading, path, today=today))
-    suggest_categories(db, cfg, cards)
+    if ai_on:
+        suggest_categories(db, cfg, cards)
     logger.info(f"[Captures] {len(images)} capture(s), {orders} commande(s), "
                 f"{sum(c['status'] == 'matched' for c in cards)} débit(s) retrouvé(s) sur {len(cards)} carte(s)")
 
@@ -153,10 +170,11 @@ def apply_card(db: Session, message_id: int, index: int, transaction_id: int, ca
         raise CaptureError("capture_err_card")
 
     before = snapshot_entity(tx)
-    if not keep_label:
+    new_label = card.get("new_label") or purchase_label(card.get("shop") or "", card["items"])
+    if not keep_label and new_label:            # aucun article reconnu : le libellé reste celui de l'opération
         if not tx.raw_description:
             tx.raw_description = tx.description
-        tx.description = card.get("new_label") or purchase_label(card.get("shop") or "", card["items"])
+        tx.description = new_label
     if category:
         if not db.query(Category).filter(Category.name == category).first():
             raise CaptureError("capture_err_category")

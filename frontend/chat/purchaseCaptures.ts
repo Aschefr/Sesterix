@@ -1,6 +1,8 @@
 /** Captures d'achats envoyées à l'assistant : blocs des messages, préparation des images, appels au serveur.
  *  Message de l'utilisateur : son texte + ```captures [chemins]```. Réponse : un bilan + ```purchase {cards}```. */
 
+import {readCaptureText} from './captureOcr';
+
 export interface PurchaseCandidate {id:number; description:string; amount:number; date:string | null; account:string; category:string}
 export interface PurchaseItem {label:string; price:number | null}
 export interface PurchaseCard {
@@ -8,8 +10,10 @@ export interface PurchaseCard {
     status:'matched' | 'ambiguous' | 'not_found' | 'noted' | 'incomplete';
     shop:string; number:string; capture:string; order_date:string | null; date:string | null;
     amount:number; items:PurchaseItem[]; candidates:PurchaseCandidate[]; category?:string; items_sum?:number;
-    /** Libellé que prendra l'opération (boutique + articles) */
+    /** Libellé que prendra l'opération (boutique + articles) ; vide si aucun article n'a été reconnu */
     new_label?:string;
+    /** ai : lu par le modèle ; ocr : lu sans IA, à partir du texte de la capture */
+    source?:'ai' | 'ocr';
 }
 export interface CaptureBlocks {content:string; captures:string[]; cards:PurchaseCard[]}
 
@@ -72,15 +76,20 @@ export async function captureError(response:Response):Promise<string> {
     return typeof detail === 'string' && detail ? detail : window.i18n.t('capture_err_generic');
 }
 
-export async function sendCaptures(sessionId:number, files:File[], prompt:string):Promise<Response> {
+/** Envoie les captures avec le texte lu sur l'appareil (une entrée par image, vide si la lecture a échoué). */
+export async function sendCaptures(sessionId:number, files:File[], prompt:string,
+    readText:(blob:Blob) => Promise<string> = readCaptureText):Promise<Response> {
     const form = new FormData();
     form.append('session_id', String(sessionId));
     form.append('prompt', prompt);
     form.append('lang', window.i18n.lang || 'fr');
+    const texts:string[] = [];
     for (const [i, file] of files.entries()) {
         const blob = await prepareCapture(file);
         form.append('files', blob, `capture-${i + 1}.${blob.type === 'image/png' ? 'png' : 'jpg'}`);
+        texts.push(await readText(blob));
     }
+    form.append('ocr', JSON.stringify(texts));
     return fetch('/api/chat/purchase-captures', {method:'POST', body:form});
 }
 

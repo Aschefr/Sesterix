@@ -87,7 +87,7 @@ def test_reading_is_summed_and_checked_against_the_displayed_total():
 def test_an_incomplete_reading_is_read_again_once(monkeypatch):
     first = {**RAW_TWO_PARCELS, "orders": [{**RAW_TWO_PARCELS["orders"][0], "groups": RAW_TWO_PARCELS["orders"][0]["groups"][:1]}]}
     answers = [first, RAW_TWO_PARCELS]
-    monkeypatch.setattr(reader, "_ask_model", lambda image, cfg: answers.pop(0))
+    monkeypatch.setattr(reader, "_ask_model", lambda image, cfg, ocr_text="": answers.pop(0))
     assert reader.read_capture(PNG, {}, today=TODAY)["orders"][0]["complete"]
     assert answers == []
 
@@ -232,7 +232,7 @@ def ready(db, tmp_path, monkeypatch):
     db.commit()
     monkeypatch.setattr(service, "_uploads_dir", lambda: str(tmp_path))
     monkeypatch.setattr(service, "model_reads_images", lambda cfg: True)
-    monkeypatch.setattr(reader, "_ask_model", lambda image, cfg: RAW_TWO_PARCELS)
+    monkeypatch.setattr(reader, "_ask_model", lambda image, cfg, ocr_text="": RAW_TWO_PARCELS)
 
     class Answer:
         def json(self):
@@ -255,14 +255,215 @@ def test_captures_become_a_user_message_and_proposals(db, ready):
     assert "1 commande(s) lue(s), 3 article(s)" in reply.content
 
 
-def test_a_model_that_cannot_read_images_is_refused_with_its_name(db, ready, monkeypatch):
-    monkeypatch.setattr(service, "model_reads_images", lambda cfg: False)
+# ── Lecture sans IA : texte lu par l'OCR de l'appareil (textes inventés, dans la forme rendue par tesseract.js) ──
+OCR_ORDER_LIST = """Vos commandes
+COMMANDE EFFECTUÉE TOTAL LIVRAISON À N° DE COMMANDE
+9 décembre 2026 57,48€ Camille Martin 402-5518230-7741296
+Livré le 11 décembre
+Câble USB-C vers USB-C tressé 2 m, charge rapide 100 W
+12,99€
+Ampoules LED E27 blanc chaud 9 W, lot de 4
+14,50€
+Livré le 14 décembre
+Puzzle 1000 pièces « Phare breton au coucher du soleil »
+29,99€
+COMMANDE EFFECTUÉE | TOTAL LIVRAISON À N° DE COMMANDE
+2 décembre 2026 23,90€ Camille Martin 171-0093374-2265018
+Livré le 4 décembre
+Croquettes chat stérilisé saumon 3 kg
+23,90€
+"""
+OCR_RECEIPT = """BRICO DU VAL
+
+12 rue des Tanneurs
+
+Le 15/12/2026 17:42
+VIS AGGLO 4X40 X200 6,90
+CHEVILLES NYLON X50 3,45
+PEINTURE BLANC MAT 2,5L 34,90
+ROULEAU ANTI-GOUTTE 8,20
+TOTAL TTC 53,45 EUR
+CB SANS CONTACT 53,45
+
+Merci de votre visite
+"""
+# Liste en ligne qui n'affiche que les totaux : boutons collés aux lignes, miettes lues dans les photos, commande annulée
+OCR_TOTALS_ONLY = """COMMANDE EFFECTUÉE LE N° DE COMMANDE 402-1111111-2222222
+5 décembre 2026 Afficher des détails de commande
+Annulé(s)
+Votre commande a été annulée. Cette commande ne vous a pas été facturée.
+Lampe de bureau LED pliable, 3 modes d'éclairage |
+COMMANDE EFFECTUÉE LE TOTAL LIVRAISON À N° DE COMMANDE 402-3333333-4444444
+7 décembre 2026 7,40 € Camille Martin wv Afficher des détails de commande Facture Y
+Livré : 11 décembre ( Suivez le colis )
+ACME Câble HDMI 2.1 tressé 2 m, 8K ( Retour ou rétractation )
+[8 = A Ce Lo ( Partager le reçu de l'article )
+COMMANDE EFFECTUÉE LE TOTAL LIVRAISON À N° DE COMMANDE 402-5555555-6666666
+7 décembre 2026 163,25 € Camille Martin wv Afficher des détails de commande Facture Y
+Date de livraison actuellement indisponible
+inter RCE a on
+core v Plus d'options
+"""
+OCR_ENGLISH = """Your Orders
+ORDER PLACED TOTAL SHIP TO ORDER # 111-2222222-3333333
+December 7, 2026 $48.70 Alex Doe View order details Invoice
+Delivered December 10
+Wireless Keyboard and Mouse Combo, Quiet Keys
+Return or replace items
+"""
+
+
+def test_without_ai_an_order_list_is_read_from_the_ocr_text():
+    reading = reader.read_text_capture(OCR_ORDER_LIST, today=TODAY)
+    assert reading["source"] == "ocr"
+    first, second = reading["orders"]
+    assert (first["total"], first["order_date"], first["complete"]) == (57.48, date(2026, 12, 9), True)
+    assert [g["sum"] for g in first["groups"]] == [27.49, 29.99]
+    assert [g["date"] for g in first["groups"]] == [date(2026, 12, 11), date(2026, 12, 14)]
+    assert first["groups"][1]["items"][0]["label"].startswith("Puzzle 1000 pièces")
+    assert (second["total"], second["order_date"]) == (23.9, date(2026, 12, 2))
+    assert "Camille" not in json.dumps(reading, default=str)
+
+
+def test_without_ai_a_receipt_is_read_from_the_ocr_text():
+    reading = reader.read_text_capture(OCR_RECEIPT, today=TODAY)
+    assert reading["shop"] == "BRICO DU VAL"
+    (order,) = reading["orders"]
+    assert (order["total"], order["order_date"], order["complete"]) == (53.45, date(2026, 12, 15), True)
+    assert [i["label"] for i in order["groups"][0]["items"]] == [
+        "VIS AGGLO 4X40 X200", "CHEVILLES NYLON X50", "PEINTURE BLANC MAT 2,5L", "ROULEAU ANTI-GOUTTE"]
+
+
+def test_without_ai_buttons_and_cancelled_orders_are_left_out():
+    reading = reader.read_text_capture(OCR_TOTALS_ONLY, today=TODAY)
+    assert [(o["total"], o["order_date"], o["priced"]) for o in reading["orders"]] == [
+        (7.4, date(2026, 12, 7), False), (163.25, date(2026, 12, 7), False)]
+    cable, cpu = reading["orders"]
+    assert [i["label"] for g in cable["groups"] for i in g["items"]] == ["ACME Câble HDMI 2.1 tressé 2 m, 8K"]
+    assert cable["groups"][-1]["date"] == date(2026, 12, 11)
+    # Le seul texte sous la commande est lu dans la photo du produit : pris pour un article, il ne fera pas le libellé
+    # par défaut (la carte propose de garder le libellé actuel)
+    assert all(o["complete"] for o in reading["orders"])
+
+
+def test_without_ai_an_english_order_page_is_read():
+    (order,) = reader.read_text_capture(OCR_ENGLISH, today=TODAY)["orders"]
+    assert (order["total"], order["order_date"]) == (48.7, date(2026, 12, 7))
+    assert order["groups"][-1]["date"] == date(2026, 12, 10)
+    assert order["groups"][-1]["items"][0]["label"].startswith("Wireless Keyboard")
+
+
+def test_button_crumbs_at_the_end_of_an_item_name_are_dropped():
+    from app.services.purchase_capture.ocr_rules import _label
+    assert _label("ACME Clavier Mécanique Sans Fil - Prend 7 EE <") == "ACME Clavier Mécanique Sans Fil - Prend"
+    assert _label("Support Ordinateur Portable Réglable, Bureau —") == "Support Ordinateur Portable Réglable, Bureau"
+    assert _label("PEINTURE BLANC MAT 2,5L") == "PEINTURE BLANC MAT 2,5L"
+    assert _label("CHEVILLES NYLON X50") == "CHEVILLES NYLON X50"
+    assert _label("[8 = Lampe de bureau LED ( Retour ou rétractation )") == "Lampe de bureau LED"
+
+
+def test_without_a_delivery_date_the_payment_is_searched_up_to_today(db):
+    """Titre « Livré aujourd'hui » sauté par l'OCR : commande du 9, débit différé daté de demain (ligne de banque)."""
+    reading = reader.read_text_capture("""COMMANDE EFFECTUÉE LE TOTAL LIVRAISON À
+9 décembre 2026 112,45 € Camille Martin
+Votre colis a été déposé dans la boîte aux lettres.
+ACME Clavier sans fil, rétroéclairé
+""", today=TODAY)
+    tx = _tx(db, 112.45, date(2026, 12, 21))
+    _tx(db, 112.45, date(2027, 1, 2))                       # au-delà d'aujourd'hui + 7 jours : pas proposé
+    (card,) = matcher.match_orders(db, reading, "uploads/captures/a.png", today=TODAY)
+    assert (card["status"], card["candidates"][0]["id"], card["date"]) == ("matched", tx.id, "2026-12-09")
+    late = reader.normalize({"shop": "", "orders": [{"order_date": "1 octobre 2026", "total": "112,45 €",
+                                                      "groups": [{"date": "", "items": [{"label": "Clavier", "price": ""}]}]}]},
+                            today=TODAY)
+    assert matcher.match_orders(db, late, "uploads/captures/b.png", today=TODAY)[0]["status"] == "not_found"
+
+
+def test_an_order_total_without_any_recognised_item_is_still_searched(db):
+    reading = reader.normalize({"shop": "", "orders": [{"order_date": "7 décembre 2026", "total": "7,40 €", "groups": []}]},
+                               today=TODAY)
+    (order,) = reading["orders"]
+    assert (order["total"], order["complete"], order["groups"][0]["items"]) == (7.4, True, [])
+    tx = _tx(db, 7.40, date(2026, 12, 8))
+    (card,) = matcher.match_orders(db, reading, "uploads/captures/a.png", today=TODAY)
+    assert (card["status"], card["candidates"][0]["id"], card["new_label"]) == ("matched", tx.id, "")
+    session = ChatSession(id=8, title="Achats")
+    reply = ChatMessage(session_id=8, role="assistant", content=content.reply_content([card], 1, "fr"))
+    db.add_all([session, reply])
+    db.commit()
+    done = service.apply_card(db, reply.id, 0, tx.id, None)
+    assert done["description"] == "CB AMAZON PAYMENTS" == db.get(Transaction, tx.id).description
+
+
+def test_with_ai_off_the_captures_are_read_from_the_device_text(db, ready, monkeypatch):
+    db.query(GlobalConfig).filter(GlobalConfig.key == "enable_ai").update({"value": "false"})
+    db.commit()
+    monkeypatch.setattr(reader, "_ask_model", lambda *a, **k: pytest.fail("le modèle ne doit pas être appelé"))
+    monkeypatch.setattr(service, "post_chat", lambda *a, **k: pytest.fail("pas de catégorie demandée sans IA"))
+    tx = _tx(db, 53.45, date(2026, 12, 16))
+    _user, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY, ocr_texts=[OCR_RECEIPT])
+    (card,) = service._cards_of(reply)
+    assert (card["status"], card["source"], card["candidates"][0]["id"]) == ("matched", "ocr", tx.id)
+    assert card["new_label"] == "BRICO DU VAL : VIS AGGLO 4X40 X200, CHEVILLES NYLON X50, PEINTURE BLANC MAT 2,5L +1"
+    assert "Lu sans IA" in reply.content
+
+
+def test_with_ai_off_and_no_device_text_the_user_is_told_why(db, ready):
+    db.query(GlobalConfig).filter(GlobalConfig.key == "enable_ai").update({"value": "false"})
+    db.commit()
     with pytest.raises(reader.CaptureError) as error:
-        service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
-    assert error.value.key == "capture_err_no_vision" and error.value.values == {"model": "vision:test"}
+        service.process_captures(db, 7, [PNG], "", "fr", today=TODAY, ocr_texts=["  "])
+    assert error.value.key == "capture_err_no_text"
     with pytest.raises(reader.CaptureError) as error:
         service.process_captures(db, 7, [b"GIF89a"], "", "fr", today=TODAY)
     assert error.value.key == "capture_err_format"
+
+
+def test_a_model_that_cannot_read_images_leaves_the_reading_to_the_device_text(db, ready, monkeypatch):
+    monkeypatch.setattr(service, "model_reads_images", lambda cfg: False)
+    monkeypatch.setattr(reader, "_ask_model", lambda *a, **k: pytest.fail("ce modèle ne lit pas les images"))
+    _user, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY, ocr_texts=[OCR_RECEIPT])
+    assert [c["source"] for c in service._cards_of(reply)] == ["ocr"]
+
+
+def test_the_device_text_helps_the_model_and_replaces_it_when_ollama_is_down(db, ready, monkeypatch):
+    seen = []
+
+    def model(image, cfg, ocr_text=""):
+        seen.append(ocr_text)
+        return RAW_TWO_PARCELS
+    monkeypatch.setattr(reader, "_ask_model", model)
+    _user, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY, ocr_texts=[OCR_ORDER_LIST])
+    assert seen == [OCR_ORDER_LIST] and service._cards_of(reply)[0]["source"] == "ai"
+
+    def down(image, cfg, ocr_text=""):
+        raise reader.CaptureError("capture_err_ollama", detail="refused")
+    monkeypatch.setattr(reader, "_ask_model", down)
+    _user, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY, ocr_texts=[OCR_ORDER_LIST])
+    assert {c["source"] for c in service._cards_of(reply)} == {"ocr"}
+    with pytest.raises(reader.CaptureError) as error:
+        service.process_captures(db, 7, [PNG], "", "fr", today=TODAY, ocr_texts=[""])
+    assert error.value.key == "capture_err_ollama"
+
+
+def test_the_ocr_hint_is_added_to_the_model_prompt(monkeypatch):
+    sent = {}
+
+    class Answer:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"message": {"content": "{}"}}
+
+    def post(url, payload, timeout=None):
+        sent.update(payload)
+        return Answer()
+    monkeypatch.setattr(reader, "post_chat", post)
+    reader._ask_model(PNG, {"url": "http://ollama.test", "model": "m"}, "TOTAL 7,40 €")
+    assert sent["messages"][0]["content"].endswith(reader.OCR_HINT + "TOTAL 7,40 €")
+    reader._ask_model(PNG, {"url": "http://ollama.test", "model": "m"}, "  ")
+    assert sent["messages"][0]["content"] == reader.PROMPT
 
 
 def test_applying_renames_sets_the_category_and_attaches(db, ready):
@@ -333,6 +534,13 @@ def test_api_reports_errors_as_translation_keys(db, ready):
         missing = client.post("/api/chat/purchase-captures", data={"session_id": "404"},
                               files=[("files", ("a.png", PNG, "image/png"))])
         assert missing.status_code == 404
+        db.query(GlobalConfig).filter(GlobalConfig.key == "enable_ai").update({"value": "false"})
+        db.commit()
+        by_text = client.post("/api/chat/purchase-captures", data={"session_id": "7", "ocr": json.dumps([OCR_RECEIPT])},
+                              files=[("files", ("a.png", PNG, "image/png"))])
+        assert by_text.status_code == 200
+        reply = db.get(ChatMessage, by_text.json()["reply_message_id"])
+        assert service._cards_of(reply)[0]["source"] == "ocr"
         refused = client.post("/api/chat/purchase-captures/apply", json={"message_id": 1, "index": 0, "transaction_id": 1})
         assert refused.status_code == 400 and refused.json()["detail"]["key"] == "capture_err_card"
     finally:

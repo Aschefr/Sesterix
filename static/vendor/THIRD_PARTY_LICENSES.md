@@ -20,6 +20,9 @@ Ces composants restent régis par leurs licences open-source respectives (permis
 | **KaTeX** | 0.16.9 | Khan Academy and other contributors | MIT License |
 | **Flag Icons** | 7.2.3 | Panayiotis Lipiridis (lipis) | MIT License |
 | **Swagger UI** | 5.x | SmartBear Software | Apache License 2.0 |
+| **Tesseract.js** (OCR des captures d'achats) | 7.0.0 | Jerome Wu, Guillermo Webster et contributeurs | Apache License 2.0 |
+| **Tesseract.js-core** (moteur Tesseract OCR en WebAssembly) | 7.0.0 | Projet Tesseract OCR / Google, contributeurs | Apache License 2.0 |
+| **Données de langue tessdata** (fra, eng, best_int) | 4.0.0 | Projet Tesseract OCR | Apache License 2.0 |
 | **ReDoc** | 2.x | Redocly | MIT License |
 
 ---
@@ -84,7 +87,7 @@ THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR 
 
 ## 3. Apache License 2.0
 
-Applicable à : **DOMPurify**
+Applicable à : **DOMPurify**, **Tesseract.js**, **Tesseract.js-core**, **données de langue tessdata** (texte complet de la licence dans `tesseract/LICENSE.md` et `tesseract/core/LICENSE`)
 
 Copyright (c) Cure53 and contributors (https://github.com/cure53/DOMPurify)
 

@@ -28,7 +28,7 @@ def test_pages_carry_the_content_security_policy():
         assert client.get(path).headers.get("content-security-policy") == CONTENT_SECURITY_POLICY
     # Pas de script ni d'envoi de données vers un autre site
     directives = dict(d.split(" ", 1) for d in CONTENT_SECURITY_POLICY.split("; "))
-    assert directives["script-src"].split() == ["'self'", "'unsafe-inline'"]
+    assert directives["script-src"].split() == ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'"]
     assert directives["connect-src"].split()[0] == "'self'"
     assert "*" not in CONTENT_SECURITY_POLICY and "https:" not in CONTENT_SECURITY_POLICY
 
