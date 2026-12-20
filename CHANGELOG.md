@@ -2,10 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.22.0] - 2026-12-20
 
 - Assistant: when money is tight until payday, it no longer advises lowering or raising your budget envelopes, which changes nothing to what is left. It asks whether expenses are planned before payday that would go beyond what is left to live, helps sort what can wait or cost less, and, for what cannot be avoided, points to your savings and offers to prepare a transfer. It also says when the period should end below zero at your usual spending pace, as the Cockpit shows, and no longer calls an envelope overspent while it is still under its limit. It talks about envelopes when you mention them, or in a budget review when one is over or under used period after period
-- Assistant: the clickable badges in its answers now point to what the answer is really about. a mention of « home insurance » opens the matching recurring payment instead of an « Insurance » category, an ordinary word written in lowercase no longer becomes a badge, and only items the assistant actually read for its answer are badged
+- Assistant: the clickable badges in its answers now point to what the answer is really about. A mention of « home insurance » opens the matching recurring payment instead of an « Insurance » category, an ordinary word written in lowercase no longer becomes a badge, and only items the assistant actually read for its answer are badged
 - Assistant: in the window that opens from a badge, a long button label now stays inside its button on phones and narrow windows
 
 ## [1.21.2] - 2026-12-19

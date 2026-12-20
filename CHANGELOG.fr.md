@@ -2,7 +2,7 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
-## [Unreleased]
+## [1.22.0] - 2026-12-20
 
 - Assistant : quand l'argent est juste jusqu'à la paie, il ne conseille plus de baisser ou de relever vos enveloppes budgétaires, ce qui ne change rien à ce qui reste. Il demande si des dépenses sont prévues d'ici la paie au-delà du reste à vivre, aide à trier ce qui peut attendre ou coûter moins et, pour ce qui ne peut pas être évité, rappelle votre épargne et propose de préparer un virement. Il dit aussi quand la période devrait finir en dessous de zéro au rythme habituel de vos dépenses, comme le montre le Cockpit, et ne dit plus qu'une enveloppe est dépassée tant qu'elle reste sous son plafond. Il parle des enveloppes quand vous les mentionnez, ou dans un bilan du budget quand l'une est trop ou trop peu utilisée d'une période à l'autre
 - Assistant : les badges cliquables de ses réponses désignent maintenant ce dont la réponse parle vraiment. « l'assurance habitation » ouvre le prélèvement « CA Assurance - Habitation » au lieu d'une catégorie « Assurance », un mot courant écrit en minuscules ne devient plus un badge, et seuls les éléments que l'assistant a réellement lus pour répondre deviennent des badges
