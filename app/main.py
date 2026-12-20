@@ -625,6 +625,7 @@ diag_handler.setFormatter(diag_formatter)
 root_logger.addHandler(diag_handler)
 
 from app.routers import (
+    purchase_captures,
     transactions,
     categories,
     recurrences,
@@ -665,6 +666,7 @@ app.include_router(stats.router)
 app.include_router(accounts.router)
 app.include_router(config.router)
 app.include_router(chat.router)
+app.include_router(purchase_captures.router)
 app.include_router(backup.router)
 app.include_router(auto_backup.router)
 app.include_router(csv_manager.router)

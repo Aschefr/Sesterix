@@ -17,6 +17,7 @@ export interface ChatActions extends SessionActions, ChatPageActions {
     createNewSession(role: string): Promise<void>;
     activeSessionId?:number|null;
     sendMessage(text:string, accepted:() => void): void;
+    sendCaptures(files:File[], text:string, accepted:() => void): Promise<void>;
     stopGeneration(): void;
     toggleAutoScroll(checked: boolean): void;
 }

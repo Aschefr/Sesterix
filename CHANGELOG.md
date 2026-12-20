@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Assistant: a screenshot of an online order, an invoice or a shop receipt can now be attached to a message (paperclip button, paste or drag and drop, up to 4 images). The assistant reads the shop, the items and their prices with an Ollama model that can read images, checks that the items add up to the total shown, and finds the matching card payment by its exact amount, parcel by parcel. Order lists that show only each order's total (such as Amazon's « Your orders » page on a computer) are searched by that total. Each purchase becomes a card: « Apply » renames the payment after the items (for example « Amazon : USB-C cable, LED bulbs »), sets the suggested category and attaches the screenshot when attachments are on. When several payments match, the card lets you pick the right one; nothing changes before you click, and « Undo » in Actions restores the payment. The bank label is kept for reconciliation
+
 ## [1.22.0] - 2026-12-20
 
 - Assistant: when money is tight until payday, it no longer advises lowering or raising your budget envelopes, which changes nothing to what is left. It asks whether expenses are planned before payday that would go beyond what is left to live, helps sort what can wait or cost less, and, for what cannot be avoided, points to your savings and offers to prepare a transfer. It also says when the period should end below zero at your usual spending pace, as the Cockpit shows, and no longer calls an envelope overspent while it is still under its limit. It talks about envelopes when you mention them, or in a budget review when one is over or under used period after period
