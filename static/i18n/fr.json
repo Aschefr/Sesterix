@@ -4772,5 +4772,16 @@
   "capture_label_current": "libellé actuel, gardé tel quel",
   "capture_label_keep_generic": "Garder le libellé actuel de l'opération choisie",
   "capture_label_none": "Aucun article reconnu : l'opération garde son libellé actuel.",
-  "capture_applied_kept": "Appliqué : l'opération garde son libellé « {description} »."
+  "capture_applied_kept": "Appliqué : l'opération garde son libellé « {description} ».",
+  "capture_link_title": "Relier un achat",
+  "capture_link_intro": "Capture d'une commande en ligne, facture ou photo d'un ticket : les articles et le montant sont lus, puis rapprochés du débit correspondant. Rien n'est modifié sans « Appliquer ».",
+  "capture_link_pick": "Choisir des captures",
+  "capture_link_more": "Ajouter une capture",
+  "capture_link_drop": "ou glisser les images ici, ou coller une capture d'écran (Ctrl+V)",
+  "capture_link_drop_phone": "Capture d'écran, photo d'un ticket ou image de la galerie",
+  "capture_link_read": "Lire et rapprocher",
+  "capture_link_again": "Relier d'autres achats",
+  "capture_link_drop_journal": "Déposer pour relier ces achats",
+  "capture_session_title": "Achats du {date}",
+  "nav_add": "Ajouter"
 }

@@ -175,6 +175,8 @@ def test_amounts_copied_as_text_are_converted_by_sesterix():
     """Le modèle recopie « 7,40 € » : rendu en nombre, il perdait parfois les centimes (7,40 → 7)."""
     assert [reader._number(v) for v in ("7,40 €", "163,25 €", "1 234,56 €", "1.234,56", "€12.99", 12.5, "", None)] == \
         [7.4, 163.25, 1234.56, 1234.56, 12.99, 12.5, None, None]
+    # Liste de paiements (PayPal, appli bancaire) : « -9,99 € » est un achat de 9,99 €
+    assert [reader._number(v) for v in ("-9,99 €", "−244,41 €", -0.99)] == [9.99, 244.41, 0.99]
     raw = {"shop": "", "orders": [{"order_date": "7 décembre 2026", "total": "7,40 €",
                                    "groups": [{"date": "Livré : 11 décembre", "items": [{"label": "Câble HDMI", "price": ""}]}]}]}
     order = reader.normalize(raw, today=TODAY)["orders"][0]
@@ -541,6 +543,8 @@ def test_api_reports_errors_as_translation_keys(db, ready):
         assert by_text.status_code == 200
         reply = db.get(ChatMessage, by_text.json()["reply_message_id"])
         assert service._cards_of(reply)[0]["source"] == "ocr"
+        # La fenêtre « Relier un achat » affiche la réponse sans relire la conversation
+        assert by_text.json()["reply_content"] == reply.content
         refused = client.post("/api/chat/purchase-captures/apply", json={"message_id": 1, "index": 0, "transaction_id": 1})
         assert refused.status_code == 400 and refused.json()["detail"]["key"] == "capture_err_card"
     finally:

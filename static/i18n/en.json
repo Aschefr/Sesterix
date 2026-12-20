@@ -4772,5 +4772,16 @@
   "capture_label_current": "current label, kept as it is",
   "capture_label_keep_generic": "Keep the current label of the chosen transaction",
   "capture_label_none": "No item recognised: the payment keeps its current label.",
-  "capture_applied_kept": "Applied: the transaction keeps its label “{description}”."
+  "capture_applied_kept": "Applied: the transaction keeps its label “{description}”.",
+  "capture_link_title": "Link a purchase",
+  "capture_link_intro": "Screenshot of an online order, invoice or photo of a receipt: items and amount are read, then matched to the right debit. Nothing changes until “Apply”.",
+  "capture_link_pick": "Choose screenshots",
+  "capture_link_more": "Add a screenshot",
+  "capture_link_drop": "or drop images here, or paste a screenshot (Ctrl+V)",
+  "capture_link_drop_phone": "Screenshot, receipt photo or gallery image",
+  "capture_link_read": "Read and match",
+  "capture_link_again": "Link more purchases",
+  "capture_link_drop_journal": "Drop to link these purchases",
+  "capture_session_title": "Purchases of {date}",
+  "nav_add": "Add"
 }

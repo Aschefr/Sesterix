@@ -3,6 +3,7 @@ import {LineIcon} from '../layout/LineIcon';
 import {ChatSpinner} from './ChatSpinner';
 import {applyCard,type PurchaseCandidate,type PurchaseCard} from './purchaseCaptures';
 import type {Message} from './messageContent';
+import purchaseStyles from './purchase.css?inline';
 
 type T=(key:string)=>string;
 interface Category {name:string; type?:string; is_closed?:boolean}
@@ -121,5 +122,5 @@ export function PurchaseCards({cards,msg,t}:{cards:PurchaseCard[];msg:Message;t:
         expenseCategories().then(list=>{if(current) setCategories(list);});
         return ()=>{current=false;};
     },[]);
-    return <div className="purchase-cards">{cards.map((card,i)=><Card key={i} card={card} index={i} msg={msg} t={t} categories={categories}/>)}</div>;
+    return <div className="purchase-cards"><style>{purchaseStyles}</style>{cards.map((card,i)=><Card key={i} card={card} index={i} msg={msg} t={t} categories={categories}/>)}</div>;
 }

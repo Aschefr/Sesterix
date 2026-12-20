@@ -1716,36 +1716,3 @@ body.theme-dark .chat-bubble.ai code:not(pre code) {
 .purchase-thumbs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-bottom: 8px; }
 .purchase-thumb { width: 72px; height: 96px; padding: 0; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-input); overflow: hidden; cursor: zoom-in; }
 .purchase-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
-.purchase-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.purchase-card { border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-base); overflow: hidden; font-size: 12.5px; line-height: 1.45; }
-.purchase-card.done { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
-.purchase-card.not_found { border-style: dashed; }
-.purchase-card.warn { border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
-.purchase-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px 3px; font-size: 13px; }
-.purchase-head .line-ico { flex: none; color: var(--accent); }
-.purchase-card.done .purchase-head .line-ico, .purchase-card.matched .purchase-head .line-ico { color: var(--success); }
-.purchase-card.not_found .purchase-head .line-ico, .purchase-card.noted .purchase-head .line-ico { color: var(--text-muted); }
-.purchase-card.warn .purchase-head .line-ico { color: var(--warning); }
-.purchase-amount { margin-left: auto; font-weight: 600; white-space: nowrap; }
-.purchase-card.not_found .purchase-amount { color: var(--text-muted); font-weight: 500; }
-.purchase-sub { padding: 0 12px 8px; color: var(--text-muted); }
-.purchase-sub.ok { color: var(--success); display: flex; align-items: center; gap: 6px; }
-.purchase-sub.error { color: var(--danger); padding-top: 6px; }
-.purchase-label { margin: 0; padding: 8px 12px 6px; border: 0; border-top: 1px solid var(--border-color); display: grid; gap: 4px; min-width: 0; }
-.purchase-label legend { float: left; width: 100%; padding: 0 0 2px; font-size: 12px; color: var(--text-muted); }
-.purchase-label label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; min-width: 0; }
-.purchase-label input { margin: 3px 0 0; flex: none; accent-color: var(--accent); }
-.purchase-label label > span { display: flex; flex-direction: column; min-width: 0; }
-.purchase-label-text { color: var(--text-main); overflow-wrap: anywhere; }
-.purchase-label small { font-size: 12px; color: var(--text-muted); }
-.purchase-items { padding: 7px 12px; border-top: 1px solid var(--border-color); }
-.purchase-items div { display: flex; justify-content: space-between; gap: 10px; }
-.purchase-items div span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.purchase-choice { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--border-color); }
-.purchase-choice span { min-width: 0; }
-.purchase-choice .btn, .purchase-foot .btn { padding: 4px 12px; font-size: 12px; flex: none; }
-.purchase-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px 10px; border-top: 1px solid var(--border-color); }
-.purchase-category { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1; color: var(--text-muted); }
-.purchase-category select { min-width: 0; max-width: 100%; flex: 1; height: 30px; border-radius: 15px; border: 1px solid var(--border-color);
-    background: var(--bg-input); color: var(--text-main); padding: 0 10px; font-size: 12px; }
-.purchase-foot .btn-primary { margin-left: auto; }

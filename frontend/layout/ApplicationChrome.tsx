@@ -17,6 +17,7 @@ import {SidebarOverdraft} from '../accounts/OverdraftAlert';
 import type {ShellActions} from '../layout/shellActions';
 import {PrivacyPolicyLink} from '../settings/ServerDialog';
 import {MorePage} from './MorePage';
+import {MobileAddTab} from './MobileAddTab';
 
 export function ApplicationChrome({app, server, theme}: Pick<ShellActions, 'app' | 'server' | 'theme'>) {
     const {revealed}=useSyncExternalStore(startupState.subscribe,startupState.snapshot);
@@ -87,8 +88,9 @@ export function ApplicationChrome({app, server, theme}: Pick<ShellActions, 'app'
             </main>
         </div>
         <nav className="mobile-tabbar" aria-label="Navigation">
-            {['overview','dashboard','autopilot'].map(view=>
-                <MobileRouteTab key={view} view={view} navigate={navigate}/>)}
+            {['overview','dashboard'].map(view=><MobileRouteTab key={view} view={view} navigate={navigate}/>)}
+            <MobileAddTab t={key => locale.t(key)}/>
+            <MobileRouteTab view="autopilot" navigate={navigate}/>
             <button type="button" className="tabbar-btn tabbar-more" aria-controls="sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}>
                 <span className="tabbar-pill"><svg className="nav-ico" aria-hidden="true"><use href="#ni-list" /></svg></span>
                 <span data-i18n="nav_more">{translateUi("nav_more", "Plus")}</span>

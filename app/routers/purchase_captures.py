@@ -56,7 +56,7 @@ async def send_captures(session_id: int = Form(...), prompt: str = Form(""), lan
         user, reply = await run_in_threadpool(process_captures, db, session_id, images, prompt, lang, None, texts)
     except CaptureError as exc:
         raise _error(exc, 404 if exc.key == "capture_err_session" else 400)
-    return {"user_message_id": user.id, "reply_message_id": reply.id}
+    return {"user_message_id": user.id, "reply_message_id": reply.id, "reply_content": reply.content}
 
 
 class ApplyRequest(BaseModel):

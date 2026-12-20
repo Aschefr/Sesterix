@@ -42,9 +42,9 @@
 @import url('./themes/executive_overrides.css?v=85');
 
 /* 5. Responsive & Media Queries */
-@import url('./responsive/mobile.css?v=124');
+@import url('./responsive/mobile.css?v=125');
 @import url('./responsive/mobile-headers.css?v=5');
 @import url('./responsive/print.css?v=82');
 
 /* 6. Sesterix : thÃ¨me sombre graphite / clair albÃ¢tre (en dernier) */
-@import url('./themes/sesterix.css?v=96');
+@import url('./themes/sesterix.css?v=97');

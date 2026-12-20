@@ -15,6 +15,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PayPeriod, type PayPeriodData, type PeriodDirection } from './PayPeriod';
 import { TransactionColumns, transactionColumns, type ColumnsProps } from './TransactionColumns';
 import {LineIcon} from '../layout/LineIcon';
+import {openPurchaseCaptures} from '../chat/PurchaseCaptureDialog';
+import {useCaptureDrop} from '../chat/useCaptureDrop';
 
 export interface TransactionsProps extends ColumnsProps {
     filterControl?:Ref<LedgerFilterControl>;
@@ -155,6 +157,7 @@ export function TransactionsScreen(props: TransactionsProps) {
             desktop.removeEventListener('change', sync);
         };
     }, []);
+    const captureDrop=useCaptureDrop(journal,t('capture_link_drop_journal'));
     const pendingItems=(props.pending?.header.fresh ?? 0)+(props.pending?.header.confirmed ?? 0);
     const pendingCount=pendingItems || (props.pending?.difference ? '!' : '');
     const pendingLabel=t(!pendingItems && props.pending?.difference ? 'bank_sync_balance_diff' : 'bank_sync_pending_badge_short');
@@ -166,6 +169,7 @@ export function TransactionsScreen(props: TransactionsProps) {
         }} skip={actions.skipPeriod}/>
     </div>;
     return <>
+        {captureDrop}
         <style id={view + 'ColsStyle'}>{transactionColumnCss(props.settings)}</style>
         <TransactionColumns {...props} open={columnsOpen} onClose={() => setColumnsOpen(false)} />
         <div ref={header} id={view + 'Header'} className={'view-header-sticky-container' + (actionsOpen ? ' mobile-actions-open' : '') + (pendingCount ? ' has-pending' : '')}>
@@ -184,6 +188,7 @@ export function TransactionsScreen(props: TransactionsProps) {
                     {journal && <button id="btnTimelinePendingMenu" className="btn btn-secondary toolbar-btn mobile-pending-menu-item" disabled={review.pending} onClick={event => {const anchor=event.currentTarget;void review.run(()=>actions.pending(anchor));}} title={t('bank_sync_pending_review_tooltip')}>{review.pending?<BankLoading label={t('loading')}/>:<><LineIcon name="clipboard-text" /> <span className="pending-menu-label">{pendingLabel}</span> <span className="pending-menu-count badge" hidden={!pendingCount}>{pendingCount || '0'}</span></>}</button>}
                     <button className="btn btn-secondary toolbar-btn" data-i18n="btn_columns" onClick={() => setColumnsOpen(true)}>{t('btn_columns')}</button>
                     <button id="btnImportStatement" className={'btn btn-secondary toolbar-btn'+(launcher==='idle' ? '' : ' btn-ai-'+launcher)} onClick={actions.importFile}><LineIcon name="upload-simple" /> <span data-i18n="btn_import_statement">{t('btn_import_statement')}</span></button>
+                    {journal && <button id="btnTimelineCaptures" className="btn btn-secondary toolbar-btn" title={t('capture_link_intro')} onClick={()=>openPurchaseCaptures()}><LineIcon name="receipt" /> <span>{t('capture_link_title')}</span></button>}
                     <BackgroundSyncButton id={journal ? 'btnTimelineBgSync' : 'btnHistoryBgSync'}
                         className="btn btn-secondary toolbar-btn" t={t} run={actions.sync} />
                     <button id={journal ? 'btnTimelineAutomations' : 'btnOperationsAutomations'} className="btn btn-secondary toolbar-btn" title={t('op_automations_title')} onClick={actions.automations}><LineIcon name="steering-wheel" /> <span>{t('op_automations_btn')}</span></button>

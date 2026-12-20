@@ -112,9 +112,10 @@ def _ask_model(image: bytes, cfg: dict, ocr_text: str = "") -> dict:
 
 def _number(value: Any) -> Optional[float]:
     """Montant recopié par le modèle (« 7,40 € », « 1 234,56 », « €12.99 ») → nombre. Le modèle recopie le texte : quand
-    il devait rendre un nombre, gemma4:e4b perdait parfois les centimes d'un prix à virgule (7,40 → 7)."""
+    il devait rendre un nombre, gemma4:e4b perdait parfois les centimes d'un prix à virgule (7,40 → 7).
+    Une liste de paiements (PayPal, appli bancaire) écrit les achats « -9,99 € » : le signe est retiré, c'est un achat."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return round(float(value), 2)
+        return abs(round(float(value), 2))
     text = re.sub(r"[^\d,.\-]", "", str(value or ""))
     if not re.search(r"\d", text):
         return None
@@ -124,7 +125,7 @@ def _number(value: Any) -> Optional[float]:
         whole, _, decimals = text.rpartition(",")
         text = f"{whole.replace(',', '')}.{decimals}" if len(decimals) <= 2 else text.replace(",", "")
     try:
-        return round(float(text), 2)
+        return abs(round(float(text), 2))
     except ValueError:
         return None
 

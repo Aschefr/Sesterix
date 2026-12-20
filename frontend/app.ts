@@ -19,6 +19,7 @@ import {
     syncSystemNotificationLanguage,
 } from './notifications/systemNotifications';
 import {openFromNotification} from './notifications/notificationTap';
+import {initShareTarget} from './chat/shareTarget';
 import {api as API} from './common/api';
 import {ProfileStorage} from './common/browserState';
 import {isPastUnreconciled, formatHistoryLabel} from './common/format';
@@ -406,6 +407,7 @@ export class App {
         this.updateHeaderHistoryState();
         this.updateAutopilotBadge();
         void initSystemNotificationsBridge();
+        initShareTarget();
         const tapped = consumePendingOpenNotifications();
         if (tapped) void openFromNotification(tapped.kind);
     }
