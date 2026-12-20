@@ -805,6 +805,15 @@ h3 {
     flex: 1;
 }
 
+/* Ordinateur : la recherche cède de la place avant que les filtres ne passent à la ligne */
+@media (min-width: 1025px) {
+    .view-filter-group > input.inline-input[id$="Search"] {
+        flex: 1 1 140px;
+        min-width: 140px !important;
+        max-width: 240px !important;
+    }
+}
+
 .view-filter-toggles {
     display: flex;
     align-items: center;

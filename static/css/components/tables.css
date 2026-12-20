@@ -648,3 +648,33 @@ tr.highlight-flash td,
 .ledger-pending { color:var(--warning); background:color-mix(in srgb, var(--warning) 12%, transparent); }
 .ledger-rejected { color:var(--danger); background:color-mix(in srgb, var(--danger) 12%, transparent); }
 .ledger-slip { background:rgba(255,152,0,.15); color:#ff9800; padding:2px 6px; border-radius:4px; font-size:11px; font-weight:600; }
+
+/* Journal et Historique groupés par catégorie : un en-tête par groupe (nom, nombre, total), cliquable pour replier */
+.data-table tbody tr.ledger-group-row > td { padding:0; background:var(--bg-surface-hover); border-bottom:1px solid var(--border-color); }
+.ledger-group-toggle { display:flex; align-items:center; gap:8px; width:100%; height:100%; min-height:36px; padding:6px 14px; border:none; background:transparent; color:var(--text-primary); font:inherit; font-size:12.5px; text-align:left; cursor:pointer; }
+.ledger-group-toggle:hover { background:color-mix(in srgb, var(--accent) 6%, transparent); }
+.ledger-group-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.ledger-group-toggle .line-ico { flex:none; color:var(--text-muted); }
+.ledger-group-name { font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ledger-group-count { color:var(--text-muted); font-size:11.5px; white-space:nowrap; }
+.ledger-group-total { margin-left:auto; font-weight:700; white-space:nowrap; }
+.ledger-display-tools { flex-wrap:nowrap; }
+.ledger-groups-fold, .ledger-display-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:36px; padding:0 12px; font-size:12.5px; border-radius:10px; white-space:nowrap; }
+.ledger-groups-fold { width:36px; padding:0; }
+.ledger-display-btn[aria-expanded="true"] { border-color:var(--accent); }
+.ledger-display-count { min-width:18px; padding:0 5px; border-radius:9px; background:var(--accent); color:#fff; font-size:11px; line-height:18px; text-align:center; }
+/* Menu « Affichage » : ouvert par-dessus la page (position fixe), il n'agrandit jamais la barre de filtres */
+.ledger-display-menu { z-index:1200; min-width:250px; padding:6px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:10px; box-shadow:var(--shadow-lg, 0 8px 24px rgba(0,0,0,.35)); }
+.ledger-display-option { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:9px 10px; border-radius:8px; font-size:13px; color:var(--text-primary); cursor:pointer; }
+.ledger-display-option:hover { background:var(--bg-surface-hover); }
+@media (max-width: 1024px) {
+    .mobile-card-table tbody tr.ledger-group-row { padding:0; margin:14px 0 8px; border-radius:10px; box-shadow:none; overflow:hidden; background:var(--bg-surface-hover); }
+    .mobile-card-table tbody tr.ledger-group-row:first-child { margin-top:0; }
+    .mobile-card-table tbody tr.ledger-group-row > td { display:block; padding:0; border:none; background:transparent; }
+    .mobile-card-table tbody tr.ledger-group-row > td::before { display:none; }
+    .mobile-card-table tbody tr.ledger-group-row .ledger-group-toggle { min-height:44px; padding:8px 12px; font-size:14px; }
+    .view-filter-bar .view-filter-toggles.ledger-display-tools { flex-wrap:nowrap !important; overflow:visible !important; }
+    .view-filter-toggles.ledger-display-tools .ledger-display-btn { flex:1 1 auto; height:36px !important; font-size:13px; }
+    .view-filter-toggles.ledger-display-tools .ledger-groups-fold { flex:0 0 44px; width:44px; height:36px !important; }
+    .ledger-display-option { padding:12px 10px; font-size:14px; }
+}

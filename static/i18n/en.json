@@ -4783,5 +4783,20 @@
   "capture_link_again": "Link more purchases",
   "capture_link_drop_journal": "Drop to link these purchases",
   "capture_session_title": "Purchases of {date}",
-  "nav_add": "Add"
+  "nav_add": "Add",
+  "filter_org_period_month": "This month",
+  "filter_org_period_last_month": "Last month",
+  "filter_org_period_last_3_months": "Last 3 months",
+  "filter_org_period_last_6_months": "Last 6 months",
+  "filter_org_period_year": "This year",
+  "filter_org_period_custom": "Custom dates…",
+  "filter_late_reconciliations": "Overdue reconciliations",
+  "tooltip_filter_late_reconciliations": "Also show unreconciled operations dated before the period",
+  "filter_group_by_category": "Group by category",
+  "tooltip_filter_group_by_category": "Group operations by category",
+  "ledger_groups_collapse_all": "Collapse all",
+  "ledger_groups_expand_all": "Expand all",
+  "ledger_group_count": "{count} operations",
+  "ledger_group_count_one": "1 operation",
+  "filter_display": "Display"
 }

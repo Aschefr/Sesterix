@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
-import { VirtualRows, type VirtualTable } from './VirtualTable';
+import { VirtualRows, type RowGroups, type VirtualTable } from './VirtualTable';
+import { categoryKey, categoryOrder, groupTotal } from './ledgerGroups';
 
 function ScrollingTable() {
     const table = useRef<VirtualTable<{id:number}> | null>(null);
@@ -48,5 +49,46 @@ export const NativeScrollbarAndCleanup: StoryObj<typeof ScrollingTable> = {
         await expect(removed).toHaveLength(1);
         await userEvent.click(canvas.getByText('Changer de vue'));
         await expect(await canvas.findByText('Opération 0')).toBeVisible();
+    },
+};
+
+interface Item { id:number; category:string; type:string; amount:number }
+const groupedRows:Item[] = [
+    {id:1, category:'Logiciels', type:'expense_var', amount:95.99},
+    {id:2, category:'', type:'expense_var', amount:10},
+    {id:3, category:'Alimentation', type:'expense_var', amount:0.1},
+    {id:4, category:'Logiciels', type:'expense_var', amount:0.2},
+    {id:5, category:'Alimentation', type:'income', amount:0.3},
+];
+function GroupedTable() {
+    const table = useRef<VirtualTable<Item> | null>(null);
+    const [opened, setOpened] = useState<Record<string, boolean>>({});
+    useLayoutEffect(() => { table.current?.setData(groupedRows); }, []);
+    const open = (key:string) => opened[key] ?? false;
+    const groups:RowGroups<Item> = {
+        of:categoryKey, compare:categoryOrder('fr'), open,
+        expand:key => setOpened(current => ({...current, [key]:true})),
+        header:(key, rows) => <button onClick={() => setOpened(current => ({...current, [key]:!open(key)}))}>
+            {(key || 'Sans catégorie') + ' · ' + rows.length + ' · ' + groupTotal(rows).amount.toFixed(2)}</button>,
+    };
+    return <><button onClick={() => table.current?.reveal(4, 'highlight-flash')}>Afficher l’opération 4</button>
+        <table><VirtualRows id="storyGrouped" control={table} groups={groups} empty="Aucune opération"
+            render={(row,_anchor,highlight) => <tr data-id={row.id} className={highlight}><td>Opération {row.id}</td></tr>}/></table></>;
+}
+export const GroupedByCategory: StoryObj<typeof GroupedTable> = {
+    render:() => <GroupedTable/>,
+    play: async ({canvas, canvasElement, userEvent}) => {
+        const headers = () => [...canvasElement.querySelectorAll('tr.ledger-group-row')].map(row => row.textContent);
+        // Ordre alphabétique, « Sans catégorie » en dernier ; totaux au centime près (0,30 − 0,10 de recettes nettes)
+        await waitFor(() => expect(headers()).toEqual(['Alimentation · 2 · 0.20', 'Logiciels · 2 · 96.19', 'Sans catégorie · 1 · 10.00']));
+        await expect(canvas.queryByText('Opération 1')).toBeNull();
+        await userEvent.click(canvas.getByRole('button', {name:/^Logiciels/}));
+        await expect(canvas.getByText('Opération 1')).toBeVisible();
+        await expect(canvas.getByText('Opération 4')).toBeVisible();
+        await userEvent.click(canvas.getByRole('button', {name:/^Logiciels/}));
+        await expect(canvas.queryByText('Opération 4')).toBeNull();
+        // Montrer une opération d'un groupe replié ouvre ce groupe
+        await userEvent.click(canvas.getByText('Afficher l’opération 4'));
+        await waitFor(() => expect(canvas.getByText('Opération 4').closest('tr')).toHaveClass('highlight-flash'));
     },
 };

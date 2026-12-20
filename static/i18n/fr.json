@@ -4783,5 +4783,20 @@
   "capture_link_again": "Relier d'autres achats",
   "capture_link_drop_journal": "Déposer pour relier ces achats",
   "capture_session_title": "Achats du {date}",
-  "nav_add": "Ajouter"
+  "nav_add": "Ajouter",
+  "filter_org_period_month": "Mois en cours",
+  "filter_org_period_last_month": "Mois dernier",
+  "filter_org_period_last_3_months": "3 derniers mois",
+  "filter_org_period_last_6_months": "6 derniers mois",
+  "filter_org_period_year": "Année en cours",
+  "filter_org_period_custom": "Dates précises…",
+  "filter_late_reconciliations": "Rapprochements en retard",
+  "tooltip_filter_late_reconciliations": "Affiche aussi les opérations à rapprocher datées d'avant la période",
+  "filter_group_by_category": "Grouper par catégorie",
+  "tooltip_filter_group_by_category": "Regroupe les opérations par catégorie",
+  "ledger_groups_collapse_all": "Tout replier",
+  "ledger_groups_expand_all": "Tout déplier",
+  "ledger_group_count": "{count} opérations",
+  "ledger_group_count_one": "1 opération",
+  "filter_display": "Affichage"
 }
