@@ -1,0 +1,7 @@
+{
+    "frozen_version":  "1.22.0",
+    "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.22.0/Sesterix_1.22.0_x64_fr-FR.msi",
+    "signature_sha256":  "871370b45a2effc31277db757253ebb34d4690f461b85c9e7c9d509ed8737d1e",
+    "frozen_at":  "2026-12-20T20:28:55Z",
+    "why":  "Versions up to 1.21.1 read latest.json; it offers this version signed with the old updater key. Releases go to latest-v2.json only. Never change latest.json again (scripts/updater_bridge_freeze.ps1)."
+}
