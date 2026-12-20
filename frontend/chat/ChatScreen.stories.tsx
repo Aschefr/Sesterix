@@ -15,7 +15,7 @@ import { ChatScreen, type ChatActions } from './ChatScreen';
 const actions: ChatActions = {
     loadMessages: fn(async()=>{}), pageLeaving: fn(), pageVisibilityChanged: fn(),
     changeSessionRole: fn(async()=>{}),
-    createNewSession: fn(async()=>{}), sendMessage: fn(),
+    createNewSession: fn(async()=>{}), sendMessage: fn(), sendCaptures: fn(async()=>{}),
     stopGeneration: fn(), toggleAutoScroll: fn(),
     selectSession: fn(), saveSessionRename: fn(async()=>true),
     regenerateSessionTitle: fn(async()=>{}), confirmDeleteSession: fn(async()=>true),

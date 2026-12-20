@@ -6,6 +6,7 @@ import {controllerMethods} from '../controllerMethods';
 import {errorMessage} from '../banking/vault';
 import type {HistoryMessage} from './history';
 import type {Snapshot} from './entities';
+import {captureError,sendCaptures} from './purchaseCaptures';
 
 
 interface ChatEvent {
@@ -359,6 +360,42 @@ export const chatStream = controllerMethods<Host>()({
                 }
             }
             this._unmarkLastUserPending();
+        }
+    },
+
+    /** Captures d'achats : le serveur les lit, cherche les débits et enregistre l'échange (pas de flux). */
+    async sendCaptures(files:File[], draft:string, accepted?:() => void) {
+        if (!this.activeSessionId || !files.length) return;
+        const text = draft.trim();
+        this.messages.push({ role: 'user', content: text || window.i18n.t('capture_default_prompt') });
+        accepted?.();
+        this.messages.push({ role: 'assistant', content: '', awaitingFirstToken: true, status: window.i18n.t('capture_reading'), _streaming: true });
+        const aiMsgIndex = this.messages.length - 1;
+        const route = this._routeRevision;
+        const isFirstExchange = this.messages.length <= 2;
+        this.renderHistory();
+        const finish = chatActivity.begin();
+        let failed = false;
+        try {
+            const response = await sendCaptures(this.activeSessionId, files, text);
+            if (!response.ok) throw new Error(await captureError(response));
+        } catch (e) {
+            failed = true;
+            const reply = this.messages[aiMsgIndex];
+            if (reply) {
+                reply.content = '⚠️ ' + errorMessage(e);
+                reply._isError = true;
+                delete reply.status;
+                reply.awaitingFirstToken = false;
+            }
+        } finally {
+            if (this.messages[aiMsgIndex]) delete this.messages[aiMsgIndex]._streaming;
+            finish(true);
+            if (failed) this.renderHistory();
+            else if (isFirstExchange) {
+                await this.loadSessions(false);
+                this.refreshGeneratedTitle(route);
+            } else await this.loadMessages();
         }
     },
 

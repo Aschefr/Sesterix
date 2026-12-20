@@ -1,0 +1,339 @@
+"""Captures d'achats envoyées à l'assistant : dates, lecture, recherche des débits, application (données inventées)."""
+import json
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base, get_db
+from app.models import Account, ActionHistory, Category, ChatMessage, ChatSession, GlobalConfig, Transaction
+from app.services.purchase_capture import content, matcher, reader, service
+from app.services.purchase_capture.dates import parse_capture_date
+from app.services.purchase_capture.matcher import match_orders
+
+TODAY = date(2026, 12, 20)
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+
+
+@pytest.fixture
+def db():
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+    session = sessionmaker(bind=engine)()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+def _tx(db, amount, day, description="CB AMAZON PAYMENTS", csv_id=True, **extra):
+    tx = Transaction(amount=amount, date_operation=day, description=description, type="expense_var",
+                     category="Divers", csv_id=f"line-{amount}-{day}-{description}" if csv_id else None, **extra)
+    db.add(tx)
+    db.commit()
+    return tx
+
+
+# ── Dates recopiées par le modèle ────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("written,expected", [
+    ("9 décembre 2026", date(2026, 12, 9)),
+    ("Livré le 11 déc.", date(2026, 12, 11)),
+    ("lundi 1er décembre 2025", date(2025, 12, 1)),
+    ("15/12/2026", date(2026, 12, 15)),
+    ("15/12/26", date(2026, 12, 15)),
+    ("15.12.2026 17:42", date(2026, 12, 15)),
+    ("2026-12-15", date(2026, 12, 15)),
+    ("December 9, 2026", date(2026, 12, 9)),
+    ("9 Dec 2026", date(2026, 12, 9)),
+])
+def test_written_dates_are_converted_by_sesterix(written, expected):
+    assert parse_capture_date(written, today=TODAY) == expected
+
+
+def test_a_date_without_year_takes_the_order_year_or_the_latest_past_one():
+    assert parse_capture_date("11 décembre", reference=date(2026, 12, 9), today=TODAY) == date(2026, 12, 11)
+    # Livraison de janvier pour une commande de décembre : année suivante
+    assert parse_capture_date("3 janvier", reference=date(2026, 12, 28), today=TODAY) == date(2027, 1, 3)
+    # Sans commande : jamais dans le futur
+    assert parse_capture_date("24 décembre", today=TODAY) == date(2025, 12, 24)
+    assert parse_capture_date("pas de date", today=TODAY) is None
+    assert parse_capture_date("", today=TODAY) is None
+
+
+# ── Lecture : Sesterix additionne et vérifie ─────────────────────────────────────────────────────────────────────
+
+RAW_TWO_PARCELS = {"shop": "", "orders": [{
+    "order_date": "9 décembre 2026", "number": "402-5518230-7741296", "total": 57.48, "groups": [
+        {"date": "11 décembre", "items": [{"label": "Câble USB-C tressé 2 m", "price": 12.99},
+                                          {"label": "Ampoules LED E27, lot de 4", "price": 14.5}]},
+        {"date": "14 décembre", "items": [{"label": "Puzzle 1000 pièces", "price": 29.99}]}]}]}
+
+
+def test_reading_is_summed_and_checked_against_the_displayed_total():
+    reading = reader.normalize(RAW_TWO_PARCELS, today=TODAY)
+    order = reading["orders"][0]
+    assert order["complete"] and order["items_sum"] == 57.48
+    assert [g["sum"] for g in order["groups"]] == [27.49, 29.99]
+    assert [g["date"] for g in order["groups"]] == [date(2026, 12, 11), date(2026, 12, 14)]
+    # Un colis oublié par le modèle : les articles ne font plus le total affiché
+    missing = {**RAW_TWO_PARCELS, "orders": [{**RAW_TWO_PARCELS["orders"][0], "groups": RAW_TWO_PARCELS["orders"][0]["groups"][:1]}]}
+    assert reader.normalize(missing, today=TODAY)["orders"][0]["complete"] is False
+
+
+def test_an_incomplete_reading_is_read_again_once(monkeypatch):
+    first = {**RAW_TWO_PARCELS, "orders": [{**RAW_TWO_PARCELS["orders"][0], "groups": RAW_TWO_PARCELS["orders"][0]["groups"][:1]}]}
+    answers = [first, RAW_TWO_PARCELS]
+    monkeypatch.setattr(reader, "_ask_model", lambda image, cfg: answers.pop(0))
+    assert reader.read_capture(PNG, {}, today=TODAY)["orders"][0]["complete"]
+    assert answers == []
+
+
+def test_only_png_and_jpeg_are_accepted():
+    assert reader.is_supported_image(PNG)
+    assert reader.is_supported_image(b"\xff\xd8\xff\xe0rest")
+    assert not reader.is_supported_image(b"GIF89a")
+    assert not reader.is_supported_image(b"")
+
+
+# ── Recherche des débits ─────────────────────────────────────────────────────────────────────────────────────────
+
+def _cards(db, raw=RAW_TWO_PARCELS):
+    return match_orders(db, reader.normalize(raw, today=TODAY), "uploads/captures/a.png", today=TODAY)
+
+
+def test_each_parcel_is_matched_to_its_own_payment(db):
+    first = _tx(db, 27.49, date(2026, 12, 10))
+    second = _tx(db, 29.99, date(2026, 12, 15), description="AMZN MKTP FR")
+    cards = _cards(db)
+    assert [(c["status"], c["candidates"][0]["id"]) for c in cards] == [("matched", first.id), ("matched", second.id)]
+    assert cards[0]["kind"] == "parcel" and cards[0]["amount"] == 27.49
+
+
+def test_a_parcel_not_yet_paid_is_reported_without_guessing(db):
+    _tx(db, 27.49, date(2026, 12, 10))
+    cards = _cards(db)
+    assert [c["status"] for c in cards] == ["matched", "not_found"]
+    assert cards[1]["candidates"] == []
+
+
+def test_the_whole_order_is_tried_when_no_parcel_matches(db):
+    whole = _tx(db, 57.48, date(2026, 12, 14))
+    cards = _cards(db)
+    assert len(cards) == 1 and cards[0]["kind"] == "order" and cards[0]["candidates"][0]["id"] == whole.id
+    assert len(cards[0]["items"]) == 3
+
+
+def test_amount_must_match_to_the_cent_within_the_date_window(db):
+    _tx(db, 27.50, date(2026, 12, 10))                   # un centime d'écart
+    _tx(db, 29.99, date(2026, 11, 20))                   # bien avant la commande
+    _tx(db, 29.99, date(2026, 12, 15), csv_id=False, is_skipped=True)
+    assert [c["status"] for c in _cards(db)] == ["not_found"]
+
+
+def test_two_possible_payments_are_left_to_the_user_unless_the_shop_decides(db):
+    raw = {"shop": "Brico du Val", "orders": [{"order_date": "15/12/2026", "number": "", "total": 53.45,
+                                               "groups": [{"date": "15/12/2026", "items": [{"label": "Peinture blanc mat", "price": 53.45}]}]}]}
+    _tx(db, 53.45, date(2026, 12, 15), description="CB BRICO DU VAL 15/12")
+    _tx(db, 53.45, date(2026, 12, 16), description="CB PHARMACIE")
+    assert [c["status"] for c in _cards(db, raw)] == ["matched"]
+    raw["shop"] = ""
+    cards = _cards(db, raw)
+    assert cards[0]["status"] == "ambiguous" and len(cards[0]["candidates"]) == 2
+
+
+def test_a_bank_line_wins_over_a_manual_entry_and_future_lines_are_ignored(db):
+    _tx(db, 27.49, date(2026, 12, 10), csv_id=False)
+    bank = _tx(db, 27.49, date(2026, 12, 11), description="PAIEMENT CB")
+    _tx(db, 29.99, date(2026, 12, 21), csv_id=False)     # prévision après aujourd'hui
+    cards = _cards(db)
+    assert cards[0]["status"] == "matched" and cards[0]["candidates"][0]["id"] == bank.id
+    assert cards[1]["status"] == "not_found"
+
+
+def test_an_incomplete_order_proposes_nothing(db):
+    _tx(db, 27.49, date(2026, 12, 10))
+    raw = {**RAW_TWO_PARCELS, "orders": [{**RAW_TWO_PARCELS["orders"][0], "groups": RAW_TWO_PARCELS["orders"][0]["groups"][:1]}]}
+    cards = _cards(db, raw)
+    assert cards[0]["status"] == "incomplete" and cards[0]["items_sum"] == 27.49 and cards[0]["candidates"] == []
+
+
+RAW_TOTALS_ONLY = {"shop": "", "orders": [
+    {"order_date": "7 décembre 2026", "number": "407-1", "total": 0,
+     "groups": [{"date": "", "items": [{"label": "Lampe de bureau annulée", "price": 0}]}]},
+    {"order_date": "17 décembre 2026", "number": "407-2", "total": 48.70, "groups": [
+        {"date": "Livraison prévue demain", "items": [{"label": "Affiche rétro", "price": 0}, {"label": "Affiche vintage", "price": 0}]},
+        {"date": "Livré : 18 décembre", "items": [{"label": "Livre de cuisine", "price": 0}]}]},
+    {"order_date": "9 décembre 2026", "number": "407-3", "total": 112.45,
+     "groups": [{"date": "Livré aujourd'hui", "items": [{"label": "Clavier sans fil", "price": 0}]}]}]}
+
+
+def test_amounts_copied_as_text_are_converted_by_sesterix():
+    """Le modèle recopie « 7,40 € » : rendu en nombre, il perdait parfois les centimes (7,40 → 7)."""
+    assert [reader._number(v) for v in ("7,40 €", "163,25 €", "1 234,56 €", "1.234,56", "€12.99", 12.5, "", None)] == \
+        [7.4, 163.25, 1234.56, 1234.56, 12.99, 12.5, None, None]
+    raw = {"shop": "", "orders": [{"order_date": "7 décembre 2026", "total": "7,40 €",
+                                   "groups": [{"date": "Livré : 11 décembre", "items": [{"label": "Câble HDMI", "price": ""}]}]}]}
+    order = reader.normalize(raw, today=TODAY)["orders"][0]
+    assert order["total"] == 7.4 and order["complete"] and not order["priced"]
+
+
+def test_an_order_list_without_item_prices_is_searched_by_its_total(db):
+    """Liste de commandes Amazon sur ordinateur : seuls les totaux sont affichés ; l'annulée est ignorée."""
+    _tx(db, 48.70, date(2026, 12, 19))
+    cards = _cards(db, RAW_TOTALS_ONLY)
+    assert [(c["number"], c["status"], c["amount"]) for c in cards] == [("407-2", "matched", 48.70), ("407-3", "not_found", 112.45)]
+    assert cards[0]["priced"] is False and [i["price"] for i in cards[0]["items"]] == [None, None, None]
+    assert "chaque commande est cherchée sur son total" in content.reply_content(cards, 2, "fr")
+
+
+def test_a_bank_debit_dated_tomorrow_is_found_but_not_a_forecast(db):
+    forecast = _tx(db, 112.45, date(2026, 12, 21), description="Amazon prévu", csv_id=False)
+    assert _cards(db, RAW_TOTALS_ONLY)[1]["status"] == "not_found"
+    bank = _tx(db, 112.45, date(2026, 12, 21), description="AMAZON EU SARL")
+    card = _cards(db, RAW_TOTALS_ONLY)[1]
+    assert card["status"] == "matched" and card["candidates"][0]["id"] == bank.id != forecast.id
+
+
+def test_a_payment_already_named_after_these_items_is_flagged(db):
+    _tx(db, 27.49, date(2026, 12, 10), description="Câble USB-C tressé 2 m, Ampoules LED E27")
+    assert _cards(db)[0]["status"] == "noted"
+
+
+def test_the_new_label_keeps_the_shop_and_stays_short():
+    items = [{"label": "Câble USB-C tressé 2 m, charge rapide 100 W"}, {"label": "Ampoules LED E27, lot de 4"}]
+    assert matcher.purchase_label("Amazon", items) == "Amazon : Câble USB-C tressé 2 m, Ampoules LED E27"
+    assert matcher.purchase_label("", items[:1]) == "Câble USB-C tressé 2 m"
+    assert parse_capture_date("Livré aujourd'hui", today=TODAY) == TODAY
+    assert parse_capture_date("Livré aujourd’hui", today=TODAY) == TODAY
+    assert parse_capture_date("Livraison prévue demain", today=TODAY) == date(2026, 12, 21)
+    assert matcher.purchase_label("", [{"label": "PEINTURE BLANC MAT 2,5L"}]) == "PEINTURE BLANC MAT 2,5L"
+    amazon = [{"label": "ACME K310 Clavier Mécanique Sans Fil – Compatible Windows et Mac, Rétroéclairage"},
+              {"label": "Support Ordinateur Portable Réglable en Aluminium pour Bureau Ergonomique | Ventilé"}]
+    assert matcher.purchase_label("", amazon) == "ACME K310 Clavier Mécanique Sans Fil, Support Ordinateur Portable Réglable en…"
+    assert matcher.purchase_label("", amazon[:1]) == "ACME K310 Clavier Mécanique Sans Fil"
+    many = [{"label": f"Article {n} au nom moyen"} for n in range(6)]
+    label = matcher.purchase_label("Amazon", many)
+    assert len(label) <= matcher.LABEL_MAX and label.endswith("Article 2 au nom moyen +3")
+
+
+# ── Conversation et application ──────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def ready(db, tmp_path, monkeypatch):
+    """Profil avec l'IA réglée, un compte, des catégories et une conversation ; Ollama simulé."""
+    db.add_all([GlobalConfig(key="enable_ai", value="true"), GlobalConfig(key="ollama_url", value="http://ollama.test"),
+                GlobalConfig(key="ollama_model", value="vision:test"), Account(id=1, name="Compte courant", type="Compte courant"),
+                Category(name="Maison", type="expense_var"), Category(name="Loisirs", type="expense_var"),
+                Category(name="Divers", type="expense_var"), ChatSession(id=7, title="Achats")])
+    db.commit()
+    monkeypatch.setattr(service, "_uploads_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(service, "model_reads_images", lambda cfg: True)
+    monkeypatch.setattr(reader, "_ask_model", lambda image, cfg: RAW_TWO_PARCELS)
+
+    class Answer:
+        def json(self):
+            return {"message": {"content": json.dumps({"categories": ["Maison", "Loisirs"]})}}
+    monkeypatch.setattr(service, "post_chat", lambda *a, **k: Answer())
+    return tmp_path
+
+
+def test_captures_become_a_user_message_and_proposals(db, ready):
+    _tx(db, 27.49, date(2026, 12, 10), from_account_id=1)
+    _tx(db, 29.99, date(2026, 12, 15))
+    user, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    paths = json.loads(content.CAPTURES_BLOCK_RE.search(user.content).group(1))
+    assert user.content.startswith("Relier ces achats à mes comptes") and paths[0].startswith("uploads/captures/")
+    assert (ready / "captures" / paths[0].rsplit("/", 1)[1]).read_bytes() == PNG
+    cards = service._cards_of(reply)
+    assert [c["status"] for c in cards] == ["matched", "matched"]
+    assert [c["category"] for c in cards] == ["Maison", "Loisirs"]
+    assert cards[0]["candidates"][0]["account"] == "Compte courant"
+    assert "1 commande(s) lue(s), 3 article(s)" in reply.content
+
+
+def test_a_model_that_cannot_read_images_is_refused_with_its_name(db, ready, monkeypatch):
+    monkeypatch.setattr(service, "model_reads_images", lambda cfg: False)
+    with pytest.raises(reader.CaptureError) as error:
+        service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    assert error.value.key == "capture_err_no_vision" and error.value.values == {"model": "vision:test"}
+    with pytest.raises(reader.CaptureError) as error:
+        service.process_captures(db, 7, [b"GIF89a"], "", "fr", today=TODAY)
+    assert error.value.key == "capture_err_format"
+
+
+def test_applying_renames_sets_the_category_and_attaches(db, ready):
+    tx = _tx(db, 27.49, date(2026, 12, 10), raw_description="CB AMAZON PAYMENTS 0912 PARIS")
+    db.add(GlobalConfig(key="enable_attachments", value="true"))
+    db.commit()
+    _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    result = service.apply_card(db, reply.id, 0, tx.id, "Maison")
+    db.refresh(tx)
+    assert result["success"] and result["attached"]
+    assert tx.description == result["description"] == "Câble USB-C tressé 2 m, Ampoules LED E27"
+    assert tx.raw_description == "CB AMAZON PAYMENTS 0912 PARIS"
+    assert tx.category == "Maison" and tx.attachments == service._cards_of(reply)[0]["capture"]
+    assert db.query(ActionHistory).filter(ActionHistory.entity_id == tx.id).count() == 1
+    # Une seconde fois : rien de plus
+    assert service.apply_card(db, reply.id, 0, tx.id, "Maison")["already_applied"]
+    db.refresh(tx)
+    assert tx.description == "Câble USB-C tressé 2 m, Ampoules LED E27"
+
+
+def test_the_user_can_keep_the_current_label(db, ready):
+    tx = _tx(db, 27.49, date(2026, 12, 10), description="Amazon - Câble et ampoules", raw_description="CB AMAZON PAYMENTS")
+    _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    result = service.apply_card(db, reply.id, 0, tx.id, "Maison", keep_label=True)
+    db.refresh(tx)
+    assert result["description"] == tx.description == "Amazon - Câble et ampoules"
+    assert tx.raw_description == "CB AMAZON PAYMENTS" and tx.category == "Maison"
+
+
+def test_only_a_proposed_payment_can_receive_the_purchase(db, ready):
+    _tx(db, 27.49, date(2026, 12, 10))
+    other = _tx(db, 99.0, date(2026, 12, 10), description="LOYER")
+    _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    for index, tx_id in ((0, other.id), (1, other.id), (9, other.id)):
+        with pytest.raises(reader.CaptureError):
+            service.apply_card(db, reply.id, index, tx_id, None)
+    db.refresh(other)
+    assert other.description == "LOYER"
+
+
+def test_attachment_is_skipped_when_attachments_are_off(db, ready):
+    tx = _tx(db, 27.49, date(2026, 12, 10))
+    _, reply = service.process_captures(db, 7, [PNG], "", "en", today=TODAY)
+    assert service.apply_card(db, reply.id, 0, tx.id, None)["attached"] is False
+    db.refresh(tx)
+    assert tx.attachments is None and tx.category == "Divers"
+    assert tx.raw_description == "CB AMAZON PAYMENTS" and tx.description.startswith("Câble")
+
+
+def test_the_model_sees_a_short_text_instead_of_the_blocks(db, ready):
+    _tx(db, 27.49, date(2026, 12, 10))
+    user, reply = service.process_captures(db, 7, [PNG], "Voici mes achats", "fr", today=TODAY)
+    from app.services.chat.chat_compression import clean_for_replay
+    replay_user, replay_reply = clean_for_replay(user.content), clean_for_replay(reply.content)
+    assert "uploads/" not in replay_user and "[purchase screenshot attached]" in replay_user
+    assert "uploads/" not in replay_reply and '"candidates"' not in replay_reply
+    assert "27.49 EUR, 2026-12-11 (matched): Câble USB-C tressé 2 m, Ampoules LED E27, lot de 4" in replay_reply
+
+
+def test_api_reports_errors_as_translation_keys(db, ready):
+    from app.main import app
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        client = TestClient(app)
+        sent = client.post("/api/chat/purchase-captures", data={"session_id": "7"},
+                           files=[("files", ("a.gif", b"GIF89a", "image/gif"))])
+        assert sent.status_code == 400 and sent.json()["detail"] == {"key": "capture_err_format", "values": {}}
+        missing = client.post("/api/chat/purchase-captures", data={"session_id": "404"},
+                              files=[("files", ("a.png", PNG, "image/png"))])
+        assert missing.status_code == 404
+        refused = client.post("/api/chat/purchase-captures/apply", json={"message_id": 1, "index": 0, "transaction_id": 1})
+        assert refused.status_code == 400 and refused.json()["detail"]["key"] == "capture_err_card"
+    finally:
+        app.dependency_overrides.clear()

@@ -2,6 +2,10 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
+## [Unreleased]
+
+- Assistant : une capture d'écran de commande en ligne, de facture ou de ticket de caisse peut maintenant être jointe à un message (bouton trombone, coller ou glisser-déposer, jusqu'à 4 images). L'assistant lit la boutique, les articles et leurs prix avec un modèle Ollama capable de lire les images, vérifie que les articles font bien le total affiché et retrouve le paiement par carte correspondant à son montant exact, colis par colis. Les listes de commandes qui n'affichent que le total de chaque commande (comme la page « Vos commandes » d'Amazon sur ordinateur) sont cherchées sur ce total. Chaque achat devient une carte : « Appliquer » renomme le paiement d'après les articles (par exemple « Amazon : Câble USB-C, Ampoules LED »), pose la catégorie proposée et joint la capture quand les justificatifs sont activés. Quand plusieurs paiements correspondent, la carte laisse choisir le bon ; rien ne change avant le clic, et « Annuler » dans Actions remet le paiement comme avant. Le libellé de la banque est gardé pour les rapprochements
+
 ## [1.22.0] - 2026-12-20
 
 - Assistant : quand l'argent est juste jusqu'à la paie, il ne conseille plus de baisser ou de relever vos enveloppes budgétaires, ce qui ne change rien à ce qui reste. Il demande si des dépenses sont prévues d'ici la paie au-delà du reste à vivre, aide à trier ce qui peut attendre ou coûter moins et, pour ce qui ne peut pas être évité, rappelle votre épargne et propose de préparer un virement. Il dit aussi quand la période devrait finir en dessous de zéro au rythme habituel de vos dépenses, comme le montre le Cockpit, et ne dit plus qu'une enveloppe est dépassée tant qu'elle reste sous son plafond. Il parle des enveloppes quand vous les mentionnez, ou dans un bilan du budget quand l'une est trop ou trop peu utilisée d'une période à l'autre

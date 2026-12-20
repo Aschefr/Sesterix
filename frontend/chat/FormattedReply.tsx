@@ -6,6 +6,7 @@ import {useEffect,useLayoutEffect,useReducer,useState} from 'react';
 import {flushSync} from 'react-dom';
 import type {Difference} from './actionPreviews';
 import type {Action,ActionCard,Message,ReplyContent} from './messageContent';
+import {CaptureThumbs,PurchaseCards} from './PurchaseCards';
 
 export interface ReplyActions {
     actionDifferences(action:Action):Promise<Difference[]>;
@@ -112,7 +113,8 @@ export function FormattedReply({msg,actions,t}:{msg:Message;actions:ReplyActions
             }}><span>{reply.think.title}</span></summary><div className="ai-think-content" dangerouslySetInnerHTML={{__html:reply.think.html}}/></details>}
         {reply.error!==undefined ? <div className="ai-error-box" style={{padding:'12px 16px',background:'color-mix(in srgb, var(--danger) 8%, transparent)',border:'1px solid color-mix(in srgb, var(--danger) 30%, transparent)',borderRadius:8,color:'var(--danger)',display:'flex',alignItems:'start',gap:10}}>
             <span style={{fontSize:18,lineHeight:1}}><LineIcon name="warning"/></span><div style={{flex:1}}><div style={{fontWeight:600,fontSize:13,marginBottom:4}} data-i18n="chat_request_failed">{t('chat_request_failed')}</div>
-            <div style={{fontSize:12,opacity:0.9}}>{reply.error}</div></div></div> : reply.text!==undefined ? reply.text : <EntityMarkup html={reply.html} badges={reply.badges}/>}
+            <div style={{fontSize:12,opacity:0.9}}>{reply.error}</div></div></div> : reply.text!==undefined ? <>{!!reply.captures?.length && <CaptureThumbs paths={reply.captures} t={t}/>}{reply.text}</> : <EntityMarkup html={reply.html} badges={reply.badges}/>}
+        {!!reply.purchases?.length && <PurchaseCards cards={reply.purchases} msg={msg} t={t}/>}
         {reply.cards.map(card=><Recommendation key={card.id} card={card} actions={actions} t={t}/>)}
         {reply.recover!==undefined && <Recovery id={reply.recover} actions={actions} t={t}/>}
         {!!reply.prompts.length && <div className="chat-suggestions-container"><div className="chat-suggestions-header"><span className="chat-suggestions-icon"><LineIcon name="sparkle"/></span>

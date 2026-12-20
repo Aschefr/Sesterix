@@ -79,8 +79,9 @@ def compaction_threshold(num_ctx: int) -> int:
 
 def clean_for_replay(content: str) -> str:
     """Contenu d'un message tel que renvoyé au modèle : sans raisonnement, cartes d'action ni métadonnées."""
+    from app.services.purchase_capture.content import replay_text
     clean = _TOOLS_META_RE.sub('', content or '')
-    clean = _ACTION_BLOCK_RE.sub('', clean)
+    clean = _ACTION_BLOCK_RE.sub('', replay_text(clean))
     return _THINK_RE.sub('', clean).strip()
 
 

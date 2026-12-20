@@ -1,5 +1,6 @@
 import type { EntityBadgeData, EntityReplyMarkup, Snapshot } from './entities';
 import {CHAT_SANITIZE_OPTIONS} from './chatSanitize';
+import {splitCaptureBlocks,type PurchaseCard} from './purchaseCaptures';
 
 export interface Action {
     id?: string | number;
@@ -157,18 +158,21 @@ export interface ReplyContent {
     badges?:EntityBadgeData[];
     html:string;text?:string;think?:{title:string;html:string};error?:string;cards:ActionCard[];recover?:number;
     prompts:{label:string;prompt:string}[];
+    /** Captures d'achats jointes par l'utilisateur, propositions de l'assistant qui en découlent */
+    captures?:string[];purchases?:PurchaseCard[];
 }
 export function prepareReply(this: Host, msg: Message):ReplyContent {
-    const result:ReplyContent={html:'',cards:[],prompts:[]};
+    const blocks = splitCaptureBlocks(msg.content || '');
+    const result:ReplyContent={html:'',cards:[],prompts:[],captures:blocks.captures,purchases:blocks.cards};
     // Seule la réponse en cours d'écriture attend la fin du flux : les suggestions des réponses précédentes
     // restent affichées, sinon la conversation change de hauteur et la vue saute en fin de réponse.
     const isStreamingMsg = !!msg._streaming;
     const isUser = msg.role === 'user';
-    let displayContent = msg.content;
+    let displayContent = blocks.content;
     const suggestions: (string | {label: string; prompt: string})[] = [];
 
     if (!isUser && window.marked && window.DOMPurify) {
-        let rawContent = msg.content || '';
+        let rawContent = blocks.content;
 
         // Automatically clean and unwrap legacy or raw AI report JSON blocks into pure Markdown
         if (rawContent.includes('"detailed_analysis"') || (rawContent.includes('"summary"') && rawContent.includes('{'))) {

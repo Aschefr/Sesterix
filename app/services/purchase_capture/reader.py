@@ -1,0 +1,185 @@
+"""Lecture d'une capture d'achat par le modèle Ollama réglé (qui doit savoir lire les images).
+
+Le modèle recopie seulement ce qu'il voit (commandes, colis, articles, prix, dates telles qu'écrites) : lors des essais
+du 20/12/2026, gemma4:e4b lisait tous les prix juste mais convertissait mal les dates et additionnait mal les colis.
+Les conversions, les sommes et la vérification des totaux sont faites ici, et une lecture dont les articles ne font pas
+le total affiché est refaite une fois.
+"""
+import base64
+import json
+import logging
+import re
+import time
+from datetime import date
+from typing import Any, Dict, List, Optional
+
+import httpx
+
+from app.services.chat.ollama_client import missing_model_message, post_chat
+from app.services.purchase_capture.dates import parse_capture_date
+
+logger = logging.getLogger(__name__)
+
+_ITEM = {"type": "object", "properties": {"label": {"type": "string"},
+                                          "price": {"type": "string", "description": "item price copied exactly as written, "
+                                                                                     "with its decimals; empty if none"}},
+         "required": ["label", "price"]}
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "shop": {"type": "string", "description": "shop or website name, only if written; empty otherwise"},
+        "orders": {"type": "array", "items": {"type": "object", "properties": {
+            "order_date": {"type": "string", "description": "copied exactly as written"},
+            "number": {"type": "string"},
+            "total": {"type": "string", "description": "order total copied exactly as written, with its decimals; "
+                                                       "empty if none"},
+            "groups": {"type": "array", "description": "one group per delivery/parcel block; one group for a receipt",
+                       "items": {"type": "object", "properties": {
+                           "date": {"type": "string", "description": "copied exactly as written"},
+                           "items": {"type": "array", "items": _ITEM}}, "required": ["date", "items"]}}},
+            "required": ["order_date", "total", "groups"]}},
+    },
+    "required": ["shop", "orders"],
+}
+PROMPT = ("Copy this purchase screenshot (online order page, invoice or shop receipt) exactly as it is, without "
+          "computing anything. One order per order block (a receipt is one order): an order starts at its header (order "
+          "date, total, order number) and every delivery block below it belongs to that order until the next order "
+          "header. Inside each order, one group per "
+          "delivery or parcel block, with that block's date. Prices copied exactly as written (for example 7,40 €), empty "
+          "when an item shows no price "
+          "(many order lists show only the order total). Skip cancelled orders. Dates copied exactly as "
+          "written, in the screenshot's language, without converting them. The shop name only if it is written. "
+          "Never copy the delivery name or address.")
+
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+
+
+class CaptureError(Exception):
+    """Erreur lisible par l'utilisateur (code de traduction + valeurs)."""
+
+    def __init__(self, key: str, **values):
+        super().__init__(key)
+        self.key = key
+        self.values = values
+
+
+def is_supported_image(data: bytes) -> bool:
+    """PNG ou JPEG : les formats qu'Ollama lit à coup sûr (l'interface convertit les autres avant l'envoi)."""
+    return bool(data) and any(data.startswith(sig) for sig in _SIGNATURES)
+
+
+def model_reads_images(cfg: dict) -> Optional[bool]:
+    """True/False selon ce que le modèle déclare à Ollama (/api/show), None si Ollama ne répond pas."""
+    url = (cfg.get("url") or "").rstrip("/")
+    if not url or not cfg.get("model"):
+        return None
+    try:
+        resp = httpx.post(f"{url}/api/show", json={"model": cfg["model"]}, timeout=10.0)
+        if resp.status_code != 200:
+            return None
+        return "vision" in (resp.json().get("capabilities") or [])
+    except Exception as exc:
+        logger.warning(f"[Captures] Capacités du modèle illisibles : {exc}")
+        return None
+
+
+def _ask_model(image: bytes, cfg: dict) -> dict:
+    url = (cfg.get("url") or "").rstrip("/")
+    payload = {
+        "model": cfg["model"], "stream": False, "think": False, "format": SCHEMA,
+        "options": {"temperature": 0, "num_ctx": max(int(cfg.get("num_ctx") or 0), 8192)},
+        "messages": [{"role": "user", "content": PROMPT, "images": [base64.b64encode(image).decode()]}],
+    }
+    try:
+        resp = post_chat(f"{url}/api/chat", payload, timeout=httpx.Timeout(300.0, connect=10.0))
+    except Exception as exc:
+        raise CaptureError("capture_err_ollama", detail=str(exc)[:200])
+    if resp.status_code != 200:
+        missing = missing_model_message(resp.status_code, resp.text, cfg["model"])
+        raise CaptureError("capture_err_ollama", detail=missing or (resp.text or "")[:200])
+    try:
+        return json.loads(resp.json().get("message", {}).get("content") or "{}")
+    except (ValueError, TypeError):
+        return {}
+
+
+def _number(value: Any) -> Optional[float]:
+    """Montant recopié par le modèle (« 7,40 € », « 1 234,56 », « €12.99 ») → nombre. Le modèle recopie le texte : quand
+    il devait rendre un nombre, gemma4:e4b perdait parfois les centimes d'un prix à virgule (7,40 → 7)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return round(float(value), 2)
+    text = re.sub(r"[^\d,.\-]", "", str(value or ""))
+    if not re.search(r"\d", text):
+        return None
+    if "," in text and "." in text:          # 1.234,56 ou 1,234.56 : le dernier séparateur est la virgule décimale
+        text = text.replace(".", "").replace(",", ".") if text.rfind(",") > text.rfind(".") else text.replace(",", "")
+    elif "," in text:
+        whole, _, decimals = text.rpartition(",")
+        text = f"{whole.replace(',', '')}.{decimals}" if len(decimals) <= 2 else text.replace(",", "")
+    try:
+        return round(float(text), 2)
+    except ValueError:
+        return None
+
+
+def normalize(raw: dict, today: Optional[date] = None) -> Dict[str, Any]:
+    """Lecture brute du modèle → commandes datées et additionnées par Sesterix.
+
+    Chaque commande porte `items_sum` (somme des articles lus) et `complete` (False si le total affiché ne
+    correspond pas aux articles lus : un article a sans doute échappé à la lecture).
+    Beaucoup de listes de commandes (Amazon sur ordinateur) n'affichent que le total : une commande sans aucun prix
+    d'article est alors complète (`priced` False) et sera cherchée sur son total. Une commande sans total ni prix
+    (annulée) est ignorée."""
+    orders: List[dict] = []
+    for raw_order in (raw or {}).get("orders") or []:
+        if not isinstance(raw_order, dict):
+            continue
+        order_date = parse_capture_date(raw_order.get("order_date"), today=today)
+        groups = []
+        for raw_group in raw_order.get("groups") or []:
+            if not isinstance(raw_group, dict):
+                continue
+            items = [{"label": str(item.get("label") or "").strip(), "price": _number(item.get("price")) or None}
+                     for item in raw_group.get("items") or [] if isinstance(item, dict)]
+            items = [item for item in items if item["label"]]
+            if not items:
+                continue
+            groups.append({
+                "date": parse_capture_date(raw_group.get("date"), reference=order_date, today=today) or order_date,
+                "items": items,
+                "sum": round(sum(item["price"] or 0 for item in items), 2),
+            })
+        if not groups:
+            continue
+        items_sum = round(sum(group["sum"] for group in groups), 2)
+        total = _number(raw_order.get("total")) or None
+        priced = any(item["price"] for group in groups for item in group["items"])
+        if not priced and not total:
+            continue
+        orders.append({
+            "order_date": order_date or groups[0]["date"],
+            "number": str(raw_order.get("number") or "").strip(),
+            "total": total or items_sum,
+            "items_sum": items_sum,
+            "priced": priced,
+            "complete": not priced or total is None or abs(total - items_sum) < 0.01,
+            "groups": groups,
+        })
+    return {"shop": str((raw or {}).get("shop") or "").strip(), "orders": orders}
+
+
+def read_capture(image: bytes, cfg: dict, today: Optional[date] = None) -> Dict[str, Any]:
+    """Lit une capture ; relit une fois si rien n'est lu ou si une commande est incomplète."""
+    best = None
+    for attempt in (1, 2):
+        started = time.monotonic()
+        result = normalize(_ask_model(image, cfg), today=today)
+        complete = bool(result["orders"]) and all(order["complete"] for order in result["orders"])
+        logger.info(f"[Captures] Lecture {attempt} : {len(result['orders'])} commande(s), "
+                    f"{'complète' if complete else 'incomplète'}, {time.monotonic() - started:.1f} s")
+        if complete:
+            return result
+        if best is None or len(result["orders"]) > len(best["orders"]):
+            best = result
+    return best

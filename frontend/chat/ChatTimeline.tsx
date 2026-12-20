@@ -145,7 +145,7 @@ function MessageRow({msg,index,chat,t,mode}:{msg:HistoryMessage;index:number;cha
             {confirming ? <><span className="chat-delete-confirm-text">{t('chat_delete_msg_confirm')}</span>
                 <button className="chat-message-action-btn chat-delete-confirm-btn" disabled={deleting} onClick={removeMessage}>{t('btn_confirm')}</button>
                 <button className="chat-message-action-btn" disabled={deleting} onClick={()=>mode.confirm(null)}>{t('btn_cancel')}</button></> :
-                <>{user && <button className="chat-message-action-btn" title={t('chat_edit_msg')} onClick={()=>{setEditWidth(bubble.current?.offsetWidth);mode.edit(id);}}><LineIcon name="pencil-simple"/></button>}
+                <>{user && !msg.content?.includes('```captures') && <button className="chat-message-action-btn" title={t('chat_edit_msg')} onClick={()=>{setEditWidth(bubble.current?.offsetWidth);mode.edit(id);}}><LineIcon name="pencil-simple"/></button>}
                 {!user && index===chat.messages.length-1 && <button className="chat-message-action-btn" title={t('chat_regenerate')} disabled={generating || regenerating || id <= 0 || !Number.isFinite(id)} onClick={regenerate}><LineIcon name="arrows-clockwise"/></button>}
                 <button className="chat-message-action-btn" title={t('chat_delete_msg')} onClick={()=>mode.confirm(id)}><LineIcon name="trash"/></button></>}</div></div>;
 }

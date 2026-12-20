@@ -1,0 +1,96 @@
+/** Captures d'achats envoyées à l'assistant : blocs des messages, préparation des images, appels au serveur.
+ *  Message de l'utilisateur : son texte + ```captures [chemins]```. Réponse : un bilan + ```purchase {cards}```. */
+
+export interface PurchaseCandidate {id:number; description:string; amount:number; date:string | null; account:string; category:string}
+export interface PurchaseItem {label:string; price:number | null}
+export interface PurchaseCard {
+    kind:'parcel' | 'order';
+    status:'matched' | 'ambiguous' | 'not_found' | 'noted' | 'incomplete';
+    shop:string; number:string; capture:string; order_date:string | null; date:string | null;
+    amount:number; items:PurchaseItem[]; candidates:PurchaseCandidate[]; category?:string; items_sum?:number;
+    /** Libellé que prendra l'opération (boutique + articles) */
+    new_label?:string;
+}
+export interface CaptureBlocks {content:string; captures:string[]; cards:PurchaseCard[]}
+
+const CAPTURES_RE = /```captures\s*([\s\S]*?)```\n?/;
+const PURCHASE_RE = /```purchase\s*([\s\S]*?)```\n?/;
+export const MAX_CAPTURES = 4;
+const MAX_BYTES = 10 * 1024 * 1024;
+
+function parse<T>(text:string, pick:(value:unknown) => T | undefined, fallback:T):T {
+    try { return pick(JSON.parse(text)) ?? fallback; } catch { return fallback; }
+}
+
+/** Retire les blocs de captures du texte affiché et les rend à part. */
+export function splitCaptureBlocks(raw:string):CaptureBlocks {
+    let content = raw || '';
+    let captures:string[] = [];
+    let cards:PurchaseCard[] = [];
+    content = content.replace(CAPTURES_RE, (_match, block:string) => {
+        captures = parse(block, value => Array.isArray(value) ? value.filter((p):p is string => typeof p === 'string') : undefined, []);
+        return '';
+    });
+    content = content.replace(PURCHASE_RE, (_match, block:string) => {
+        cards = parse(block, value => {
+            const list = (value as {cards?:unknown})?.cards;
+            return Array.isArray(list) ? list as PurchaseCard[] : undefined;
+        }, []);
+        return '';
+    });
+    return {content:content.trimEnd(), captures, cards};
+}
+
+function readImage(file:File):Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image')); };
+        image.src = url;
+    });
+}
+
+/** PNG et JPEG partent tels quels ; les autres formats (WebP, GIF…) et les fichiers trop lourds sont réencodés. */
+export async function prepareCapture(file:File):Promise<Blob> {
+    if ((file.type === 'image/png' || file.type === 'image/jpeg') && file.size <= MAX_BYTES) return file;
+    const image = await readImage(file);
+    const scale = file.size > MAX_BYTES ? Math.min(1, 4000 / Math.max(image.naturalWidth, image.naturalHeight)) : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('image')), 'image/jpeg', 0.92));
+}
+
+interface ServerError {detail?:{key?:string; values?:Record<string,string|number>} | string}
+/** Message lisible d'une réponse en erreur (code de traduction envoyé par le serveur). */
+export async function captureError(response:Response):Promise<string> {
+    const body = await response.json().catch(() => ({})) as ServerError;
+    const detail = body.detail;
+    if (detail && typeof detail === 'object' && detail.key) return window.i18n.tp(detail.key, detail.values || {});
+    return typeof detail === 'string' && detail ? detail : window.i18n.t('capture_err_generic');
+}
+
+export async function sendCaptures(sessionId:number, files:File[], prompt:string):Promise<Response> {
+    const form = new FormData();
+    form.append('session_id', String(sessionId));
+    form.append('prompt', prompt);
+    form.append('lang', window.i18n.lang || 'fr');
+    for (const [i, file] of files.entries()) {
+        const blob = await prepareCapture(file);
+        form.append('files', blob, `capture-${i + 1}.${blob.type === 'image/png' ? 'png' : 'jpg'}`);
+    }
+    return fetch('/api/chat/purchase-captures', {method:'POST', body:form});
+}
+
+/** Applique une carte ; renvoie le libellé que porte désormais l'opération. */
+export async function applyCard(messageId:number, index:number, transactionId:number, category:string | null,
+    keepLabel:boolean):Promise<string> {
+    const headers:Record<string,string> = {'Content-Type':'application/json'};
+    if (window.app?.currentUser) headers['X-User-Name'] = encodeURIComponent(window.app.currentUser);
+    const response = await fetch('/api/chat/purchase-captures/apply', {method:'POST', headers,
+        body:JSON.stringify({message_id:messageId, index, transaction_id:transactionId, category, keep_label:keepLabel})});
+    if (!response.ok) throw new Error(await captureError(response));
+    return String((await response.json()).description || '');
+}
