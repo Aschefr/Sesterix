@@ -124,7 +124,6 @@ def generate_financial_briefing(db: Session, role: str = 'advisor', user_name: s
         b_status = figures.envelopes(db, 0)
         b_period = b_status.get("period") or {}
         envelope_period = f" (period {b_period.get('start')} to {b_period.get('end')}, as on the Budgets screen)" if b_period.get("start") else ""
-        tight_envelopes = []
         all_active_envelopes = []
         for b in b_status.get("budgets", []):
             if b.get("envelope_type") != "savings":
@@ -140,20 +139,22 @@ def generate_financial_briefing(db: Session, role: str = 'advisor', user_name: s
                 left_val = bamt - exp_val
                 planned_txt = f", {planned_val:.0f} more planned" if planned_val >= 0.5 else ""
                 all_active_envelopes.append(f'"{bname}"{period_tag} [ID #{bid}] (spent {exp_val:.0f} / {bamt:.0f} {base_curr}, left {left_val:.0f}{planned_txt})')
-                pct = (exp_val / bamt * 100) if bamt > 0 else 0.0
-                if pct >= 80.0:
-                    if is_yearly:
-                        tight_envelopes.append(f'"{bname}" (ANNUEL sur l\'exercice: {exp_val:.0f} / {bamt:.0f} {base_curr} - {pct:.0f}%)')
-                    else:
-                        tight_envelopes.append(f'"{bname}" [ID #{bid}]: {exp_val:.0f} / {bamt:.0f} {base_curr} ({pct:.0f}%)')
 
         # 7. Le point de la période, tel que le Cockpit l'affiche (faits calculés, sans IA)
         try:
             from app.routers.home_point import build as build_point
-            point_summary = build_point(db, "fr")["summary"]
+            point = build_point(db, "fr")
+            point_summary = point["summary"]
+            cycle_fc = (point["facts"].get("forecast") or {}) if point["facts"].get("forecast") else {}
         except Exception as e:
             logger.warning(f"[Briefing] Point de la période indisponible : {e}")
             point_summary = "Unavailable."
+            cycle_fc = {}
+        # Solde prévu la veille de la paie (tuile « Fin de cycle » du Cockpit) : dépenses courantes comprises, au rythme
+        # habituel. Le reste à vivre ne les compte pas : sans cette ligne, le modèle lisait « pas de découvert » et
+        # taisait un cycle qui finit dans le négatif
+        cycle_end = cycle_fc.get("end_balance") if cycle_fc.get("pay_cycle") else None
+        cycle_short = cycle_end is not None and cycle_end < 0
 
         # --- Build Universal Base Briefing ---
         lines = [
@@ -189,16 +190,24 @@ def generate_financial_briefing(db: Session, role: str = 'advisor', user_name: s
             lines.append(f"• Daily Spending Ceiling: ~{daily_budget:.2f} {base_curr}/day.")
         else:
             lines.append(f"• Daily Spending Ceiling on Checking Account: 0.00 {base_curr}/day (Checking account cash flow deficit until paycheck. Liquid savings must be used to bridge daily essentials).")
+        if cycle_end is not None:
+            scope = cycle_fc.get("account") or "all accounts"
+            lines.append(
+                f"• End of this pay cycle (Cockpit « Fin de cycle », {scope}): projected balance {cycle_end:.2f} {base_curr} on the eve of the pay, "
+                f"everyday spending included at the usual pace. The left to live counts scheduled debits only, not everyday spending"
+                + (f": at the usual pace it does not last until payday, about {abs(cycle_end):.0f} {base_curr} short." if cycle_short else ".")
+            )
 
         if has_real_overdraft:
             od_neg = abs(od_warning.get("with_income_risk_amount", od_warning.get("projected_balance", 0.0)))
             lines.append(f"• Overdraft Risk Alert: Projected negative balance of -{od_neg:.2f} {base_curr} on {od_warning.get('date')} (trigger operation: '{od_warning.get('transaction_description', '')}').")
         elif is_after_pay_overdraft:
-            lines.append(f"• Overdraft Status: No projected overdraft before next paycheck ({next_pay_date}). Note: Charge '{od_warning.get('transaction_description', '')}' occurs on {od_warning.get('date')} after next payday ({next_pay_date}); incoming paycheck of {pay_amount:.2f} {base_curr} funds the account beforehand, leaving a comfortable balance.")
+            lines.append(f"• Overdraft Status: No projected overdraft before next paycheck ({next_pay_date}). Note: Charge '{od_warning.get('transaction_description', '')}' occurs on {od_warning.get('date')} after next payday ({next_pay_date}); incoming paycheck of {pay_amount:.2f} {base_curr} funds the account beforehand" + (" (scheduled debits only: see the end of this pay cycle above)." if cycle_short else ", leaving a comfortable balance."))
         elif is_covered_overdraft:
             lines.append(f"• Overdraft Status: No unmitigated overdraft before next paycheck ({next_pay_date}). Temporary cash dip without receipts on {od_warning.get('date')} is fully absorbed by planned income (+{od_warning.get('planned_income_before_risk', 0.0):.2f} {base_curr}, projected net balance: +{od_warning.get('projected_balance_with_income', 0.0):.2f} {base_curr}).")
         else:
-            lines.append(f"• Overdraft Status: No projected overdraft before next paycheck ({next_pay_date}).")
+            lines.append(f"• Overdraft Status: No projected overdraft before next paycheck ({next_pay_date})"
+                         + (" from scheduled debits alone: see the end of this pay cycle above." if cycle_short else "."))
 
         if rec_bridge_transfer:
             lines.append(
@@ -269,12 +278,12 @@ def generate_financial_briefing(db: Session, role: str = 'advisor', user_name: s
         if next_period_line:
             lines.append(next_period_line)
 
-        if tight_envelopes:
-            lines.append(f"• Envelopes Under Pressure (>=80% spent){envelope_period}: {', '.join(tight_envelopes)}.")
+        # Une seule liste, avec le reste de chaque enveloppe : la liste « sous pression » (>= 80 %) faisait des enveloppes
+        # le sujet de chaque réponse et une enveloppe à 89 % passait pour dépassée
         if all_active_envelopes:
-            lines.append(f"• All Active Budget Envelopes{envelope_period}: {', '.join(all_active_envelopes)}.")
+            lines.append(f"• Budget Envelopes, for reference only (spending ceilings set by the user: bring them up only when the user talks about envelopes or asks for a budget review; an envelope is over only when spent exceeds its limit){envelope_period}: {', '.join(all_active_envelopes)}.")
         else:
-            lines.append("• Budget Envelopes: All active envelopes currently within normal limits (<80%).")
+            lines.append("• Budget Envelopes: none active.")
 
         if active_savings_goals:
             goals_str = ", ".join(f"{g['name']} ({g['saved']:.0f}/{g['target']:.0f} {base_curr} - {g['pct']}%)" for g in active_savings_goals[:3])

@@ -2,6 +2,10 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
+## [Unreleased]
+
+- Assistant : quand l'argent est juste jusqu'à la paie, il ne conseille plus de baisser ou de relever vos enveloppes budgétaires, ce qui ne change rien à ce qui reste. Il demande si des dépenses sont prévues d'ici la paie au-delà du reste à vivre, aide à trier ce qui peut attendre ou coûter moins et, pour ce qui ne peut pas être évité, rappelle votre épargne et propose de préparer un virement. Il dit aussi quand la période devrait finir en dessous de zéro au rythme habituel de vos dépenses, comme le montre le Cockpit, et ne dit plus qu'une enveloppe est dépassée tant qu'elle reste sous son plafond. Il parle des enveloppes quand vous les mentionnez, ou dans un bilan du budget quand l'une est trop ou trop peu utilisée d'une période à l'autre
+
 ## [1.21.2] - 2026-12-19
 
 - Appli Windows : les mises à jour viennent maintenant d'un nouveau fichier de mise à jour. Les copies antérieures à la 1.21.0, qui utilisent encore l'ancienne clé de mise à jour, pourront bientôt de nouveau se mettre à jour seules, sans télécharger l'installateur à la main

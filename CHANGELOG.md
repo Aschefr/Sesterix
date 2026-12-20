@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Assistant: when money is tight until payday, it no longer advises lowering or raising your budget envelopes, which changes nothing to what is left. It asks whether expenses are planned before payday that would go beyond what is left to live, helps sort what can wait or cost less, and, for what cannot be avoided, points to your savings and offers to prepare a transfer. It also says when the period should end below zero at your usual spending pace, as the Cockpit shows, and no longer calls an envelope overspent while it is still under its limit. It talks about envelopes when you mention them, or in a budget review when one is over or under used period after period
+
 ## [1.21.2] - 2026-12-19
 
 - Windows app: updates now come from a new update file. Copies older than 1.21.0, which still use the previous update key, will soon be able to update on their own again, without downloading the installer by hand
