@@ -19,6 +19,7 @@ import {
     syncSystemNotificationLanguage,
 } from './notifications/systemNotifications';
 import {openFromNotification} from './notifications/notificationTap';
+import {initShareTarget} from './chat/shareTarget';
 import {api as API} from './common/api';
 import {ProfileStorage} from './common/browserState';
 import {isPastUnreconciled, formatHistoryLabel} from './common/format';
@@ -406,6 +407,7 @@ export class App {
         this.updateHeaderHistoryState();
         this.updateAutopilotBadge();
         void initSystemNotificationsBridge();
+        initShareTarget();
         const tapped = consumePendingOpenNotifications();
         if (tapped) void openFromNotification(tapped.kind);
     }
@@ -746,7 +748,12 @@ export class App {
             const prefix = journal ? 'timeline' : 'history';
             this.mountedScreen = mountTransactions(main, {
                 money: formatCurrency, formatDate, periodOpen: ProfileStorage.get('timeline_mobile_period_open') === '1', drilldown: !!view.isDrillDown,
+                grouping: {enabled: ProfileStorage.get(prefix + '_group_category') === '1', collapsed: ProfileStorage.get(prefix + '_groups_collapsed') === '1'},
                 actions: {
+                    grouping: ({enabled, collapsed}) => {
+                        ProfileStorage.set(prefix + '_group_category', enabled ? '1' : '0');
+                        ProfileStorage.set(prefix + '_groups_collapsed', collapsed ? '1' : '0');
+                    },
                     back: () => { const dest = view.backToView || 'analytics'; view.backToView = undefined; this.loadView(dest); },
                     pending: anchor => window.BankSyncView?.openPendingReviewModal(anchor),
                     period: open => ProfileStorage.set('timeline_mobile_period_open', open ? '1' : '0'),

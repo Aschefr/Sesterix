@@ -3,6 +3,7 @@ import {LineIcon} from '../layout/LineIcon';
 import {ChatSpinner} from './ChatSpinner';
 import {applyCard,type PurchaseCandidate,type PurchaseCard} from './purchaseCaptures';
 import type {Message} from './messageContent';
+import purchaseStyles from './purchase.css?inline';
 
 type T=(key:string)=>string;
 interface Category {name:string; type?:string; is_closed?:boolean}
@@ -58,7 +59,8 @@ function Card({card,index,msg,t,categories}:{card:PurchaseCard;index:number;msg:
     // Relue depuis l'historique, une carte appliquée ne dit l'opération choisie que s'il n'y en avait qu'une
     const [applied,setApplied]=useState<number | null>(msg.applied_actions?.includes(actionId) ? (card.candidates.length===1 ? card.candidates[0].id : -1) : null);
     const [category,setCategory]=useState(card.category || '');
-    const [keepLabel,setKeepLabel]=useState(false);
+    // Lu sans IA, les noms d'articles peuvent être approximatifs : le libellé actuel est gardé par défaut
+    const [keepLabel,setKeepLabel]=useState(card.source==='ocr' || !card.new_label);
     const [result,setResult]=useState<{description:string;kept:boolean} | null>(null);
     const [busy,setBusy]=useState<number | null>(null);
     const [error,setError]=useState('');
@@ -93,7 +95,8 @@ function Card({card,index,msg,t,categories}:{card:PurchaseCard;index:number;msg:
             : t('capture_applied_generic')}</div>}
         {items}
         {!done && (card.status==='matched' || card.status==='ambiguous') && <>
-            {card.new_label && <LabelChoice card={card} keep={keepLabel} setKeep={setKeepLabel} t={t}/>}
+            {card.new_label ? <LabelChoice card={card} keep={keepLabel} setKeep={setKeepLabel} t={t}/>
+                : <div className="purchase-sub">{t('capture_label_none')}</div>}
             {card.status==='ambiguous' && <><div className="purchase-sub">{t('capture_ambiguous')}</div>
                 {card.candidates.map(c=><div key={c.id} className="purchase-choice"><span>{bankLine(c)}</span>
                     <button type="button" className="btn btn-secondary" disabled={busy!==null} onClick={()=>apply(c)}>
@@ -119,5 +122,5 @@ export function PurchaseCards({cards,msg,t}:{cards:PurchaseCard[];msg:Message;t:
         expenseCategories().then(list=>{if(current) setCategories(list);});
         return ()=>{current=false;};
     },[]);
-    return <div className="purchase-cards">{cards.map((card,i)=><Card key={i} card={card} index={i} msg={msg} t={t} categories={categories}/>)}</div>;
+    return <div className="purchase-cards"><style>{purchaseStyles}</style>{cards.map((card,i)=><Card key={i} card={card} index={i} msg={msg} t={t} categories={categories}/>)}</div>;
 }

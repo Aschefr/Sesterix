@@ -11,10 +11,16 @@ import { CategoryFilter } from './CategoryFilter';
 import type { HistoryFilterChoices } from './historyFilterChoices';
 import { TransactionTotals, type Totals } from './TransactionTotals';
 import { transactionColumnCss } from './transactionColumnCss';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PayPeriod, type PayPeriodData, type PeriodDirection } from './PayPeriod';
 import { TransactionColumns, transactionColumns, type ColumnsProps } from './TransactionColumns';
 import {LineIcon} from '../layout/LineIcon';
+import {openPurchaseCaptures} from '../chat/PurchaseCaptureDialog';
+import {useCaptureDrop} from '../chat/useCaptureDrop';
+import {LedgerDisplayMenu} from './LedgerDisplayMenu';
+import {categoryKey, categoryOrder, groupTotal} from './ledgerGroups';
+import {isOrgPeriod, orgPeriodChoices, orgPeriodRange} from './orgPeriod';
+import type {RowGroups} from './VirtualTable';
 
 export interface TransactionsProps extends ColumnsProps {
     filterControl?:Ref<LedgerFilterControl>;
@@ -27,7 +33,10 @@ export interface TransactionsProps extends ColumnsProps {
     payPeriod?: PayPeriodData | null; formatDate(value: string): string;
     totals?: Totals; money(value: number): string;
     drilldown: boolean; periodOpen: boolean;
+    // Regroupement par catégorie et état replié par défaut des groupes, retenus par vue
+    grouping?: Grouping;
     actions: {
+        grouping?(value: Grouping): void;
         navigatePeriod(direction: PeriodDirection): void; skipPeriod(): void;
         back(): void; pending(anchor: HTMLElement): void; period(open:boolean): void;
         importFile(): void; sync(): void; automations(): void; add(): void;
@@ -35,9 +44,11 @@ export interface TransactionsProps extends ColumnsProps {
     };
 }
 
+export interface Grouping { enabled: boolean; collapsed: boolean }
+
 const monthButton = { padding: '0 6px', fontSize: 11, height: 26, lineHeight: 1, borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-surface)', cursor: 'pointer' };
 const dateInput = { minWidth: 110, height: 36, fontSize: 12, padding: '2px 6px', borderRadius: 10 };
-function Filters({ view, t, config, actions, filterCount = 0, filterChoices, categoryFilter, filterControl, draft }: TransactionsProps & {draft:ReturnType<typeof useLedgerFilters>}) {
+function Filters({ view, t, config, actions, filterCount = 0, filterChoices, categoryFilter, filterControl, draft, groups, regroup }: TransactionsProps & {draft:ReturnType<typeof useLedgerFilters>; groups:Grouping; regroup(value:Grouping):void}) {
     const {values,update} = draft;
     function change(patch:Partial<LedgerFilterValues>) {
         update(patch);
@@ -60,7 +71,15 @@ function Filters({ view, t, config, actions, filterCount = 0, filterChoices, cat
             <input id={view + 'Search'} className="inline-input" placeholder={t('ph_search')} value={values.query} onChange={event=>change({query:event.currentTarget.value})} style={{ minWidth: 140, maxWidth: journal ? 200 : 180, height: 36, fontSize: 12.5, padding: '0 10px', borderRadius: 10 }} />
             <button type="button" className="btn btn-secondary mobile-filters-toggle" onClick={() => setOpen(!open)} aria-expanded={open}><span>{t('label_filters')}</span> <span className="mobile-filters-count" hidden={!filterCount}>{filterCount}</span></button>
             <div className="filter-pill" style={journal ? undefined : { padding: '0 6px 0 10px' }}>{pillLabel('calendar-blank','budget_label_period')}
-                {journal ? <select className="filter-pill-select" id="timelineReconciledPeriod" value={values.period} style={{ minWidth:120, display:organisation ? 'none' : undefined }} onChange={event => changePeriod({period:event.currentTarget.value})}>
+                {journal ? organisation ? <select className="filter-pill-select" id="timelineOrgPeriod" value={values.range} style={{ minWidth:120 }}
+                    onChange={event => {
+                        const range = event.currentTarget.value;
+                        // « Dates précises » part des bornes de la période affichée jusque-là
+                        const previous = isOrgPeriod(values.range) ? orgPeriodRange(values.range) : null;
+                        changePeriod(range === 'custom' && previous ? {range, ...previous} : {range});
+                    }}>
+                    {orgPeriodChoices.map(key => <option key={key} value={key}>{t('filter_org_period_' + key)}</option>)}
+                </select> : <select className="filter-pill-select" id="timelineReconciledPeriod" value={values.period} style={{ minWidth:120 }} onChange={event => changePeriod({period:event.currentTarget.value})}>
                     {['current','plus_5','plus_15','plus_30','all'].map(key => <option key={key} value={key}>{t('filter_period_' + key)}</option>)}
                 </select> : <>{monthNav(-1)}<select className="filter-pill-select" id="historyMonthFilter" value={values.month} style={{ minWidth: 115 }} onChange={event => change({month:event.currentTarget.value})}><option value="">{t('filter_all_months')}</option>
                     {filterChoices?.years.map(([year, months]) => <optgroup key={year} label={year}>
@@ -68,7 +87,7 @@ function Filters({ view, t, config, actions, filterCount = 0, filterChoices, cat
                     </optgroup>)}
                 </select>{monthNav(1)}</>}
             </div>
-            {journal && <div id="timelineDateRange" style={{ display: organisation ? 'flex' : 'none', alignItems: 'center', gap: 4 }}>
+            {journal && <div id="timelineDateRange" style={{ display: organisation && values.range === 'custom' ? 'flex' : 'none', alignItems: 'center', gap: 4 }}>
                 <input id="timelineStartDate" className="inline-input" type="date" value={values.start} style={dateInput} onChange={event => changePeriod({start:event.currentTarget.value})} />
                 <span style={{ color: 'var(--text-muted)', fontSize: 11, fontWeight: 500 }}>{t('filter_range_to')}</span>
                 <input id="timelineEndDate" className="inline-input" type="date" value={values.end} style={dateInput} onChange={event => changePeriod({end:event.currentTarget.value})} />
@@ -85,15 +104,35 @@ function Filters({ view, t, config, actions, filterCount = 0, filterChoices, cat
                 change={categories => {update({categories});categoryFilter.change(categories);}}/>}
             <button className="btn btn-secondary" style={{ padding: '0 8px', fontSize: 13, borderRadius: 8, height: 36, lineHeight: '36px', minHeight: 36 }} onClick={actions.resetCategories} title={t('filter_reset_categories')}>↺</button>
         </div>
-        <div className="view-filter-toggles">
-            {([['UnreconciledFilter','filter_unreconciled_before_pay','tooltip_filter_unreconciled',journal && String(config.enable_org_mode) === 'true'],
-                ['AttachmentFilter','filter_attachments','tooltip_filter_attachments',config.enable_attachments !== 'true']] as const).map(([id,label,tip,hidden]) =>
-                <div key={id} className="filter-pill" style={{ display: hidden ? 'none' : undefined }}><label className="filter-pill-toggle"><span>{t(label)}</span>
-                    <span className="toggle-switch" title={t(tip)}><input id={view + id} type="checkbox" checked={id === 'UnreconciledFilter' ? values.unreconciled : values.attachments}
-                        onChange={event=>change(id === 'UnreconciledFilter' ? {unreconciled:event.currentTarget.checked} : {attachments:event.currentTarget.checked})} /><span className="slider" /></span>
-                </label></div>)}
+        <div className="view-filter-toggles ledger-display-tools">
+            {groups.enabled && <button type="button" id={view + 'GroupsFold'} className="btn btn-secondary ledger-groups-fold"
+                title={t(groups.collapsed ? 'ledger_groups_expand_all' : 'ledger_groups_collapse_all')} aria-label={t(groups.collapsed ? 'ledger_groups_expand_all' : 'ledger_groups_collapse_all')}
+                onClick={() => regroup({...groups, collapsed:!groups.collapsed})}><LineIcon name={groups.collapsed ? 'caret-down' : 'caret-right'} /></button>}
+            <LedgerDisplayMenu label={t('filter_display')} options={[
+                {id:view + 'GroupFilter', label:t('filter_group_by_category'), tooltip:t('tooltip_filter_group_by_category'), checked:groups.enabled, active:groups.enabled,
+                    change:enabled => regroup({...groups, enabled})},
+                ...journal && organisation ? [{id:'timelineLateFilter', label:t('filter_late_reconciliations'), tooltip:t('tooltip_filter_late_reconciliations'),
+                    checked:values.late, active:!values.late, change:(late:boolean) => changePeriod({late})}] : [],
+                ...journal && organisation ? [] : [{id:view + 'UnreconciledFilter', label:t('filter_unreconciled_before_pay'), tooltip:t('tooltip_filter_unreconciled'),
+                    checked:values.unreconciled, active:values.unreconciled, change:(unreconciled:boolean) => change({unreconciled})}],
+                ...config.enable_attachments === 'true' ? [{id:view + 'AttachmentFilter', label:t('filter_attachments'), tooltip:t('tooltip_filter_attachments'),
+                    checked:values.attachments, active:values.attachments, change:(attachments:boolean) => change({attachments})}] : [],
+            ]} />
         </div>
     </div>;
+}
+
+// En-tête d'un groupe : nom de la catégorie, nombre d'opérations et total ; un clic replie ou déplie
+function GroupHeader({label, rows, open, toggle, t, money}: {label:string; rows:LedgerTransaction[]; open:boolean; toggle():void; t(key:string):string; money(value:number):string}) {
+    const total = groupTotal(rows);
+    const color = total.kind === 'income' || (total.kind === 'net' && total.amount > 0) ? 'var(--color-income)'
+        : total.kind === 'transfer' ? 'var(--color-transfer)' : total.kind === 'net' && total.amount < 0 ? 'var(--color-expense)' : undefined;
+    return <button type="button" className="ledger-group-toggle" aria-expanded={open} onClick={toggle}>
+        <LineIcon name={open ? 'caret-down' : 'caret-right'} />
+        <span className="ledger-group-name">{label}</span>
+        <span className="ledger-group-count">{t(rows.length > 1 ? 'ledger_group_count' : 'ledger_group_count_one').replaceAll('{count}', String(rows.length))}</span>
+        <span className="ledger-group-total privacy-blur" style={{color}}>{money(total.amount)}</span>
+    </button>;
 }
 
 export function TransactionsScreen(props: TransactionsProps) {
@@ -103,6 +142,25 @@ export function TransactionsScreen(props: TransactionsProps) {
     const [periodOpen,setPeriodOpen]=useState(props.periodOpen);
     const draft=useLedgerFilters(props.filterControl);
     const journal = view === 'timeline';
+    const [groups, setGroups] = useState<Grouping>(() => props.grouping ?? {enabled:false, collapsed:false});
+    // Groupes ouverts ou fermés à la main depuis l'arrivée sur la vue ; « Tout replier / déplier » les remet à l'état par défaut
+    const [opened, setOpened] = useState<Record<string, boolean>>({});
+    function regroup(value: Grouping) {
+        if (value.collapsed !== groups.collapsed) setOpened({});
+        setGroups(value);
+        actions.grouping?.(value);
+    }
+    const {money} = props;
+    const rowGroups = useMemo<RowGroups<LedgerTransaction> | undefined>(() => {
+        if (!groups.enabled) return undefined;
+        const open = (key: string) => opened[key] ?? !groups.collapsed;
+        return {
+            of: categoryKey, compare: categoryOrder(document.documentElement.lang || 'fr'), open,
+            expand: key => setOpened(current => ({...current, [key]: true})),
+            header: (key, rows) => <GroupHeader label={key || t('uncategorized')} rows={rows} open={open(key)} t={t} money={money}
+                toggle={() => setOpened(current => ({...current, [key]: !open(key)}))} />,
+        };
+    }, [groups, opened, t, money]);
     const [actionsOpen, setActionsOpen] = useState(false);
     const actionsTrigger = useRef<HTMLButtonElement>(null);
     useEffect(() => {
@@ -155,6 +213,7 @@ export function TransactionsScreen(props: TransactionsProps) {
             desktop.removeEventListener('change', sync);
         };
     }, []);
+    const captureDrop=useCaptureDrop(journal,t('capture_link_drop_journal'));
     const pendingItems=(props.pending?.header.fresh ?? 0)+(props.pending?.header.confirmed ?? 0);
     const pendingCount=pendingItems || (props.pending?.difference ? '!' : '');
     const pendingLabel=t(!pendingItems && props.pending?.difference ? 'bank_sync_balance_diff' : 'bank_sync_pending_badge_short');
@@ -166,6 +225,7 @@ export function TransactionsScreen(props: TransactionsProps) {
         }} skip={actions.skipPeriod}/>
     </div>;
     return <>
+        {captureDrop}
         <style id={view + 'ColsStyle'}>{transactionColumnCss(props.settings)}</style>
         <TransactionColumns {...props} open={columnsOpen} onClose={() => setColumnsOpen(false)} />
         <div ref={header} id={view + 'Header'} className={'view-header-sticky-container' + (actionsOpen ? ' mobile-actions-open' : '') + (pendingCount ? ' has-pending' : '')}>
@@ -184,13 +244,14 @@ export function TransactionsScreen(props: TransactionsProps) {
                     {journal && <button id="btnTimelinePendingMenu" className="btn btn-secondary toolbar-btn mobile-pending-menu-item" disabled={review.pending} onClick={event => {const anchor=event.currentTarget;void review.run(()=>actions.pending(anchor));}} title={t('bank_sync_pending_review_tooltip')}>{review.pending?<BankLoading label={t('loading')}/>:<><LineIcon name="clipboard-text" /> <span className="pending-menu-label">{pendingLabel}</span> <span className="pending-menu-count badge" hidden={!pendingCount}>{pendingCount || '0'}</span></>}</button>}
                     <button className="btn btn-secondary toolbar-btn" data-i18n="btn_columns" onClick={() => setColumnsOpen(true)}>{t('btn_columns')}</button>
                     <button id="btnImportStatement" className={'btn btn-secondary toolbar-btn'+(launcher==='idle' ? '' : ' btn-ai-'+launcher)} onClick={actions.importFile}><LineIcon name="upload-simple" /> <span data-i18n="btn_import_statement">{t('btn_import_statement')}</span></button>
+                    {journal && <button id="btnTimelineCaptures" className="btn btn-secondary toolbar-btn" title={t('capture_link_intro')} onClick={()=>openPurchaseCaptures()}><LineIcon name="receipt" /> <span>{t('capture_link_title')}</span></button>}
                     <BackgroundSyncButton id={journal ? 'btnTimelineBgSync' : 'btnHistoryBgSync'}
                         className="btn btn-secondary toolbar-btn" t={t} run={actions.sync} />
                     <button id={journal ? 'btnTimelineAutomations' : 'btnOperationsAutomations'} className="btn btn-secondary toolbar-btn" title={t('op_automations_title')} onClick={actions.automations}><LineIcon name="steering-wheel" /> <span>{t('op_automations_btn')}</span></button>
                     <button className="btn btn-primary toolbar-btn mobile-fab" aria-label={t('btn_add_operation')} onClick={actions.add}><LineIcon name="plus" /> <span data-i18n="btn_add_operation">{t('btn_add_operation')}</span></button>
                 </div>
             </div>
-            <Filters {...props} draft={draft} />
+            <Filters {...props} draft={draft} groups={groups} regroup={regroup} />
             {journal && <div id="timelineGhostBox" style={{display:props.pending ? 'block':'none',marginTop:10}}>
                 <div id="ghostRowsBox">{props.pending && <JournalPendingOperations key={props.pending.generation} pending={props.pending} t={t}/>}</div>
             </div>}
@@ -199,7 +260,7 @@ export function TransactionsScreen(props: TransactionsProps) {
         <div className="timeline-table-container" style={{ paddingBottom: 20 }}><table className="data-table timeline-table mobile-card-table" style={stickyTop === undefined ? undefined : {'--sticky-top':stickyTop + 'px'} as CSSProperties}>
             <thead><tr><th className="col-marker" />{Object.entries(transactionColumns).map(([key,label]) => <th key={key} className={'col-' + key} data-i18n={label} style={{ textAlign: key === 'recon' ? 'center' : undefined }}>{t(label)}</th>)}
                 <th className="col-actions" data-i18n="th_actions" style={{ textAlign: 'right' }}>{t('th_actions')}</th></tr></thead>
-            {props.tableControl && props.rowServices ? <VirtualRows control={props.tableControl}
+            {props.tableControl && props.rowServices ? <VirtualRows control={props.tableControl} groups={rowGroups} columns={Object.keys(transactionColumns).length + 2}
                 id={journal ? 'timelineBody' : 'allOperationsBody'} empty={t(journal ? 'msg_no_operations_month' : 'msg_no_operations_period')}
                 render={(tx,anchor,highlight) => <TransactionRow tx={tx} anchor={anchor} highlight={highlight} s={props.rowServices!}/>}
                 /> : <tbody id={journal ? 'timelineBody' : 'allOperationsBody'} />}

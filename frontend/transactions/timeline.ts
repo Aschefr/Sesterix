@@ -4,6 +4,7 @@ import {payPeriodData, fallbackStart} from './ledgerPayPeriod';
 import {reconciliationActions} from './reconciliation';
 import {transactionBudgetMaps} from './historyFilterChoices';
 import {filterTransactions} from './filterTransactions';
+import {isOrgPeriod, orgPeriodRange} from './orgPeriod';
 import type {LedgerTransaction} from './TransactionRow';
 import type {VirtualTable} from './VirtualTable';
 
@@ -50,9 +51,14 @@ export const createTimeline = () => ({
         if (isOrgMode) {
             const now = new Date();
             const first = new Date(now.getFullYear(), now.getMonth(), 1);
+            const storedStart = ProfileStorage.get('timeline_start_date');
+            const storedRange = ProfileStorage.get('timeline_org_period');
             window.app.mountedScreen?.updateLedgerFilters?.({
-                start:ProfileStorage.get('timeline_start_date') || [first.getFullYear(), String(first.getMonth()+1).padStart(2,'0'),'01'].join('-'),
+                start:storedStart || [first.getFullYear(), String(first.getMonth()+1).padStart(2,'0'),'01'].join('-'),
                 end:ProfileStorage.get('timeline_end_date') || '',
+                // Des dates déjà saisies avant l'arrivée des périodes prêtes à l'emploi restent affichées telles quelles
+                range:isOrgPeriod(storedRange) ? storedRange : storedStart ? 'custom' : 'month',
+                late:ProfileStorage.get('timeline_org_late') !== '0',
             });
         } else {
             const period = ProfileStorage.get('timeline_period_filter') || 'current';
@@ -112,6 +118,8 @@ export const createTimeline = () => ({
         if (isOrgMode) {
             ProfileStorage.set('timeline_start_date', filters.start);
             ProfileStorage.set('timeline_end_date', filters.end);
+            ProfileStorage.set('timeline_org_period', filters.range);
+            ProfileStorage.set('timeline_org_late', filters.late ? '1' : '0');
         } else {
             ProfileStorage.set('timeline_period_filter', filters.period);
         }
@@ -232,7 +240,7 @@ export const createTimeline = () => ({
         if (window.app.currentView !== 'dashboard') return;
 
         // Read filters
-        const {query, period:periodValue, start, end, type:tType, attachments:tAttach, unreconciled:unrecChecked} = window.app.mountedScreen?.readLedgerFilters?.() ?? emptyLedgerFilters;
+        const {query, period:periodValue, range, late, start, end, type:tType, attachments:tAttach, unreconciled:unrecChecked} = window.app.mountedScreen?.readLedgerFilters?.() ?? emptyLedgerFilters;
         const q = window.cleanStringForSearch(query);
         const selectedCats = window.app.mountedScreen?.selectedCategories?.() || [];
 
@@ -250,13 +258,14 @@ export const createTimeline = () => ({
         const isOrgMode = cfg.enable_org_mode === 'true' || cfg.enable_org_mode === true;
 
         window.app.mountedScreen?.updateFilterCount?.(tType, selectedCats.length, tAttach && cfg.enable_attachments === 'true',
-            !isOrgMode && unrecChecked, !isOrgMode && periodValue !== 'current');
+            !isOrgMode && unrecChecked, !isOrgMode && periodValue !== 'current', isOrgMode && !late);
         let startDateStr = '';
         let endDateStr = '';
 
         if (isOrgMode) {
-            startDateStr = start;
-            endDateStr = end;
+            const preset = isOrgPeriod(range) ? orgPeriodRange(range) : null;
+            startDateStr = preset ? preset.start : start;
+            endDateStr = preset ? preset.end : end;
         } else {
             let baseStartDateStr = '';
 
@@ -360,6 +369,17 @@ export const createTimeline = () => ({
                     return txDate <= nextPayDate;
                 });
             }
+        }
+
+        // Mode Organisation : une opération à rapprocher datée après la période n'y a pas sa place ; celles d'avant
+        // restent visibles (rapprochements en retard) sauf si l'option est coupée
+        if (isOrgMode) {
+            unreconciled = unreconciled.filter(tx => {
+                const txDateStr = String(tx.date_operation || '').slice(0, 10);
+                if (!txDateStr) return true;
+                if (endDateStr && txDateStr > endDateStr) return false;
+                return late || !startDateStr || txDateStr >= startDateStr;
+            });
         }
 
         // Filter reconciled transactions based on start and end dates

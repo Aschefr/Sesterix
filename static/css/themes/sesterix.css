@@ -344,6 +344,11 @@ body.theme-sx.theme-dark {
         background: var(--sx-pill);
         color: var(--accent);
     }
+    /* « Ajouter » : la seule pastille pleine de la barre, toujours visible */
+    .theme-sx .mobile-tabbar .tabbar-add .tabbar-pill {
+        background: var(--accent);
+        color: var(--bg-surface);
+    }
 }
 
 @media (min-width: 769px) {

@@ -17,6 +17,9 @@ from app.models import Account, Transaction
 EXPENSE_TYPES = ("expense_fixed", "expense_var", "expense", "Dépenses fixes", "Dépenses variables")
 DAYS_BEFORE = 1      # un débit peut précéder d'un jour la date affichée (fuseau, date de valeur)
 DAYS_AFTER = 7       # débit à l'expédition ou ticket débité quelques jours plus tard
+# Aucune date de livraison lue (titre sauté par l'OCR, « date indisponible ») : l'achat a pu être expédié jusqu'à
+# aujourd'hui, au plus UNDATED_DAYS jours après la commande
+UNDATED_DAYS = 30
 
 
 def _fold(text: Optional[str]) -> str:
@@ -114,6 +117,7 @@ def match_orders(db: Session, reading: Dict[str, Any], capture: str, today: Opti
     def card(kind, order, status, amount, when, items, found=()):
         return {"kind": kind, "status": status, "shop": shop, "number": order["number"], "capture": capture,
                 "new_label": purchase_label(shop, items), "priced": order.get("priced", True),
+                "source": reading.get("source", "ai"),
                 "order_date": order["order_date"].isoformat() if order["order_date"] else None,
                 "date": when.isoformat() if when else None, "amount": amount, "items": items,
                 "candidates": [_describe(db, tx) for tx in found]}
@@ -143,9 +147,10 @@ def match_orders(db: Session, reading: Dict[str, Any], capture: str, today: Opti
                     cards.append(settle("parcel", order, group["sum"], group["date"], group["items"], rows) if rows
                                  else card("parcel", order, "not_found", group["sum"], group["date"], group["items"]))
                 continue
-        last = max(group["date"] for group in groups if group["date"]) if any(g["date"] for g in groups) else None
-        when = last or order["order_date"]
-        rows = _search(db, order["total"], when, order["order_date"], shop, used, today) if when else []
+        delivered = [group["date"] for group in groups if group["date"] and group.get("dated", True)]
+        when = max(delivered) if delivered else order["order_date"]
+        around = when if delivered or not when else max(when, min(today, when + timedelta(days=UNDATED_DAYS)))
+        rows = _search(db, order["total"], around, order["order_date"], shop, used, today) if when else []
         cards.append(settle("order", order, order["total"], when, all_items, rows) if rows
                      else card("order", order, "not_found", order["total"], when, all_items))
     return cards

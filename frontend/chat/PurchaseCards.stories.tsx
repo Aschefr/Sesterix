@@ -2,7 +2,7 @@ import type {Meta,StoryObj} from '@storybook/react-vite';
 import {expect,fn,spyOn,waitFor,within} from 'storybook/test';
 import fr from '../../static/i18n/fr.json';
 import {PurchaseCards} from './PurchaseCards';
-import {splitCaptureBlocks,type PurchaseCard} from './purchaseCaptures';
+import {sendCaptures,splitCaptureBlocks,type PurchaseCard} from './purchaseCaptures';
 
 const dict=fr as Record<string,string>;
 const t=(key:string)=>dict[key] || key;
@@ -97,5 +97,43 @@ export const BlocksAreSplitFromTheText:StoryObj<typeof PurchaseCards>={
         await expect(reply.content).toBe('1 commande lue.');
         await expect(reply.cards[0].candidates[0].id).toBe(31);
         await expect(splitCaptureBlocks('```purchase\n{cassé\n```').cards).toEqual([]);
+    },
+};
+
+const ocrCard:PurchaseCard={...base,kind:'order',status:'matched',source:'ocr',date:'2026-12-16',amount:53.45,shop:'BRICO DU VAL',
+    new_label:'BRICO DU VAL : VIS AGGLO 4X40 X200, CHEVILLES NYLON X50 +2',
+    items:[{label:'VIS AGGLO 4X40 X200',price:6.9},{label:'CHEVILLES NYLON X50',price:3.45}],
+    candidates:[{id:51,description:'CB BRICO DU VAL',amount:53.45,date:'2026-12-16',account:'Compte courant',category:'Maison'}]};
+const bareCard:PurchaseCard={...base,kind:'order',status:'matched',source:'ocr',date:'2026-12-08',amount:7.4,new_label:'',items:[],
+    candidates:[{id:61,description:'CB AMAZON PAYMENTS',amount:7.4,date:'2026-12-08',account:'Compte courant',category:'Divers'}]};
+
+export const ReadWithoutAi:StoryObj<typeof PurchaseCards>={
+    args:{cards:[ocrCard,bareCard],msg:{...msg,applied_actions:[]}},
+    play:async({canvas,userEvent})=>{
+        const request=spyOn(window,'fetch').mockImplementation(async()=>new Response(JSON.stringify({success:true,description:'CB AMAZON PAYMENTS'}),{status:200}));
+        // Lu sans IA : les noms peuvent être approximatifs, le libellé actuel est choisi d'office (l'autre reste possible)
+        const [items,current]=within(canvas.getByRole('group',{name:fr.capture_label_title})).getAllByRole('radio');
+        await expect(current).toBeChecked();
+        await expect(items).not.toBeChecked();
+        // Aucun article reconnu : pas de choix, l'opération garde son libellé
+        await expect(canvas.getByText(fr.capture_label_none)).toBeVisible();
+        await userEvent.click(canvas.getAllByRole('button',{name:fr.capture_apply})[1]);
+        await waitFor(()=>expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({index:1,transaction_id:61,keep_label:true}));
+        request.mockRestore();
+    },
+};
+
+export const TextReadOnTheDeviceIsSent:StoryObj<typeof PurchaseCards>={
+    args:{cards:[]},
+    play:async()=>{
+        const request=spyOn(window,'fetch').mockImplementation(async()=>new Response('{}',{status:200}));
+        const png=new File([new Uint8Array([137,80,78,71])],'a.png',{type:'image/png'});
+        const jpg=new File([new Uint8Array([255,216,255])],'b.jpg',{type:'image/jpeg'});
+        const texts=['TOTAL 7,40 €',''];
+        await sendCaptures(7,[png,jpg],'Mes achats',async()=>texts.shift() ?? '');
+        const form=request.mock.calls[0][1]?.body as FormData;
+        await expect(form.getAll('files')).toHaveLength(2);
+        await expect(JSON.parse(String(form.get('ocr')))).toEqual(['TOTAL 7,40 €','']);
+        request.mockRestore();
     },
 };

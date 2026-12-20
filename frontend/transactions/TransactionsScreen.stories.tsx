@@ -8,7 +8,7 @@ import fr from '../../static/i18n/fr.json';
 import { TransactionsScreen } from './TransactionsScreen';
 import { transactionColumnSettings } from './TransactionColumns';
 
-export default { title: 'Écrans/Opérations', component: TransactionsScreen, args: {
+const meta = { title: 'Écrans/Opérations', component: TransactionsScreen, args: {
     formatDate: value => value, money: value => value.toFixed(2), totals: transactionTotals([
         { type: 'transfer', amount: 15.66, from_account_id: 2, to_account_id: 1 },
         { type: 'expense_var', amount: 9.99, from_account_id: 1 },
@@ -17,6 +17,7 @@ export default { title: 'Écrans/Opérations', component: TransactionsScreen, ar
     actions: { navigatePeriod: fn(), skipPeriod: fn(), back: fn(), pending: fn(), period: fn(), importFile: fn(),
         sync: fn(), automations: fn(), add: fn(), filter: fn(), changePeriod: fn(), resetCategories: fn() },
 } } satisfies Meta<typeof TransactionsScreen>;
+export default meta;
 type Story = StoryObj<typeof TransactionsScreen>;
 export const AllOperations: Story = {
     play: async ({ canvas, args, userEvent }) => {
@@ -86,8 +87,10 @@ export const FilterAndMenuCommands: Story = {
         const type=canvas.getByRole('option',{name:fr.type_income}).closest('select')!;
         await userEvent.selectOptions(type,'income');
         await expect(type).toHaveValue('income');
+        // Les interrupteurs sont rangés dans le menu « Affichage », qui s'affiche par-dessus la page
+        await userEvent.click(canvas.getByRole('button',{name:fr.filter_display}));
         for (const id of ['historyUnreconciledFilter','historyAttachmentFilter']) {
-            const toggle=canvasElement.querySelector<HTMLInputElement>('#'+id)!;
+            const toggle=document.querySelector<HTMLInputElement>('#'+id)!;
             await userEvent.click(toggle);
             await expect(toggle).toBeChecked();
         }
@@ -113,14 +116,53 @@ export const FilterAndMenuCommands: Story = {
 
 export const OrganizationDateRange: Story = {
     args:{view:'timeline',config:{enable_org_mode:'true'}},
-    play:async ({canvasElement,args,userEvent}) => {
+    play:async ({canvas,canvasElement,args,userEvent}) => {
+        const period=canvasElement.querySelector<HTMLSelectElement>('#timelineOrgPeriod')!;
+        const range=canvasElement.querySelector<HTMLElement>('#timelineDateRange')!;
+        await expect(period).toHaveValue('month');
+        await expect(range).not.toBeVisible();
+        await userEvent.selectOptions(period,'year');
+        await expect(args.actions.changePeriod).toHaveBeenCalledOnce();
+        const display=canvas.getByRole('button',{name:fr.filter_display});
+        await userEvent.click(display);
+        const menu=within(document.body).getByRole('dialog',{name:fr.filter_display});
+        const late=within(menu).getByRole('checkbox',{name:fr.filter_late_reconciliations});
+        await expect(late).toBeChecked();
+        await expect(within(display).queryByText('1')).toBeNull();
+        await userEvent.click(late);
+        await expect(late).not.toBeChecked();
+        // Couper les rapprochements en retard s'écarte du réglage par défaut : la pastille le signale
+        await expect(display).toHaveTextContent('1');
+        await userEvent.keyboard('{Escape}');
+        await expect(within(document.body).queryByRole('dialog',{name:fr.filter_display})).toBeNull();
+        // « Dates précises » reprend les bornes de la période choisie juste avant
+        await userEvent.selectOptions(period,'custom');
+        await expect(range).toBeVisible();
         const start=canvasElement.querySelector<HTMLInputElement>('#timelineStartDate')!;
         const end=canvasElement.querySelector<HTMLInputElement>('#timelineEndDate')!;
+        const year=new Date().getFullYear();
+        await expect(start).toHaveValue(year+'-01-01');
+        await expect(end).toHaveValue(year+'-12-31');
+        await userEvent.clear(start);
+        await userEvent.clear(end);
         await userEvent.type(start,'2024-02-29');
         await userEvent.type(end,'2024-03-31');
         await expect(start).toHaveValue('2024-02-29');
         await expect(end).toHaveValue('2024-03-31');
         await expect(args.actions.changePeriod).toHaveBeenCalled();
+    },
+};
+export const GroupByCategory: Story = {
+    args:{view:'timeline', grouping:{enabled:false, collapsed:false}, actions:{...meta.args.actions, grouping:fn()}},
+    play:async ({canvas,args,userEvent}) => {
+        await expect(canvas.queryByRole('button',{name:fr.ledger_groups_collapse_all})).toBeNull();
+        await userEvent.click(canvas.getByRole('button',{name:fr.filter_display}));
+        await userEvent.click(within(document.body).getByRole('checkbox',{name:fr.filter_group_by_category}));
+        await userEvent.keyboard('{Escape}');
+        await expect(args.actions.grouping).toHaveBeenLastCalledWith({enabled:true, collapsed:false});
+        await userEvent.click(canvas.getByRole('button',{name:fr.ledger_groups_collapse_all}));
+        await expect(args.actions.grouping).toHaveBeenLastCalledWith({enabled:true, collapsed:true});
+        await expect(canvas.getByRole('button',{name:fr.ledger_groups_expand_all})).toBeVisible();
     },
 };
 export const JournalReviewAndPeriod: Story = {

@@ -1,0 +1,31 @@
+/* Fenêtre « Relier un achat » : choix des captures, lecture, propositions. */
+.capture-dialog { min-width: 0; width: min(520px, calc(100vw - 24px)); max-height: min(86vh, 820px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.capture-dialog-head { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; border-bottom: 1px solid var(--border-color); }
+.capture-dialog-head h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.capture-dialog-head h3 .line-ico { color: var(--accent); }
+.capture-dialog-close { margin-left: auto; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.capture-dialog-close:hover { background: var(--bg-input); color: var(--text-main); }
+.capture-dialog-body { padding: 14px 18px; overflow-y: auto; flex: 1; min-height: 0; font-size: 13px; }
+.capture-dialog-intro { margin: 0 0 12px; color: var(--text-muted); line-height: 1.5; }
+.capture-drop { border: 1.5px dashed color-mix(in srgb, var(--accent) 55%, var(--border-color)); border-radius: 10px; padding: 18px 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; transition: background .15s, border-color .15s; }
+.capture-drop.over { background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: var(--accent); }
+.capture-drop small { color: var(--text-muted); font-size: 12px; }
+.capture-drop-pick { display: inline-flex; align-items: center; gap: 6px; }
+.capture-drop-files { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.capture-drop-file { position: relative; width: 72px; height: 96px; border-radius: 8px; border: 1px solid var(--border-color); overflow: hidden; background: var(--bg-input); }
+.capture-drop-file img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.capture-drop-file button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: 0; display: inline-flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .65); color: #fff; cursor: pointer; padding: 0; }
+.capture-dialog-note { margin: 8px 0 0; color: var(--text-muted); font-size: 12px; }
+.capture-dialog-error { margin: 10px 0 0; color: var(--danger); line-height: 1.45; }
+.capture-dialog-wait { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 36px 0; color: var(--text-muted); }
+.capture-dialog-summary p { margin: 0 0 6px; line-height: 1.5; }
+.capture-dialog-summary + .purchase-cards { margin-top: 10px; }
+.capture-dialog-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 18px 16px; border-top: 1px solid var(--border-color); }
+/* Le style général des fenêtres grossit les listes : on garde celle des cartes du chat */
+.capture-dialog .purchase-category select { height: 30px; min-height: 30px; padding: 0 10px; font-size: 12px; border-radius: 15px; }
+/* Téléphone : centrée comme les autres fenêtres, sans la marge intérieure qu'elles reçoivent (en-tête et pied fixes) */
+@media (max-width: 768px) {
+    .modal-overlay .modal.capture-dialog { padding: 0 !important; overflow: hidden !important; max-height: 88vh; }
+    .capture-dialog-foot .btn { flex: 1 1 auto; white-space: nowrap; padding-left: 12px; padding-right: 12px; line-height: 1.2; }
+    .capture-dialog .purchase-category select { height: 32px !important; min-height: 32px !important; font-size: 13px !important; padding: 0 10px !important; }
+}

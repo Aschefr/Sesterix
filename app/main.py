@@ -523,10 +523,11 @@ async def no_cache_api_responses(request, call_next):
 # Le texte venu d'ailleurs (libellés de banque, fichiers importés, réponses de l'IA) est échappé à l'affichage ; si un
 # oubli laissait passer un script, cette politique l'empêche de charger du code ou d'envoyer des données hors de
 # l'application. Les gestionnaires onclick en ligne imposent 'unsafe-inline'. ipc: et http://ipc.localhost : appels
-# de l'app Windows (Tauri) vers son cœur natif (version, mise à jour).
+# de l'app Windows (Tauri) vers son cœur natif (version, mise à jour). 'wasm-unsafe-eval' : le moteur OCR des captures
+# d'achats (WebAssembly, livré avec l'application) ; il n'autorise ni eval() ni code venu d'ailleurs.
 CONTENT_SECURITY_POLICY = "; ".join([
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",

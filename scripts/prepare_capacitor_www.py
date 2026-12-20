@@ -92,7 +92,8 @@ def main():
         shutil.rmtree(WWW_DIR)
 
     ignore = shutil.ignore_patterns(*DESKTOP_ONLY)
-    shutil.copytree(STATIC_DIR, WWW_DIR, ignore=ignore)
+    # Le moteur OCR (15 Mo) n'est chargé que par son chemin /static/vendor/tesseract : une seule copie, sous www/static
+    shutil.copytree(STATIC_DIR, WWW_DIR, ignore=shutil.ignore_patterns(*DESKTOP_ONLY, "tesseract"))
 
     # Dupliquer i18n et img sous www/static/ pour compatibilité totale des chemins absolus /static/...
     www_static = os.path.join(WWW_DIR, "static")
