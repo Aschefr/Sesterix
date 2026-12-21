@@ -4830,7 +4830,13 @@ button, .btn, .nav-btn, [role="button"] {
         flex-shrink: 0;
     }
 
-    .mobile-tabbar .tabbar-btn span {
+    /* Le cadre de l'icône n'est pas un libellé : il garde l'icône en son centre */
+    .mobile-tabbar .tabbar-pill {
+        display: grid;
+        place-items: center;
+    }
+
+    .mobile-tabbar .tabbar-btn span:not(.tabbar-pill) {
         max-width: 100%;
         overflow: hidden;
         display: -webkit-box;

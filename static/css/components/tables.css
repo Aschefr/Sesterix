@@ -669,6 +669,13 @@ tr.highlight-flash td,
 .ledger-display-menu { z-index:1200; min-width:250px; padding:6px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:10px; box-shadow:var(--shadow-lg, 0 8px 24px rgba(0,0,0,.35)); }
 .ledger-display-option { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:9px 10px; border-radius:8px; font-size:13px; color:var(--text-primary); cursor:pointer; }
 .ledger-display-option:hover { background:var(--bg-surface-hover); }
+.ledger-display-choice { display:flex; flex-wrap:wrap; gap:6px; padding:0 10px 10px; border-bottom:1px solid var(--border-color); margin-bottom:4px; }
+.ledger-display-choice-label { flex:1 0 100%; font-size:12px; color:var(--text-muted); }
+.ledger-display-choice-option { position:relative; flex:1 1 auto; cursor:pointer; }
+.ledger-display-choice-option input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer; }
+.ledger-display-choice-option span { display:block; padding:7px 10px; border:1px solid var(--border-color); border-radius:8px; font-size:12.5px; font-weight:600; text-align:center; white-space:nowrap; color:var(--text-main); }
+.ledger-display-choice-option input:checked + span { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
+.ledger-display-choice-option input:focus-visible + span { outline:2px solid var(--accent); outline-offset:1px; }
 @media (max-width: 1024px) {
     .mobile-card-table tbody tr.ledger-group-row { padding:0; margin:14px 0 8px; border-radius:10px; box-shadow:none; overflow:hidden; background:var(--bg-surface-hover); }
     .mobile-card-table tbody tr.ledger-group-row:first-child { margin-top:0; }
@@ -679,4 +686,6 @@ tr.highlight-flash td,
     .view-filter-toggles.ledger-display-tools .ledger-display-btn { flex:1 1 auto; height:36px !important; font-size:13px; }
     .view-filter-toggles.ledger-display-tools .ledger-groups-fold { flex:0 0 44px; width:44px; height:36px !important; }
     .ledger-display-option { padding:12px 10px; font-size:14px; }
+    .ledger-display-choice-option span { padding:11px 8px; font-size:13px; }
+    .ledger-display-menu { box-sizing:border-box; width:min(330px, calc(100vw - 44px)); }
 }

@@ -4805,5 +4805,8 @@
   "ledger_groups_expand_all": "Expand all",
   "ledger_group_count": "{count} operations",
   "ledger_group_count_one": "1 operation",
-  "filter_display": "Display"
+  "filter_display": "Display",
+  "ledger_group_order": "Group order",
+  "ledger_group_order_alpha": "Alphabetical",
+  "ledger_group_order_pending": "To reconcile first"
 }

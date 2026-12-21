@@ -18,7 +18,7 @@ import {LineIcon} from '../layout/LineIcon';
 import {openPurchaseCaptures} from '../chat/PurchaseCaptureDialog';
 import {useCaptureDrop} from '../chat/useCaptureDrop';
 import {LedgerDisplayMenu} from './LedgerDisplayMenu';
-import {categoryKey, categoryOrder, groupDone, groupTotal} from './ledgerGroups';
+import {categoryKey, categoryOrder, groupDone, groupTotal, pendingFirst} from './ledgerGroups';
 import {isOrgPeriod, orgPeriodChoices, orgPeriodRange} from './orgPeriod';
 import type {RowGroups} from './VirtualTable';
 
@@ -37,6 +37,8 @@ export interface TransactionsProps extends ColumnsProps {
     grouping?: Grouping;
     actions: {
         grouping?(value: Grouping): void;
+        // « Non-rapproché avant paie » basculé à la main : seul ce geste est retenu, pas le raccourci du panneau des comptes
+        unreconciled?(value: boolean): void;
         navigatePeriod(direction: PeriodDirection): void; skipPeriod(): void;
         back(): void; pending(anchor: HTMLElement): void; period(open:boolean): void;
         importFile(): void; sync(): void; automations(): void; add(): void;
@@ -44,7 +46,7 @@ export interface TransactionsProps extends ColumnsProps {
     };
 }
 
-export interface Grouping { enabled: boolean; collapsed: boolean }
+export interface Grouping { enabled: boolean; collapsed: boolean; pendingFirst?: boolean }
 
 const monthButton = { padding: '0 6px', fontSize: 11, height: 26, lineHeight: 1, borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-surface)', cursor: 'pointer' };
 const dateInput = { minWidth: 110, height: 36, fontSize: 12, padding: '2px 6px', borderRadius: 10 };
@@ -110,11 +112,13 @@ function Filters({ view, t, config, actions, filterCount = 0, filterChoices, cat
                 onClick={() => regroup({...groups, collapsed:!groups.collapsed})}><LineIcon name={groups.collapsed ? 'caret-down' : 'caret-right'} /></button>}
             <LedgerDisplayMenu label={t('filter_display')} options={[
                 {id:view + 'GroupFilter', label:t('filter_group_by_category'), tooltip:t('tooltip_filter_group_by_category'), checked:groups.enabled, active:groups.enabled,
-                    change:enabled => regroup({...groups, enabled})},
+                    change:enabled => regroup({...groups, enabled}),
+                    choice:{label:t('ledger_group_order'), value:groups.pendingFirst ? 'pending' : 'alpha', change:value => regroup({...groups, pendingFirst:value === 'pending'}),
+                        options:[{value:'alpha', label:t('ledger_group_order_alpha')}, {value:'pending', label:t('ledger_group_order_pending')}]}},
                 ...journal && organisation ? [{id:'timelineLateFilter', label:t('filter_late_reconciliations'), tooltip:t('tooltip_filter_late_reconciliations'),
                     checked:values.late, active:!values.late, change:(late:boolean) => changePeriod({late})}] : [],
                 ...journal && organisation ? [] : [{id:view + 'UnreconciledFilter', label:t('filter_unreconciled_before_pay'), tooltip:t('tooltip_filter_unreconciled'),
-                    checked:values.unreconciled, active:values.unreconciled, change:(unreconciled:boolean) => change({unreconciled})}],
+                    checked:values.unreconciled, active:values.unreconciled, change:(unreconciled:boolean) => {actions.unreconciled?.(unreconciled); change({unreconciled});}}],
                 ...config.enable_attachments === 'true' ? [{id:view + 'AttachmentFilter', label:t('filter_attachments'), tooltip:t('tooltip_filter_attachments'),
                     checked:values.attachments, active:values.attachments, change:(attachments:boolean) => change({attachments})}] : [],
             ]} />
@@ -155,8 +159,9 @@ export function TransactionsScreen(props: TransactionsProps) {
     const rowGroups = useMemo<RowGroups<LedgerTransaction> | undefined>(() => {
         if (!groups.enabled) return undefined;
         const open = (key: string) => opened[key] ?? !groups.collapsed;
+        const alphabetical = categoryOrder(document.documentElement.lang || 'fr');
         return {
-            of: categoryKey, compare: categoryOrder(document.documentElement.lang || 'fr'), open,
+            of: categoryKey, compare: groups.pendingFirst ? pendingFirst(alphabetical) : alphabetical, open,
             expand: key => setOpened(current => ({...current, [key]: true})),
             header: (key, rows) => <GroupHeader label={key || t('uncategorized')} rows={rows} open={open(key)} t={t} money={money}
                 toggle={() => setOpened(current => ({...current, [key]: !open(key)}))} />,

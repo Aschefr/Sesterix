@@ -6,13 +6,13 @@
 /* 1. Foundation & Design Tokens */
 @import url('./base/variables.css?v=82');
 @import url('./base/reset.css?v=82');
-@import url('./base/layout.css?v=102');
+@import url('./base/layout.css?v=103');
 
 /* 2. Reusable UI Components */
 @import url('./components/buttons.css?v=84');
 @import url('./components/forms.css?v=85');
 @import url('./components/modals.css?v=124');
-@import url('./components/tables.css?v=89');
+@import url('./components/tables.css?v=90');
 @import url('./components/badges.css?v=83');
 @import url('./components/category_picker.css?v=83');
 @import url('./components/phone_list.css?v=1');
@@ -42,7 +42,7 @@
 @import url('./themes/executive_overrides.css?v=85');
 
 /* 5. Responsive & Media Queries */
-@import url('./responsive/mobile.css?v=125');
+@import url('./responsive/mobile.css?v=126');
 @import url('./responsive/mobile-headers.css?v=5');
 @import url('./responsive/print.css?v=82');
 

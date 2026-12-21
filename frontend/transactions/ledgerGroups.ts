@@ -1,10 +1,13 @@
 // Regroupement des opérations par catégorie (Journal et Historique), à la manière d'une boîte mail groupée par expéditeur
 export type LedgerItem<T> = { group: string; rows: T[] } | { row: T };
 
+// Ordre de deux groupes, d'après leur nom ou leurs opérations
+export type GroupOrder<T> = (a: string, b: string, rows: (key: string) => T[]) => number;
+
 interface Grouped { category?: string | null; type?: string; amount: number }
 
 // L'ordre des opérations reçu est conservé dans chaque groupe (le Journal y met déjà les opérations à rapprocher en tête)
-export function groupedItems<T>(rows: T[], of: (row: T) => string, compare: (a: string, b: string) => number, open: (key: string) => boolean): LedgerItem<T>[] {
+export function groupedItems<T>(rows: T[], of: (row: T) => string, compare: GroupOrder<T>, open: (key: string) => boolean): LedgerItem<T>[] {
     const groups = new Map<string, T[]>();
     for (const row of rows) {
         const key = of(row);
@@ -13,7 +16,7 @@ export function groupedItems<T>(rows: T[], of: (row: T) => string, compare: (a: 
         else groups.set(key, [row]);
     }
     const items: LedgerItem<T>[] = [];
-    for (const key of [...groups.keys()].sort(compare)) {
+    for (const key of [...groups.keys()].sort((a, b) => compare(a, b, key => groups.get(key)!))) {
         const list = groups.get(key)!;
         items.push({ group: key, rows: list });
         if (open(key)) for (const row of list) items.push({ row });
@@ -32,6 +35,11 @@ export function categoryOrder(locale: string) {
 // Plus rien à rapprocher dans le groupe ; une occurrence ignorée n'attend aucun rapprochement
 export const groupDone = (rows: { reconciliation_date?: string | null; is_skipped?: boolean }[]) =>
     rows.every(row => row.reconciliation_date || row.is_skipped);
+
+// Les groupes où il reste à rapprocher d'abord, puis l'ordre alphabétique dans chaque partie
+export function pendingFirst(alphabetical: (a: string, b: string) => number): GroupOrder<Parameters<typeof groupDone>[0][number]> {
+    return (a, b, rows) => Number(groupDone(rows(a))) - Number(groupDone(rows(b))) || alphabetical(a, b);
+}
 
 // Total d'un groupe, calculé en centimes pour ne perdre aucun centime
 export function groupTotal(rows: Grouped[]): { amount: number; kind: 'expense' | 'income' | 'transfer' | 'net' } {

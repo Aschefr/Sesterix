@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
 import { VirtualRows, type RowGroups, type VirtualTable } from './VirtualTable';
-import { categoryKey, categoryOrder, groupTotal } from './ledgerGroups';
+import { categoryKey, categoryOrder, groupedItems, groupTotal, pendingFirst } from './ledgerGroups';
 
 function ScrollingTable() {
     const table = useRef<VirtualTable<{id:number}> | null>(null);
@@ -90,5 +90,18 @@ export const GroupedByCategory: StoryObj<typeof GroupedTable> = {
         // Montrer une opération d'un groupe replié ouvre ce groupe
         await userEvent.click(canvas.getByText('Afficher l’opération 4'));
         await waitFor(() => expect(canvas.getByText('Opération 4').closest('tr')).toHaveClass('highlight-flash'));
+    },
+};
+
+// « À rapprocher d'abord » : groupes en attente en haut, alphabétique dans chaque partie, « Sans catégorie » en dernier de la sienne
+export const PendingGroupsFirst: StoryObj = {
+    render:() => {
+        const row = (category:string, done:boolean) => ({category, reconciliation_date:done ? '2026-12-02' : null});
+        const rows = [row('Alimentation',true), row('Transport',false), row('',false), row('Énergie',true), row('Énergie',false), row('Santé',true)];
+        const items = groupedItems(rows, categoryKey, pendingFirst(categoryOrder('fr')), () => false);
+        return <ol>{items.map(item => 'group' in item && <li key={item.group}>{item.group || 'Sans catégorie'}</li>)}</ol>;
+    },
+    play: async ({canvas}) => {
+        await expect(canvas.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Énergie', 'Transport', 'Sans catégorie', 'Alimentation', 'Santé']);
     },
 };

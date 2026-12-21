@@ -1508,3 +1508,34 @@ body.theme-titanium-light .config-card {
 
 /* ══════════════════════════════════════════════════════════════════════════ */
 
+/* ── En-têtes de page sur ordinateur : une seule hauteur, celle de la barre de filtres (36px) ──
+   Les petits boutons des tableaux et des cartes ne sont pas concernés ; le téléphone garde ses tailles pour le doigt. */
+@media (min-width: 1025px) {
+    .view-header-toolbar .toolbar-btn,
+    .view-header-title-group .toolbar-btn,
+    .overview-acc-trigger,
+    .overview-add-btn.overview-add-btn.overview-add-btn,
+    .overview-bank-sync-btn.overview-bank-sync-btn.overview-bank-sync-btn,
+    .overview-autopilot-btn,
+    .ap-header-btn,
+    .acc-head-btn,
+    .rec-header-actions .rec-automations-btn,
+    .rec-filter-bar .btn-filter,
+    .rec-filter-bar .rec-view-toggle,
+    .sim-mode-toggle-group,
+    #recurrenceSearch.rec-search-input,
+    .chat-main-header .btn,
+    .chat-main-header select,
+    .config-search-input {
+        height: 36px !important;
+        min-height: 36px !important;
+        max-height: 36px !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        box-sizing: border-box !important;
+    }
+    .rec-filter-bar .rec-view-toggle, .sim-mode-toggle-group { align-items: stretch !important; padding: 3px !important; }
+    .rec-filter-bar .rec-view-toggle .btn-view-toggle, .sim-mode-toggle-group .btn { height: auto; padding-top: 0 !important; padding-bottom: 0 !important; }
+    /* L'icône ne colle plus au texte */
+    .view-header-toolbar .toolbar-btn { gap: 6px; }
+}

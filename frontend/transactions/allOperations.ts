@@ -31,6 +31,10 @@ export const allOperations = {
 
     async init() {
         this.applyColSettings();
+        // Arrivée depuis la Synthèse, le chat ou un compte : le filtre retenu cacherait une partie de ce qui est demandé
+        if (ProfileStorage.get('history_unreconciled') === '1' && !this.pendingFilter) {
+            window.app.mountedScreen?.updateLedgerFilters?.({unreconciled:true});
+        }
         // Lazily create VirtualTable
         if (!this._vt) {
             this._vt = window.app.mountLedgerTable('all_operations', this);

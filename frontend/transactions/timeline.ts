@@ -62,7 +62,9 @@ export const createTimeline = () => ({
             });
         } else {
             const period = ProfileStorage.get('timeline_period_filter') || 'current';
-            window.app.mountedScreen?.updateLedgerFilters?.({period});
+            // Une opération à montrer peut être déjà rapprochée : le filtre retenu ne doit pas la cacher
+            const unreconciled = ProfileStorage.get('timeline_unreconciled') === '1' && !this._pendingHighlightTxId;
+            window.app.mountedScreen?.updateLedgerFilters?.({period, unreconciled});
         }
 
         if (window.BankSyncView && typeof window.BankSyncView.ensureSyncButtonsVisibility === 'function') {
@@ -341,7 +343,8 @@ export const createTimeline = () => ({
             window.app.mountedScreen?.updatePeriodWindow?.(startDateStr, oldest);
         }
 
-        if (unrecChecked && !isOrgMode && window.app.nextPayDate) {
+        // « Avant paie » ne concerne que la période en cours : sur une période passée, le filtre retenu viderait le Journal
+        if (unrecChecked && !isOrgMode && window.app.nextPayDate && !this.currentPeriodIndex) {
             const nextPayDate = new Date(window.app.nextPayDate);
             filtered = filtered.filter(tx => {
                 if (tx.reconciliation_date) return false;

@@ -15,7 +15,7 @@ const meta = { title: 'Écrans/Opérations', component: TransactionsScreen, args
     ], 1), view: 'history', periodOpen: false, drilldown: true, t: key => (fr as Record<string,string>)[key] ?? key,
     config: {}, settings: transactionColumnSettings({}, null), toggle: fn(),
     actions: { navigatePeriod: fn(), skipPeriod: fn(), back: fn(), pending: fn(), period: fn(), importFile: fn(),
-        sync: fn(), automations: fn(), add: fn(), filter: fn(), changePeriod: fn(), resetCategories: fn() },
+        sync: fn(), automations: fn(), add: fn(), filter: fn(), changePeriod: fn(), resetCategories: fn(), unreconciled: fn() },
 } } satisfies Meta<typeof TransactionsScreen>;
 export default meta;
 type Story = StoryObj<typeof TransactionsScreen>;
@@ -94,6 +94,7 @@ export const FilterAndMenuCommands: Story = {
             await userEvent.click(toggle);
             await expect(toggle).toBeChecked();
         }
+        await expect(args.actions.unreconciled).toHaveBeenLastCalledWith(true);
         const trigger=canvasElement.querySelector<HTMLButtonElement>('.mobile-actions-toggle')!;
         await userEvent.click(trigger);
         await userEvent.click(canvasElement.querySelector<HTMLButtonElement>('#btnImportStatement')!);
@@ -157,11 +158,18 @@ export const GroupByCategory: Story = {
     play:async ({canvas,args,userEvent}) => {
         await expect(canvas.queryByRole('button',{name:fr.ledger_groups_collapse_all})).toBeNull();
         await userEvent.click(canvas.getByRole('button',{name:fr.filter_display}));
-        await userEvent.click(within(document.body).getByRole('checkbox',{name:fr.filter_group_by_category}));
-        await userEvent.keyboard('{Escape}');
+        const menu=within(document.body);
+        // L'ordre des groupes n'est proposé qu'une fois le regroupement allumé
+        await expect(menu.queryByRole('radiogroup',{name:fr.ledger_group_order})).toBeNull();
+        await userEvent.click(menu.getByRole('checkbox',{name:fr.filter_group_by_category}));
         await expect(args.actions.grouping).toHaveBeenLastCalledWith({enabled:true, collapsed:false});
+        await expect(menu.getByRole('radio',{name:fr.ledger_group_order_alpha})).toBeChecked();
+        await userEvent.click(menu.getByRole('radio',{name:fr.ledger_group_order_pending}));
+        await expect(menu.getByRole('radio',{name:fr.ledger_group_order_pending})).toBeChecked();
+        await expect(args.actions.grouping).toHaveBeenLastCalledWith({enabled:true, collapsed:false, pendingFirst:true});
+        await userEvent.keyboard('{Escape}');
         await userEvent.click(canvas.getByRole('button',{name:fr.ledger_groups_collapse_all}));
-        await expect(args.actions.grouping).toHaveBeenLastCalledWith({enabled:true, collapsed:true});
+        await expect(args.actions.grouping).toHaveBeenLastCalledWith({enabled:true, collapsed:true, pendingFirst:true});
         await expect(canvas.getByRole('button',{name:fr.ledger_groups_expand_all})).toBeVisible();
     },
 };

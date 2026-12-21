@@ -1,6 +1,6 @@
 import {IconText} from '../layout/IconText';
 import {Fragment, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref} from 'react';
-import {groupedItems, type LedgerItem} from './ledgerGroups';
+import {groupedItems, type GroupOrder, type LedgerItem} from './ledgerGroups';
 
 interface ScrollTarget {
     scrollToIndex?: number;
@@ -16,7 +16,7 @@ export interface VirtualTable<T> {
 // Lignes regroupées (par catégorie) : un en-tête par groupe, les lignes d'un groupe replié ne sont pas affichées
 export interface RowGroups<T> {
     of(row:T):string;
-    compare(a:string, b:string):number;
+    compare:GroupOrder<T>;
     open(key:string):boolean;
     expand(key:string):void;
     header(key:string, rows:T[]):ReactNode;

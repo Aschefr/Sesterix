@@ -4805,5 +4805,8 @@
   "ledger_groups_expand_all": "Tout déplier",
   "ledger_group_count": "{count} opérations",
   "ledger_group_count_one": "1 opération",
-  "filter_display": "Affichage"
+  "filter_display": "Affichage",
+  "ledger_group_order": "Ordre des groupes",
+  "ledger_group_order_alpha": "Alphabétique",
+  "ledger_group_order_pending": "À rapprocher d'abord"
 }
