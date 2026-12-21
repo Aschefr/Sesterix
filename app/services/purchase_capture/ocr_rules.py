@@ -30,6 +30,8 @@ _NOISE = re.compile(
     r"merci|sans contact|\brue\b|annul|vos commandes|commande a [ée]t[ée]|\bcb\b|carte bancaire|esp[èe]ces|rendu|"
     r"paiement|track package|view order|invoice|write a|buy it again|order placed|ship to|order #|return or|"
     r"return items|your orders|cancel|payment|thank you|change due|\bvisa\b|mastercard", re.I)
+# « Annulé(s) », « a été annulée », mais pas le bouton « Annuler la commande »
+_CANCELLED = re.compile(r"\bannul[ée](?!r)|\bcancell?ed\b", re.I)
 _NAME_WORDS = re.compile(r"[A-Za-zÀ-ÿ]{3,}")
 
 
@@ -94,6 +96,8 @@ def read_text(text: str) -> Dict[str, object]:
             want_item = False
             if line == shop:
                 continue
+        if _CANCELLED.search(line):
+            order["cancelled"] = True
         if not order["order_date"] and _DATE_NUM.search(line):
             order["order_date"] = _DATE_NUM.search(line).group(0)
             continue

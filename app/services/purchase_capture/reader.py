@@ -181,6 +181,53 @@ def normalize(raw: dict, today: Optional[date] = None) -> Dict[str, Any]:
     return {"shop": str((raw or {}).get("shop") or "").strip(), "orders": orders}
 
 
+def _order_amount(order: dict) -> Optional[float]:
+    """Total affiché d'une commande recopiée, sinon la somme de ses articles."""
+    prices = [_number(item.get("price")) or 0 for group in order.get("groups") or [] if isinstance(group, dict)
+              for item in group.get("items") or [] if isinstance(item, dict)]
+    return _number(order.get("total")) or round(sum(prices), 2) or None
+
+
+def _order_words(order: dict) -> set:
+    return {word for group in order.get("groups") or [] if isinstance(group, dict)
+            for item in group.get("items") or [] if isinstance(item, dict)
+            for word in re.findall(r"\w{4,}", str(item.get("label") or "").lower())}
+
+
+def complete_from_ocr(raw: dict, ocr_text: str, today: Optional[date] = None) -> dict:
+    """Ajoute à la recopie du modèle les commandes dont le total n'est écrit que dans le texte de l'OCR.
+
+    Le modèle laisse parfois un total vide ou saute une commande ; sans montant, elle disparaissait sans un mot.
+    Un total qui diffère entre les deux lectures est une faute de lecture de l'une d'elles, pas une commande en plus."""
+    from app.services.purchase_capture.ocr_rules import read_text
+    orders = [order for order in (raw or {}).get("orders") or [] if isinstance(order, dict)]
+    missing = [order for order in read_text(ocr_text)["orders"] if _number(order["total"]) and not order.get("cancelled")]
+    if not missing:
+        return raw
+    day = lambda order: parse_capture_date(order.get("order_date"), today=today)
+    unmatched = []
+    for order in orders:
+        amount = _order_amount(order)
+        same = next((found for found in missing if amount and _number(found["total"]) == amount), None)
+        if same:
+            missing.remove(same)
+        elif amount:
+            unmatched.append(order)
+    for order in unmatched:
+        misread = next((found for found in missing if day(found) == day(order)), missing[0] if missing else None)
+        if misread:
+            missing.remove(misread)
+    for found in missing:
+        blank = next((order for order in orders if not _order_amount(order) and day(order) == day(found)
+                      and _order_words(order) & _order_words(found)), None)
+        if blank:
+            blank["total"] = found["total"]
+        else:
+            orders.append(found)
+        logger.info("[Captures] Commande sans total dans la lecture du modèle, complétée par le texte de l'OCR")
+    return {**(raw or {}), "orders": orders}
+
+
 def read_text_capture(ocr_text: str, today: Optional[date] = None) -> Dict[str, Any]:
     """Lecture sans IA : règles appliquées au texte lu par l'OCR de l'appareil."""
     from app.services.purchase_capture.ocr_rules import read_text
@@ -193,7 +240,7 @@ def read_capture(image: bytes, cfg: dict, today: Optional[date] = None, ocr_text
     best = None
     for attempt in (1, 2):
         started = time.monotonic()
-        result = normalize(_ask_model(image, cfg, ocr_text), today=today)
+        result = normalize(complete_from_ocr(_ask_model(image, cfg, ocr_text), ocr_text, today=today), today=today)
         complete = bool(result["orders"]) and all(order["complete"] for order in result["orders"])
         logger.info(f"[Captures] Lecture {attempt} : {len(result['orders'])} commande(s), "
                     f"{'complète' if complete else 'incomplète'}, {time.monotonic() - started:.1f} s")

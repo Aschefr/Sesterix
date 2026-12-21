@@ -470,6 +470,42 @@ def test_the_ocr_hint_is_added_to_the_model_prompt(monkeypatch):
     assert sent["messages"][0]["content"] == reader.PROMPT
 
 
+def _copied(total, label, day="7 décembre 2026", price=""):
+    return {"order_date": day, "total": total, "groups": [{"date": "", "items": [{"label": label, "price": price}]}]}
+
+
+OCR_TWO_ORDERS = """COMMANDE EFFECTUÉE LE N° DE COMMANDE 402-1111111-2222222
+7 décembre 2026 Afficher des détails de commande
+Annulé(s)
+Votre commande a été annulée. Cette commande ne vous a pas été facturée.
+Lampe de bureau LED pliable, 3 modes d'éclairage |
+COMMANDE EFFECTUÉE LE TOTAL LIVRAISON À N° DE COMMANDE 402-3333333-4444444
+7 décembre 2026 7,40 € Camille Martin wv Afficher des détails de commande Facture Y
+Livré : 11 décembre ( Suivez le colis )
+Tapis de souris grand format antidérapant ( Retour ou rétractation )
+COMMANDE EFFECTUÉE LE TOTAL LIVRAISON À N° DE COMMANDE 402-5555555-6666666
+7 décembre 2026 61,20 € Camille Martin wv Afficher des détails de commande Facture Y
+Clavier mécanique sans fil rétroéclairé ( Suivez le colis )
+"""
+
+
+@pytest.mark.parametrize("copied, expected", [
+    # Total laissé vide par le modèle : repris du texte de l'appareil, avec les articles bien lus par le modèle
+    ([_copied("", "Lampe de bureau LED pliable"), _copied("", "Tapis de souris grand format, antidérapant XL"), _copied("61,20 €", "Clavier")],
+     [(7.4, "Tapis de souris grand format, antidérapant XL"), (61.2, "Clavier")]),
+    # Commande sautée par le modèle : ajoutée telle que l'appareil l'a lue ; l'annulée reste écartée
+    ([_copied("61,20 €", "Clavier")], [(61.2, "Clavier"), (7.4, "Tapis de souris grand format antidérapant")]),
+    # Total lu autrement par l'appareil : une faute de lecture, pas une commande en plus
+    ([_copied("7,46 €", "Tapis de souris"), _copied("61,20 €", "Clavier")], [(7.46, "Tapis de souris"), (61.2, "Clavier")]),
+    # Total absent mais articles chiffrés : la somme suffit
+    ([_copied("", "Tapis de souris", price="7,40 €"), _copied("61,20 €", "Clavier")], [(7.4, "Tapis de souris"), (61.2, "Clavier")]),
+])
+def test_an_order_whose_total_the_model_missed_is_not_lost(monkeypatch, copied, expected):
+    monkeypatch.setattr(reader, "_ask_model", lambda image, cfg, ocr_text="": {"shop": "", "orders": copied})
+    reading = reader.read_capture(PNG, {}, today=TODAY, ocr_text=OCR_TWO_ORDERS)
+    assert [(o["total"], o["groups"][0]["items"][0]["label"]) for o in reading["orders"]] == expected
+
+
 def test_applying_renames_sets_the_category_and_attaches(db, ready):
     tx = _tx(db, 27.49, date(2026, 12, 10), raw_description="CB AMAZON PAYMENTS 0912 PARIS")
     db.add(GlobalConfig(key="enable_attachments", value="true"))
