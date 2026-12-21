@@ -18,7 +18,7 @@ import {LineIcon} from '../layout/LineIcon';
 import {openPurchaseCaptures} from '../chat/PurchaseCaptureDialog';
 import {useCaptureDrop} from '../chat/useCaptureDrop';
 import {LedgerDisplayMenu} from './LedgerDisplayMenu';
-import {categoryKey, categoryOrder, groupTotal} from './ledgerGroups';
+import {categoryKey, categoryOrder, groupDone, groupTotal} from './ledgerGroups';
 import {isOrgPeriod, orgPeriodChoices, orgPeriodRange} from './orgPeriod';
 import type {RowGroups} from './VirtualTable';
 
@@ -122,12 +122,13 @@ function Filters({ view, t, config, actions, filterCount = 0, filterChoices, cat
     </div>;
 }
 
-// En-tête d'un groupe : nom de la catégorie, nombre d'opérations et total ; un clic replie ou déplie
-function GroupHeader({label, rows, open, toggle, t, money}: {label:string; rows:LedgerTransaction[]; open:boolean; toggle():void; t(key:string):string; money(value:number):string}) {
+// En-tête d'un groupe : nom de la catégorie, nombre d'opérations et total ; un clic replie ou déplie.
+// Le texte est grisé quand tout le groupe est rapproché
+export function GroupHeader({label, rows, open, toggle, t, money}: {label:string; rows:LedgerTransaction[]; open:boolean; toggle():void; t(key:string):string; money(value:number):string}) {
     const total = groupTotal(rows);
     const color = total.kind === 'income' || (total.kind === 'net' && total.amount > 0) ? 'var(--color-income)'
         : total.kind === 'transfer' ? 'var(--color-transfer)' : total.kind === 'net' && total.amount < 0 ? 'var(--color-expense)' : undefined;
-    return <button type="button" className="ledger-group-toggle" aria-expanded={open} onClick={toggle}>
+    return <button type="button" className={'ledger-group-toggle' + (groupDone(rows) ? ' ledger-group-done' : '')} aria-expanded={open} onClick={toggle}>
         <LineIcon name={open ? 'caret-down' : 'caret-right'} />
         <span className="ledger-group-name">{label}</span>
         <span className="ledger-group-count">{t(rows.length > 1 ? 'ledger_group_count' : 'ledger_group_count_one').replaceAll('{count}', String(rows.length))}</span>

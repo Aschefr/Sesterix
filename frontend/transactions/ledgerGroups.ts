@@ -29,6 +29,10 @@ export function categoryOrder(locale: string) {
     return (a: string, b: string) => (a ? 0 : 1) - (b ? 0 : 1) || collator.compare(a, b);
 }
 
+// Plus rien à rapprocher dans le groupe ; une occurrence ignorée n'attend aucun rapprochement
+export const groupDone = (rows: { reconciliation_date?: string | null; is_skipped?: boolean }[]) =>
+    rows.every(row => row.reconciliation_date || row.is_skipped);
+
 // Total d'un groupe, calculé en centimes pour ne perdre aucun centime
 export function groupTotal(rows: Grouped[]): { amount: number; kind: 'expense' | 'income' | 'transfer' | 'net' } {
     let income = 0, expense = 0, other = 0;

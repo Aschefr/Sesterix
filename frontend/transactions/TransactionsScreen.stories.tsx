@@ -5,7 +5,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, within } from 'storybook/test';
 import { transactionTotals } from './TransactionTotals';
 import fr from '../../static/i18n/fr.json';
-import { TransactionsScreen } from './TransactionsScreen';
+import { GroupHeader, TransactionsScreen } from './TransactionsScreen';
 import { transactionColumnSettings } from './TransactionColumns';
 
 const meta = { title: 'Écrans/Opérations', component: TransactionsScreen, args: {
@@ -163,6 +163,21 @@ export const GroupByCategory: Story = {
         await userEvent.click(canvas.getByRole('button',{name:fr.ledger_groups_collapse_all}));
         await expect(args.actions.grouping).toHaveBeenLastCalledWith({enabled:true, collapsed:true});
         await expect(canvas.getByRole('button',{name:fr.ledger_groups_expand_all})).toBeVisible();
+    },
+};
+// Un groupe n'est grisé que s'il ne lui reste rien à rapprocher
+export const ReconciledGroupsRecede: Story = {
+    render:({t,money}) => {
+        const done={id:1, date_operation:'2026-12-01', type:'expense_var', amount:12, reconciliation_date:'2026-12-02'};
+        const pending={id:2, date_operation:'2026-12-01', type:'expense_var', amount:8};
+        const skipped={id:3, date_operation:'2026-12-01', type:'expense_var', amount:5, is_skipped:true};
+        const header=(label:string, rows:typeof pending[]) => <GroupHeader label={label} rows={rows} open={false} toggle={() => {}} t={t} money={money}/>;
+        return <>{header('Rapproché',[done,done])}{header('En attente',[done,pending])}{header('Ignorée',[done,skipped])}</>;
+    },
+    play:async ({canvas}) => {
+        await expect(canvas.getByRole('button',{name:/^Rapproché/})).toHaveClass('ledger-group-done');
+        await expect(canvas.getByRole('button',{name:/^En attente/})).not.toHaveClass('ledger-group-done');
+        await expect(canvas.getByRole('button',{name:/^Ignorée/})).toHaveClass('ledger-group-done');
     },
 };
 export const JournalReviewAndPeriod: Story = {
