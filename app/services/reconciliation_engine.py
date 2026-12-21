@@ -3,6 +3,7 @@ app/services/reconciliation_engine.py — Moteur de Rapprochement Comptable & D�
 Extrait de csv_parser.py pour éliminer la dépendance inversée service -> routeur
 et servir de brique unifiée au mode Auto-Pilote.
 """
+import json
 import logging
 import math
 import unicodedata
@@ -10,7 +11,7 @@ from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_
-from app.models import Account, RecurrenceTemplate, Transaction
+from app.models import Account, AutopilotDecisionLog, RecurrenceTemplate, Transaction
 from app.services import reconciliation_tolerances as tol
 
 logger = logging.getLogger(__name__)
@@ -450,22 +451,50 @@ def _woob_line_prefix(csv_id: Optional[str]) -> Optional[str]:
     return cid.rsplit("_", 1)[0] if cid.count("_") >= 3 else None
 
 
-def _can_be_mirror_of(cand, target_dt, target_csv_ids: List[str]) -> bool:
+def _journal_bank_lines(db: Session, tx_id: int) -> List[Tuple[str, Optional[date]]]:
+    """Lignes bancaires réunies dans une opération (empreinte, date), d'après le journal de l'Auto-Pilote. Un virement
+    ne garde dans csv_id que la ligne d'un de ses deux comptes : l'autre n'est connue que par là."""
+    found = []
+    for (raw,) in db.query(AutopilotDecisionLog.raw_snapshot).filter(
+        AutopilotDecisionLog.entity_type == "transaction",
+        AutopilotDecisionLog.entity_id == tx_id,
+        AutopilotDecisionLog.is_undone == False
+    ):
+        try:
+            line = json.loads(raw or "{}").get("bank_tx") or {}
+        except (ValueError, AttributeError):
+            continue
+        if line.get("csv_id"):
+            found.append((str(line["csv_id"]), _line_date(line)))
+    return found
+
+
+def _can_be_mirror_of(db: Session, cand, target_dt, target_csv_ids: List[str]) -> bool:
     """
     Un virement déjà pointé n'est le pendant d'une ligne bancaire que s'il ne porte pas déjà une autre ligne de ce
     même compte, et, s'il est déjà lié à la banque, à quelques jours près (comme _find_already_reconciled). Sinon,
-    un second virement du même montant dans le mois est pris pour un doublon du premier et disparaît des deux comptes.
+    un second virement du même montant est pris pour un doublon du premier et manque sur l'un des deux comptes.
     """
     cand_csv = cand.csv_id or ""
+    journal = _journal_bank_lines(db, cand.id)
+    known = {csv for csv, _day in journal} | {cand_csv}
+    if known & set(target_csv_ids):
+        return True
+    # Une annonce « à venir » ne compte pas : son empreinte peut changer quand la banque confirme l'opération
+    own_prefixes = {_woob_line_prefix(c) for c in target_csv_ids} - {None}
+    if any(_woob_line_prefix(c) in own_prefixes for c in known if not c.startswith("woob_coming_")):
+        return False
     if not cand_csv.startswith("woob_"):
         return True
-    if cand_csv in target_csv_ids:
-        return True
-    own_prefixes = {_woob_line_prefix(c) for c in target_csv_ids} - {None}
-    if _woob_line_prefix(cand_csv) in own_prefixes:
-        return False
-    deltas = [abs((target_dt - d).days) for d in (cand.date_operation, cand.reconciliation_date) if d]
-    return not deltas or min(deltas) <= 7
+    return _days_from_transfer(cand, journal, target_dt) <= tol.ALREADY_RECONCILED_BANK_LINE_DAYS
+
+
+def _days_from_transfer(cand, journal: List[Tuple[str, Optional[date]]], target_dt) -> int:
+    """Écart entre une ligne et un virement déjà pointé. La date de ses lignes bancaires vaut mieux que celle du
+    pointage, qui est le jour du relevé : tout virement récent y paraîtrait proche."""
+    line_days = [day for _csv, day in journal if day]
+    days = [cand.date_operation] + (line_days or [cand.reconciliation_date])
+    return min((abs((target_dt - d).days) for d in days if d), default=0)
 
 
 def check_reconciliation(
@@ -478,7 +507,9 @@ def check_reconciliation(
     bank_label: Optional[str] = None,
     csv_id: Optional[str] = None,
     exact_only: bool = False,
-    allow_deviant: bool = True
+    allow_deviant: bool = True,
+    taken_transfers: Optional[Set[int]] = None,
+    seen_on_other_accounts: Optional[Set[int]] = None
 ) -> Optional[Dict[str, Any]]:
     """
     Vérifie si une transaction correspondante existe en base via un score composite (0-100 pts):
@@ -488,6 +519,8 @@ def check_reconciliation(
       - Similarité textuelle marchand (SmartLabelService) : 0 à 25 pts
     Retenu dès 60 ; « sûr » ou « à vérifier » se décide ensuite au seuil de l'Auto-Pilote.
     Gère l'anti-collision sur montants homonymes, les virements internes et orphelins.
+    `taken_transfers` : virements déjà pointés qu'une autre ligne du même compte a retrouvés dans ce relevé.
+    `seen_on_other_accounts` : opérations de `matched_ids` retrouvées par les lignes des autres comptes.
     """
     if tx_date is None or tx_amount is None:
         return None
@@ -634,7 +667,12 @@ def check_reconciliation(
         else:
             recon_query_filtered = recon_query
 
-        recon_match, recon_score, recon_collision = best_scored_tx(recon_query_filtered.all(), target_dt, bank_label, db=db, is_coming=is_coming)
+        recon_candidates = [
+            c for c in recon_query_filtered.all()
+            if not (c.type == "transfer" or c.category == "Virement interne")
+            or (c.id not in (taken_transfers or ()) and _can_be_mirror_of(db, c, target_dt, target_csv_ids))
+        ]
+        recon_match, recon_score, recon_collision = best_scored_tx(recon_candidates, target_dt, bank_label, db=db, is_coming=is_coming)
         if recon_match and recon_score >= 60:
             cand_dt = recon_match.date_operation
             if cand_dt:
@@ -920,8 +958,14 @@ def check_reconciliation(
             Transaction.reconciliation_date.isnot(None)
         ).all()
 
+    # Comptes d'où vient un virement du même montant, déjà complet : cette ligne peut être le second côté d'un autre
+    repeated_from: Set[int] = set()
     if mirror_candidates:
-        mirror_candidates = [c for c in mirror_candidates if _can_be_mirror_of(c, target_dt, target_csv_ids)]
+        accepted = [c for c in mirror_candidates if c.id not in (taken_transfers or ())
+                    and _can_be_mirror_of(db, c, target_dt, target_csv_ids)]
+        repeated_from = {acc for c in mirror_candidates if c not in accepted
+                         for acc in (c.from_account_id, c.to_account_id) if acc and acc != account_id}
+        mirror_candidates = accepted
 
     if mirror_candidates:
         mirror_match, mirror_score, mirror_collision = best_scored_tx(mirror_candidates, target_dt, bank_label, db=db, is_coming=is_coming)
@@ -986,8 +1030,20 @@ def check_reconciliation(
                 )
             )
 
-        if matched_ids:
-            orphan_q = orphan_q.filter(Transaction.id.notin_(matched_ids))
+        # Une opération déjà retrouvée dans le relevé n'est plus libre, sauf un second virement du même montant entre
+        # les mêmes comptes, resté une simple dépense (ou un revenu) : sa propre ligne, sur l'autre compte, l'a retrouvé
+        taken = set(matched_ids or ())
+        if repeated_from and not is_coming:
+            other_side = Transaction.from_account_id if is_credit else Transaction.to_account_id
+            near = timedelta(days=tol.TRANSFER_REVIEW_DAYS)
+            taken -= {tx_id for (tx_id,) in db.query(Transaction.id).filter(
+                Transaction.id.in_(seen_on_other_accounts or ()),
+                other_side.in_(repeated_from),
+                Transaction.date_operation >= target_dt - near,
+                Transaction.date_operation <= target_dt + near
+            )}
+        if taken:
+            orphan_q = orphan_q.filter(Transaction.id.notin_(taken))
 
         orphan_match, orphan_score, orphan_collision = best_scored_tx(orphan_q.all(), target_dt, bank_label, db=db, is_coming=is_coming)
         if orphan_match:
@@ -1020,7 +1076,9 @@ def reserve_exact_amount_matches(
     matched_ids: Set[int],
     account_id: Optional[int],
     is_coming: bool = False,
-    excluded_by_csv: Optional[Dict[str, Set[int]]] = None
+    excluded_by_csv: Optional[Dict[str, Set[int]]] = None,
+    taken_transfers: Optional[Set[int]] = None,
+    seen_on_other_accounts: Optional[Set[int]] = None
 ) -> None:
     """
     Sert d'abord les lignes dont le montant existe en base, sans la tolérance des montants fluctuants.
@@ -1041,7 +1099,9 @@ def reserve_exact_amount_matches(
                 is_coming=is_coming,
                 bank_label=line.get("raw_description") or line.get("description"),
                 csv_id=csv_id,
-                allow_deviant=False
+                allow_deviant=False,
+                taken_transfers=taken_transfers,
+                seen_on_other_accounts=seen_on_other_accounts
             )
         except Exception as err:
             logger.warning(f"[Reconciliation] Erreur sur la passe des montants exacts: {err}")
@@ -1058,7 +1118,9 @@ def reserve_deviant_matches(
     matched_ids: Set[int],
     account_id: Optional[int],
     is_coming: bool = False,
-    excluded_by_csv: Optional[Dict[str, Set[int]]] = None
+    excluded_by_csv: Optional[Dict[str, Set[int]]] = None,
+    taken_transfers: Optional[Set[int]] = None,
+    seen_on_other_accounts: Optional[Set[int]] = None
 ) -> None:
     """
     Après les montants exacts, attribue les prévisions de récurrence aux lignes dont le montant a changé, pour tout
@@ -1079,6 +1141,8 @@ def reserve_deviant_matches(
                 is_coming=is_coming,
                 bank_label=line.get("raw_description") or line.get("description"),
                 csv_id=csv_id,
+                taken_transfers=taken_transfers,
+                seen_on_other_accounts=seen_on_other_accounts,
             )
         except Exception as err:
             logger.warning(f"[Reconciliation] Erreur sur la passe des montants changés: {err}")
@@ -1124,6 +1188,37 @@ def _line_date(line: Dict[str, Any]) -> Optional[date]:
         return None
 
 
+def _release_shared_transfers(db: Session, lines: List[Dict[str, Any]],
+                              results: List[Optional[Dict[str, Any]]]) -> List[int]:
+    """Un virement n'a qu'une ligne par compte. Quand plusieurs lignes d'un même relevé retrouvent le même virement
+    déjà pointé, la plus proche le garde ; les autres sont rendues (indices) : ce sont d'autres virements."""
+    by_transfer: Dict[int, List[int]] = {}
+    for i, res in enumerate(results):
+        if res and res.get("already_reconciled"):
+            by_transfer.setdefault(res["id"], []).append(i)
+    released: List[int] = []
+    for tx_id, holders in by_transfer.items():
+        if len({lines[i].get("csv_id") for i in holders}) < 2:
+            continue
+        transfer = db.query(Transaction).filter(Transaction.id == tx_id).first()
+        journal = _journal_bank_lines(db, tx_id)
+        known = {csv for csv, _day in journal}
+
+        def rank(i: int) -> tuple:
+            res, line_dt = results[i], _line_date(lines[i])
+            is_own_line = not res.get("is_mirror_transfer") or bool(known & bank_line_variants(lines[i].get("csv_id")))
+            return (not is_own_line, _days_from_transfer(transfer, journal, line_dt) if line_dt else 0,
+                    -(res.get("match_score") or 0))
+
+        keeper = min(holders, key=rank)
+        for i in holders:
+            if (i != keeper and results[i].get("is_mirror_transfer")
+                    and lines[i].get("csv_id") != lines[keeper].get("csv_id")):
+                results[i] = None
+                released.append(i)
+    return released
+
+
 def match_statement_lines(
     db: Session,
     lines: List[Dict[str, Any]],
@@ -1132,7 +1227,8 @@ def match_statement_lines(
     is_coming: bool = False,
     excluded_by_csv: Optional[Dict[str, Set[int]]] = None,
     forced_by_csv: Optional[Dict[str, int]] = None,
-    require_account: bool = True
+    require_account: bool = True,
+    taken_transfers: Optional[Set[int]] = None
 ) -> List[Optional[Dict[str, Any]]]:
     """
     Rapproche les lignes d'un relevé (débits passés, ou annonces) d'un même compte avec la base, dans l'ordre :
@@ -1143,11 +1239,15 @@ def match_statement_lines(
          passe qu'après : une ligne qui nomme la prévision la garde ;
       4. le reste du moteur (virements, déjà pointée hors empreinte…), ligne par ligne.
     `excluded_by_csv` : prévisions refusées à la main pour une ligne. `require_account` : sans compte local, seules
-    les liaisons imposées valent (sas) ; sinon le moteur cherche sur tous les comptes (imports). Remplit `matched_ids`
+    les liaisons imposées valent (sas) ; sinon le moteur cherche sur tous les comptes (imports). `taken_transfers` :
+    virements déjà retrouvés par d'autres lignes de ce compte, traitées avant celles-ci. Remplit `matched_ids`
     en place ; rend une correspondance (ou None) par ligne.
     """
     results: List[Optional[Dict[str, Any]]] = [None] * len(lines)
     excluded_by_csv = excluded_by_csv or {}
+    # Le relevé passe compte par compte : ce qui est déjà pris et ne l'a pas été par ce compte vient des autres
+    seen_elsewhere = set(matched_ids) - (taken_transfers or set())
+    scope = {"taken_transfers": taken_transfers, "seen_on_other_accounts": seen_elsewhere}
     bank_label = lambda line: line.get("raw_description") or line.get("description")
 
     for i, line in enumerate(lines):
@@ -1192,7 +1292,7 @@ def match_statement_lines(
         return results
 
     reserve_exact_amount_matches(db, lines, results, matched_ids, account_id, is_coming=is_coming,
-                                 excluded_by_csv=excluded_by_csv)
+                                 excluded_by_csv=excluded_by_csv, **scope)
     # Montant exact sans aucun mot commun (« PRLV TELEPHONE ONDO » à 40 € face à « Assurance Habitation » à 40 €) :
     # il rend la main le temps que les lignes au montant changé, qui nomment leur prévision, soient servies. Il la
     # reprend ensuite si personne ne l'a prise (un libellé bancaire sans nom reste lié)
@@ -1202,39 +1302,51 @@ def match_statement_lines(
         matched_ids.discard(results[i]["id"])
         results[i] = None
     reserve_deviant_matches(db, lines, results, matched_ids, account_id, is_coming=is_coming,
-                            excluded_by_csv=excluded_by_csv)
+                            excluded_by_csv=excluded_by_csv, **scope)
     if textless:
         # Seules les lignes qui ont rendu la main repassent, pour qu'aucune autre ne leur prenne la place
         retry = [i for i in textless if results[i] is None]
         retry_results: List[Optional[Dict[str, Any]]] = [None] * len(retry)
         reserve_exact_amount_matches(db, [lines[i] for i in retry], retry_results, matched_ids, account_id,
-                                     is_coming=is_coming, excluded_by_csv=excluded_by_csv)
+                                     is_coming=is_coming, excluded_by_csv=excluded_by_csv, **scope)
         for i, res in zip(retry, retry_results):
             results[i] = res
 
-    for i, line in enumerate(lines):
-        if results[i] is not None:
-            continue
-        line_dt = _line_date(line)
-        if not line_dt or line.get("raw_amount") is None:
-            continue
-        csv_id = line.get("csv_id")
-        try:
-            rec_info = check_reconciliation(
-                db,
-                line_dt,
-                float(line["raw_amount"]),
-                matched_ids=set(matched_ids) | excluded_by_csv.get(csv_id, set()),
-                account_id=account_id,
-                is_coming=is_coming,
-                bank_label=bank_label(line),
-                csv_id=csv_id,
-                exact_only=False
-            )
-        except Exception as err:
-            logger.warning(f"[Reconciliation] Erreur sur la passe générale: {err}")
-            continue
-        if rec_info and rec_info.get("id"):
-            results[i] = rec_info
-            matched_ids.add(rec_info["id"])
+    def match_rest(indexes, taken: Set[int]) -> None:
+        for i in indexes:
+            line = lines[i]
+            line_dt = _line_date(line)
+            if results[i] is not None or not line_dt or line.get("raw_amount") is None:
+                continue
+            csv_id = line.get("csv_id")
+            try:
+                rec_info = check_reconciliation(
+                    db,
+                    line_dt,
+                    float(line["raw_amount"]),
+                    matched_ids=set(matched_ids) | excluded_by_csv.get(csv_id, set()),
+                    account_id=account_id,
+                    is_coming=is_coming,
+                    bank_label=bank_label(line),
+                    csv_id=csv_id,
+                    exact_only=False,
+                    taken_transfers=taken,
+                    seen_on_other_accounts=seen_elsewhere
+                )
+            except Exception as err:
+                logger.warning(f"[Reconciliation] Erreur sur la passe générale: {err}")
+                continue
+            if rec_info and rec_info.get("id"):
+                results[i] = rec_info
+                matched_ids.add(rec_info["id"])
+
+    match_rest(range(len(lines)), taken_transfers or set())
+    if not account_id:
+        return results
+    # Chaque tour donne au moins un virement à sa ligne ; les lignes rendues cherchent parmi ceux qui restent
+    for _round in range(len(lines)):
+        released = _release_shared_transfers(db, lines, results)
+        if not released:
+            break
+        match_rest(released, (taken_transfers or set()) | {r["id"] for r in results if r and r.get("already_reconciled")})
     return results

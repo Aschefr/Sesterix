@@ -466,6 +466,8 @@ def process_incoming_batch(
             acc_id = acc.get("account_id")
             to_match = [tx for tx in acc.get("transactions", [])
                         if not tx.get("is_reconciled") and tx.get("matched_db_id") is None]
+            # Virements que les autres lignes de ce compte ont déjà retrouvés : ils ne sont plus à prendre
+            held_here = {tx["matched_db_id"] for tx in acc.get("transactions", []) if tx.get("matched_db_id")}
             for coming_flag in (False, True):
                 group = [tx for tx in to_match if bool(tx.get("is_coming", False)) == coming_flag]
                 lines = []
@@ -485,7 +487,8 @@ def process_incoming_batch(
                     lines.append({"date_operation": op_d.isoformat(), "raw_amount": raw_amt, "raw_description": lbl,
                                   "description": lbl, "csv_id": tx.get("csv_id")})
                 recs = match_statement_lines(db, lines, acc_id, set(batch_matched_ids), is_coming=coming_flag,
-                                             excluded_by_csv=refusals, require_account=False)
+                                             excluded_by_csv=refusals, require_account=False,
+                                             taken_transfers=held_here)
                 for tx, line, rec_info in zip(group, lines, recs):
                     raw_amt = line["raw_amount"]
                     op_d = date.fromisoformat(line["date_operation"])
