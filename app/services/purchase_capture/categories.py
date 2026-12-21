@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Category, Transaction
 from app.services.chat.ollama_client import post_chat
-from app.services.purchase_capture.matcher import _fold
+from app.services.purchase_capture.matcher import _fold, without_payment
 
 logger = logging.getLogger(__name__)
 
@@ -124,10 +124,12 @@ def suggest_categories(db: Session, cfg: dict, cards: List[dict]) -> None:
                                                                 Category.type.in_(VARIABLE_TYPES)).order_by(Category.name) if name]
     asked, purchases = [], []
     for card in cards:
-        if card["status"] not in ("matched", "ambiguous") or not card["items"]:
+        payable = card["status"] in ("matched", "ambiguous")
+        # Sans débit trouvé, la catégorie sert à pré-remplir l'opération à créer
+        if not card["items"] or not (payable or without_payment(card)):
             continue
-        first = card["candidates"][0]
-        tx = db.get(Transaction, first["id"])
+        first = card["candidates"][0] if payable else {}
+        tx = db.get(Transaction, first["id"]) if payable else None
         merchant = _merchant(card.get("shop") or "", first, (tx.raw_description if tx else "") or "")
         history = _merchant_history(db, merchant, {c["id"] for c in card["candidates"]}, set(names))
         usual = usual_category(history)

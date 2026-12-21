@@ -14,6 +14,16 @@ export interface PurchaseCard {
     new_label?:string;
     /** ai : lu par le modèle ; ocr : lu sans IA, à partir du texte de la capture */
     source?:'ai' | 'ocr';
+    /** Achat sans débit : compte habituel de la boutique, s'il est connu */
+    account_id?:number;
+}
+/** Valeurs lues sur une capture, posées dans la fenêtre « Ajouter ». Rien n'est créé avant « Enregistrer ». */
+export interface PurchaseDraft {
+    description:string; amount:number; date:string; category:string; account:number | null; capture:string;
+    /** L'opération vient d'être enregistrée */
+    created?(id:number):void;
+    /** La fenêtre « Ajouter » s'est refermée, enregistrée ou non */
+    closed?():void;
 }
 export interface CaptureBlocks {content:string; captures:string[]; cards:PurchaseCard[]}
 
@@ -91,6 +101,21 @@ export async function sendCaptures(sessionId:number, files:File[], prompt:string
     }
     form.append('ocr', JSON.stringify(texts));
     return fetch('/api/chat/purchase-captures', {method:'POST', body:form});
+}
+
+/** Aucun débit ne correspond : l'achat peut devenir une nouvelle opération. */
+export const withoutPayment = (card:PurchaseCard) =>
+    (card.status === 'not_found' || card.status === 'incomplete') && !card.candidates.length;
+
+/** Opération à créer d'après une carte ; une fois enregistrée, la carte ne la propose plus. */
+export function draftOf(card:PurchaseCard, messageId:unknown, index:number):PurchaseDraft {
+    return {
+        description:card.new_label || card.shop, amount:card.amount,
+        date:card.order_date || card.date || new Date().toLocaleDateString('sv-SE'),
+        category:card.category || '', account:card.account_id ?? null, capture:card.capture,
+        created:id => void API.post('/api/chat/purchase-captures/created', {message_id:Number(messageId), index, transaction_id:id})
+            .catch(error => console.warn('[Captures] Création non notée sur la carte', error)),
+    };
 }
 
 export interface PurchaseChoice {index:number; transaction_id:number; category:string; keep_label:boolean; label:string | null}

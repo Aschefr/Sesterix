@@ -642,6 +642,92 @@ def test_attachment_is_skipped_when_attachments_are_off(db, ready):
     assert tx.raw_description == "CB AMAZON PAYMENTS" and tx.description.startswith("Câble")
 
 
+# ── Achat sans débit : de quoi pré-remplir « Ajouter » ───────────────────────────────────────────────────────────
+
+def test_a_purchase_without_payment_gets_the_usual_account_and_category(db, ready, monkeypatch):
+    """Ticket d'une boutique connue : compte et catégorie habituels, même sans IA ; un compte fermé n'est pas proposé."""
+    db.add_all([Account(id=2, name="Carte bleue", type="Compte courant"), Account(id=3, name="Ancien", type="Compte courant", is_closed=True)])
+    db.query(GlobalConfig).filter(GlobalConfig.key == "enable_ai").update({"value": "false"})
+    for n, account in enumerate((2, 2, 2, 1, 3, 3, 3, 3)):
+        _tx(db, 5 + n, date(2026, 10, 1 + n), description="CB BRICO DU VAL", category="Maison", from_account_id=account)
+    _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY, ocr_texts=[OCR_RECEIPT])
+    card = service._cards_of(reply)[0]
+    assert (card["status"], card["amount"], card["account_id"], card["category"]) == ("not_found", 53.45, 2, "Maison")
+
+
+def test_without_a_known_shop_the_account_of_the_other_purchases_is_used(db, ready):
+    _tx(db, 27.49, date(2026, 12, 10), from_account_id=1)
+    _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    paid, unpaid = service._cards_of(reply)
+    assert (paid["status"], unpaid["status"]) == ("matched", "not_found")
+    # La catégorie vient du modèle, comme pour un débit trouvé
+    assert unpaid["account_id"] == 1 and unpaid["category"] == "Loisirs" and "account_id" not in paid
+
+
+def test_the_account_stays_empty_when_nothing_tells_it(db, ready):
+    _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    assert all(card["status"] == "not_found" and "account_id" not in card for card in service._cards_of(reply))
+
+
+def test_an_incomplete_reading_reports_a_payment_of_the_displayed_total(db):
+    """Le total est déjà en banque : l'achat ne doit pas être créé en double."""
+    raw = {"shop": "", "orders": [{**RAW_TWO_PARCELS["orders"][0], "groups": RAW_TWO_PARCELS["orders"][0]["groups"][:1]}]}
+    assert matcher.without_payment(_cards(db, raw)[0])
+    tx = _tx(db, 57.48, date(2026, 12, 11))
+    card = _cards(db, raw)[0]
+    assert card["status"] == "incomplete" and card["candidates"][0]["id"] == tx.id and not matcher.without_payment(card)
+
+
+def test_a_created_operation_is_remembered_until_it_is_deleted(db, ready):
+    from app.main import app
+    _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    created = _tx(db, 27.49, date(2026, 12, 9), csv_id=False)
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        client = TestClient(app)
+
+        def shown():
+            return client.get("/api/chat/sessions/7/messages").json()["messages"][-1]["applied_actions"]
+        body = {"message_id": reply.id, "index": 0, "transaction_id": created.id}
+        for _ in range(2):
+            assert client.post("/api/chat/purchase-captures/created", json=body).status_code == 200
+        assert shown() == [f"created_0_{created.id}"]
+        assert client.post("/api/chat/purchase-captures/created", json={**body, "index": 9}).status_code == 400
+        assert client.post("/api/chat/purchase-captures/created", json={**body, "transaction_id": 999}).status_code == 400
+        db.delete(created)
+        db.commit()
+        assert shown() == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _statement_match(db, day, label="CB AMAZON PAYMENTS", amount=29.99):
+    from app.services.reconciliation_engine import match_statement_lines
+    line = {"csv_id": f"woob_bank_0001_{day}", "date_operation": str(day), "raw_amount": -amount, "amount": amount, "raw_description": label}
+    return match_statement_lines(db, [line], 1, set())[0]
+
+
+@pytest.mark.parametrize("mark", ["attachment", "card"])
+@pytest.mark.parametrize("day,found", [(10, True), (14, True), (24, True), (28, False)])
+def test_the_next_statement_finds_the_created_operation(db, ready, mark, day, found):
+    """Commande du 9, débitée à l'expédition : le libellé (l'article) n'a aucun mot commun avec celui de la banque."""
+    created = _tx(db, 29.99, date(2026, 12, 9), description="Puzzle 1000 pièces", csv_id=False, from_account_id=1,
+                  attachments="uploads/captures/abc.png" if mark == "attachment" else None)
+    if mark == "card":
+        _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+        service.note_created(db, reply.id, 1, created.id)
+    match = _statement_match(db, date(2026, 12, day))
+    assert (match["id"] if match else None) == (created.id if found else None)
+
+
+def test_the_longer_delay_is_kept_for_captures_without_a_rival(db, ready):
+    _tx(db, 29.99, date(2026, 12, 9), description="Puzzle 1000 pièces", csv_id=False, from_account_id=1)
+    assert _statement_match(db, date(2026, 12, 16)) is None         # saisie à la main : règle habituelle
+    for name in ("Livre de cuisine", "Lampe de bureau"):
+        _tx(db, 12.5, date(2026, 12, 9), description=name, csv_id=False, from_account_id=1, attachments="uploads/captures/a.png")
+    assert _statement_match(db, date(2026, 12, 16), amount=12.5) is None    # deux achats au même montant : rien n'est deviné
+
+
 def test_the_model_sees_a_short_text_instead_of_the_blocks(db, ready):
     _tx(db, 27.49, date(2026, 12, 10))
     user, reply = service.process_captures(db, 7, [PNG], "Voici mes achats", "fr", today=TODAY)

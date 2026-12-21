@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import OrgUser
 from app.services.purchase_capture.reader import MAX_IMAGE_BYTES, CaptureError
-from app.services.purchase_capture.service import MAX_CAPTURES, apply_card, apply_cards, process_captures
+from app.services.purchase_capture.service import MAX_CAPTURES, apply_card, apply_cards, note_created, process_captures
 
 router = APIRouter(prefix="/api/chat/purchase-captures", tags=["chat"])
 
@@ -76,6 +76,22 @@ def apply_capture_card(req: ApplyRequest, request: Request, db: Session = Depend
                           keep_label=req.keep_label)
     except CaptureError as exc:
         raise _error(exc)
+
+
+class CreatedRequest(BaseModel):
+    message_id: int
+    index: int
+    transaction_id: int
+
+
+@router.post("/created")
+def purchase_operation_created(req: CreatedRequest, db: Session = Depends(get_db)):
+    """Note qu'une opération a été créée depuis un achat sans débit trouvé."""
+    try:
+        note_created(db, req.message_id, req.index, req.transaction_id)
+    except CaptureError as exc:
+        raise _error(exc)
+    return {"success": True}
 
 
 class ApplyChoice(BaseModel):

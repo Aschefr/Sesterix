@@ -100,6 +100,11 @@ def _search(db: Session, amount: float, around: date, order_date: Optional[date]
     return _candidates(db, amount, start, around + timedelta(days=DAYS_AFTER), shop, excluded, today)
 
 
+def without_payment(card: Dict[str, Any]) -> bool:
+    """Aucun débit ne correspond : l'opération peut être créée (une lecture incomplète garde le total affiché)."""
+    return card["status"] in ("not_found", "incomplete") and not card["candidates"]
+
+
 def match_orders(db: Session, reading: Dict[str, Any], capture: str, today: Optional[date] = None) -> List[dict]:
     """Cartes de proposition : une par colis ou par commande, avec son état.
 
@@ -107,7 +112,8 @@ def match_orders(db: Session, reading: Dict[str, Any], capture: str, today: Opti
     ambiguous : plusieurs débits possibles, l'utilisateur choisit ;
     not_found : aucun débit (pas encore passé, ou payé autrement) ;
     noted     : le libellé du débit trouvé reprend déjà ces articles ;
-    incomplete: les articles lus ne font pas le total affiché, rien n'est proposé.
+    incomplete: les articles lus ne font pas le total affiché, rien n'est appliqué ; les débits de ce total sont
+                donnés pour ne pas créer l'achat en double.
     """
     today = today or date.today()
     shop = reading.get("shop") or ""
@@ -135,7 +141,9 @@ def match_orders(db: Session, reading: Dict[str, Any], capture: str, today: Opti
     for order in reading.get("orders") or []:
         all_items = [item for group in order["groups"] for item in group["items"]]
         if not order["complete"]:
-            cards.append({**card("order", order, "incomplete", order["total"], order["order_date"], all_items),
+            day = order["order_date"]
+            paid = _search(db, order["total"], day, day, shop, used, today) if day and order["total"] else []
+            cards.append({**card("order", order, "incomplete", order["total"], day, all_items, paid[:4]),
                           "items_sum": order["items_sum"]})
             continue
         groups = order["groups"]

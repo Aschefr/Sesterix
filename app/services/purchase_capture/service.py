@@ -15,6 +15,7 @@ from app.models import Category, ChatMessage, ChatSession, GlobalConfig, Transac
 from app.services.chat.ollama_client import get_ollama_config
 from app.services.purchase_capture import content
 from app.services.purchase_capture.categories import suggest_categories
+from app.services.purchase_capture.creation import mark_created, prepare_creation
 from app.services.purchase_capture.matcher import match_orders, purchase_label
 from app.services.purchase_capture.reader import (MAX_IMAGE_BYTES, CaptureError, is_supported_image,
                                                   model_reads_images, read_capture, read_text_capture)
@@ -85,6 +86,7 @@ def process_captures(db: Session, session_id: int, images: List[bytes], prompt: 
         cards.extend(match_orders(db, reading, path, today=today))
     if ai_on:
         suggest_categories(db, cfg, cards)
+    prepare_creation(db, cards)
     logger.info(f"[Captures] {len(images)} capture(s), {orders} commande(s), "
                 f"{sum(c['status'] == 'matched' for c in cards)} débit(s) retrouvé(s) sur {len(cards)} carte(s)")
 
@@ -110,6 +112,15 @@ def _cards_of(message: ChatMessage) -> List[dict]:
 def _attachments_enabled(db: Session) -> bool:
     row = db.query(GlobalConfig).filter(GlobalConfig.key == "enable_attachments").first()
     return bool(row and row.value == "true")
+
+
+def note_created(db: Session, message_id: int, index: int, transaction_id: int) -> None:
+    """L'opération créée depuis une carte : la carte ne la propose plus, même après un rechargement."""
+    message = db.get(ChatMessage, message_id)
+    cards = _cards_of(message) if message and message.role == "assistant" else []
+    if not 0 <= index < len(cards) or not db.get(Transaction, transaction_id):
+        raise CaptureError("capture_err_card")
+    mark_created(db, message, index, transaction_id)
 
 
 LABEL_LIMIT = 200

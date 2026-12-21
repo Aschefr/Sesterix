@@ -17,6 +17,7 @@
 .purchase-sub.ok { color: var(--success); display: flex; align-items: center; gap: 6px; }
 .purchase-items { padding: 7px 12px; border-top: 1px solid var(--border-color); }
 .purchase-items div { display: flex; justify-content: space-between; gap: 10px; }
+.purchase-items div span:last-child { white-space: nowrap; }
 .purchase-items div span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .purchase-head > input, .purchase-option > input, .purchase-selection > input { margin: 0; flex: none; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 label.purchase-head { cursor: pointer; }
@@ -33,7 +34,11 @@ label.purchase-option { cursor: pointer; }
 .purchase-label-input.off { opacity: .6; }
 .purchase-option:has(.purchase-label-input) > input { margin-top: 8px; }
 .purchase-category { display: grid; gap: 5px; padding: 2px 12px 11px; min-width: 0; }
-.purchase-others { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.purchase-create { padding: 2px 12px 11px; }
+.purchase-create .btn { display: inline-flex; align-items: center; gap: 6px; }
+.purchase-items + .purchase-create { padding-top: 10px; border-top: 1px solid var(--border-color); }
+/* Plus précis que les titres des réponses du chat */
+.purchase-cards h4.purchase-others.purchase-others { margin: 8px 0 0; padding: 0; border: 0; font-size: 13px; font-weight: 600; letter-spacing: normal !important; text-transform: none !important; color: var(--text-muted); }
 .purchase-bar { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .purchase-selection { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
 .purchase-apply { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
@@ -45,6 +50,8 @@ label.purchase-option { cursor: pointer; }
     .purchase-sub { padding: 0 18px 12px 44px; }
     .purchase-items { padding: 10px 18px 10px 44px; }
     .purchase-card fieldset { padding: 12px 18px 14px; gap: 10px; }
+    .purchase-create { padding: 2px 18px 14px 44px; }
+    .purchase-items + .purchase-create { padding-top: 12px; }
     .purchase-settings { display: grid; grid-template-columns: minmax(0, 1fr) 250px; border-top: 1px solid var(--border-color); }
     .purchase-card .purchase-label { border-top: 0; }
     .purchase-category { align-content: start; gap: 10px; padding: 12px 18px 14px 0; }

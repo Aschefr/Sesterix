@@ -36,6 +36,7 @@ from app.services.chat.ollama_client import (  # noqa: F401
     get_ollama_config,
 )
 from app.services.chat.chat_tools import *  # noqa: F401,F403
+from app.services.purchase_capture.creation import live_actions
 from app.services.chat.chat_tools import TOOLS, get_tools_for_role  # noqa: F401
 
 from app.services.chat.chat_prompt import load_system_prompt, system_prompt_for_gauge  # noqa: F401
@@ -268,7 +269,7 @@ async def get_session_messages(id: int, user_name: Optional[str] = None, lang: s
             "content": m.content,
             "timestamp": m.timestamp.isoformat() if m.timestamp else None,
             "entity_snapshots": json.loads(m.entity_snapshots) if m.entity_snapshots else None,
-            "applied_actions": json.loads(m.applied_actions) if m.applied_actions else [],
+            "applied_actions": live_actions(db, json.loads(m.applied_actions)) if m.applied_actions else [],
             "variants": m.get_variants_list() if m.variants else None,
             "active_variant_index": m.active_variant_index or 0,
         } for m in messages],

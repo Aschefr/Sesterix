@@ -712,6 +712,12 @@ def check_reconciliation(
         op_candidates = [c for c in available_op_query.all() if not label_paid_elsewhere(db, c, bank_label, label_cache)
                          and not gateway_label_unrelated(db, c, bank_label, gateway_cache)]
         op_match, op_score, op_collision = best_scored_tx(op_candidates, target_dt, bank_label, db=db, is_coming=is_coming)
+        # Opération créée depuis une capture d'achat : son libellé vient des articles, il ne ressemble pas à celui de
+        # la banque, et une commande est débitée à l'expédition. Seule à ce montant, elle est retenue au score minimal
+        if op_match and op_score < 60 and len(op_candidates) == 1 and op_match.date_operation:
+            from app.services.purchase_capture.creation import PAYMENT_DELAY_DAYS, comes_from_capture
+            if (target_dt - op_match.date_operation).days <= PAYMENT_DELAY_DAYS and comes_from_capture(db, op_match):
+                op_score = 60
         if op_match and op_score >= 60:
             return {
                 "id": op_match.id,

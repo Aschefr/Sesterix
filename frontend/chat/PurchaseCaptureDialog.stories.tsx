@@ -84,3 +84,46 @@ export const SettingsAreNotLostByMistake:StoryObj<typeof PurchaseCaptureDialog>=
         await expect(args.close).toHaveBeenCalledTimes(1);
     },
 };
+
+const unpaid:PurchaseCard={...card,status:'not_found',candidates:[],category:'Maison'};
+const replyWith=(cards:PurchaseCard[])=>fn(async()=>({content:'Lu.\n\n```purchase\n'+JSON.stringify({cards})+'\n```',messageId:77}));
+const form=()=>({openFromPurchase:fn(),close:fn()});
+
+/** Depuis « Ajouter » : un seul achat sans débit remplit la fenêtre, sans étape de plus. */
+export const OnePurchaseFillsTheForm:StoryObj<typeof PurchaseCaptureDialog>={
+    args:{initial:[png()],fill:true,send:replyWith([unpaid]),form:form()},
+    play:async({args})=>{
+        await waitFor(()=>expect(args.close).toHaveBeenCalledTimes(1));
+        await expect(args.form!.openFromPurchase).toHaveBeenCalledWith(expect.objectContaining({amount:27.49,date:'2026-12-09',account:null,category:'Maison'}));
+    },
+};
+
+/** Depuis « Ajouter » : l'achat est déjà débité, il est proposé à relier au lieu d'être saisi en double. */
+export const PaidPurchaseIsNotAddedTwice:StoryObj<typeof PurchaseCaptureDialog>={
+    args:{initial:[png()],fill:true,form:form()},
+    play:async({canvas,args})=>{
+        await expect(await canvas.findByRole('button',{name:fr.capture_apply})).toBeVisible();
+        await expect(args.form!.openFromPurchase).not.toHaveBeenCalled();
+        await expect(args.close).not.toHaveBeenCalled();
+    },
+};
+
+/** La fenêtre des captures se cache pendant la saisie, revient tant qu'il reste un achat, puis se ferme. */
+export const PurchasesAreCreatedOneByOne:StoryObj<typeof PurchaseCaptureDialog>={
+    args:{initial:[png()],send:replyWith([unpaid,{...unpaid,amount:12}]),form:form()},
+    play:async({canvas,userEvent,args})=>{
+        Object.assign(window.API!,{get:async()=>({}),post:async()=>({})});
+        const open=args.form!.openFromPurchase as ReturnType<typeof fn>;
+        const overlay=()=>document.querySelector<HTMLElement>('.capture-dialog-overlay')!;
+        await canvas.findAllByRole('button',{name:fr.capture_create});
+        for(const left of [1,0]) {
+            await userEvent.click(canvas.getAllByRole('button',{name:fr.capture_create})[0]);
+            await waitFor(()=>expect(overlay()).not.toBeVisible());
+            const draft=open.mock.lastCall![0];
+            draft.created(600+left);
+            draft.closed();
+            if(left) await waitFor(()=>expect(overlay()).toBeVisible());
+        }
+        await waitFor(()=>expect(args.close).toHaveBeenCalledTimes(1));
+    },
+};

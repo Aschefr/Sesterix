@@ -83,6 +83,8 @@ interface Fields {
     generalist: boolean;
     learnRule: boolean;
     open: boolean;
+    /** Champs remplis d'après une capture, à vérifier */
+    filled: boolean;
     type: string;
     typeLabel: string;
     amount: string;
@@ -113,7 +115,7 @@ const initialFields: Fields = {
     operationDate: '', entryDate: '', reconciliationDate: '',
     salary: false, checkSlip: '', checkSlipEnabled: false,
     ghost: false, reviewSource: undefined, reviewContext: null, reviewRevision: 0, gateway: false, generalist: false, learnRule: true,
-    open: false, type: 'neutral', typeLabel: 'neutral',
+    open: false, filled: false, type: 'neutral', typeLabel: 'neutral',
     amount: '', symbol: '€', accounts: [], from: '', to: '', closedSuffix: ' (Fermé)',
     profiles: [], cross: false, foreign: false, originalAmount: '', originalCurrency: 'USD',
     rateInput: '', rateTarget: 'EUR', busy: false, rateError: false,
@@ -262,6 +264,7 @@ export function useOperationEditorFields(services = defaults, onAccountsChanged?
             setCheckSlip: (checkSlip: string) => update({checkSlip}),
             setCheckSlipEnabled: (checkSlipEnabled: boolean) => update({checkSlipEnabled}),
             setGhost: () => update({ghost: true}),
+            setFilled: (filled: boolean) => update({filled}),
             toggleReview() {
                 const {reviewSource: source, reviewContext} = draft.current;
                 if (source) setReviewSource(source, reviewContext ? null : {txId: source.id, isManual: true, inferredType: source.type || 'expense_var'});

@@ -15,6 +15,7 @@ import type {LedgerTransaction} from './TransactionRow';
 import type {Category} from '../categories/types';
 type Profile = TransferDestinationProps['profiles'][number];
 import type {DescriptionProps} from './OperationDescription';
+import type {PurchaseDraft} from '../chat/purchaseCaptures';
 
 interface Entry extends LedgerTransaction {planned_amount?:number; holds_bank_line?:boolean; raw_description?:string; is_salary?:boolean}
 interface Decision {has_decision:boolean; decision_id?:number;batch_id?:string;decision_type?:string;action?:string;confidence_score?:number;inferred_type?:string;is_review?:boolean}
@@ -28,6 +29,7 @@ interface Draft {
 interface FormState {
     _ghostIsComing:boolean; _recentlyCreatedId?:number | null;
     pendingSaveData:Draft; _newRecurrence?:{frequency:string;max_occurrences:number|null;type:string}|null;
+    _purchase?:PurchaseDraft | null;
     _ghostRawDesc?:string | null; _pendingTransferRequest:symbol | null;
 }
 
@@ -129,6 +131,23 @@ export const operationForm = controllerMethods<FormState>()({
         editorFields?.setOpen(true);
 
 
+    },
+
+    /** Achat lu sur une capture : remplit la saisie en cours, ou en ouvre une. Un compte déjà choisi est gardé. */
+    async openFromPurchase(draft:PurchaseDraft) {
+        if (!editorFields?.read().open || this.currentTxId || this._ghostMode) await this.open();
+        const fields = editorFields?.read();
+        this._purchase = draft;
+        editorFields?.setDescription(draft.description);
+        editorFields?.updateAmount(draft.amount ? draft.amount.toFixed(2) : '');
+        editorFields?.setDates({operationDate: draft.date});
+        editorFields?.setAccounts({from: fields?.from || String(draft.account ?? '')});
+        this.updateInferredType();
+        if (draft.category) editorFields?.setCategory(draft.category);
+        if (draft.capture && fields?.attachmentsEnabled) {
+            editorFields?.resetAttachments([...fields.attachments.split(',').filter(path => path && path !== draft.capture), draft.capture].join(','));
+        }
+        editorFields?.setFilled(true);
     },
 
     updateCurrencySymbolUI() {
@@ -352,6 +371,8 @@ export const operationForm = controllerMethods<FormState>()({
     },
 
     close() {
+        const purchase = this._purchase;
+        this._purchase = null;
         this._editorRevision++;
         editorFields?.reset();
         editorFields?.setOpen(false);
@@ -362,6 +383,7 @@ export const operationForm = controllerMethods<FormState>()({
         this._ghostConnId = null;
         this._ghostRawDesc = null;
         this._ghostIsComing = false;
+        purchase?.closed?.();
 
         // Reset delete pending state
     },
@@ -515,6 +537,7 @@ export const operationForm = controllerMethods<FormState>()({
 
     // La recherche de catégorie d'une opération précédente ne doit pas filtrer la suivante
     _prepareEditorFields(tx?:Entry) {
+        this._purchase = null;
         this._editorRevision++;
         editorFields?.reset();
         const enabled = window.app.config?.enable_bimonthly;
@@ -942,6 +965,12 @@ export const operationForm = controllerMethods<FormState>()({
             // Determine if we should keep modal open
             const isCreate = !this.currentTxId;
             const savedRes = isCreate ? this._recentlyCreatedId : null;
+
+            if (savedRes && this._purchase) {
+                this._purchase.created?.(savedRes);
+                this._purchase = {...this._purchase, created: undefined};
+                editorFields?.setFilled(false);
+            }
 
             const highlightId = this.currentTxId || savedRes;
             if (highlightId) {

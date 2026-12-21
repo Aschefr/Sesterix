@@ -16,6 +16,7 @@ import {OperationMenu, type OperationCommand} from './OperationMenu';
 import {originalCurrencies} from './operationCurrency';
 import type {operationForm} from './formController';
 import {inAppSuggestions} from '../common/SuggestInput';
+import {openPurchaseCaptures} from '../chat/PurchaseCaptureDialog';
 
 const typeColors: Record<string, string> = {
     income: 'var(--success)', transfer: '#3b82f6', expense_var: 'var(--warning)', expense_fixed: 'var(--danger)',
@@ -81,6 +82,19 @@ export function OperationDialog({form, open}: Props) {
         return () => window.clearTimeout(timer);
     }, [adapter, fields.saved]);
     const editing = !!fields.reviewSource;
+    const creating = !editing && !reviewing && !fields.ghost;
+    // Capture d'écran collée (Ctrl+V) pendant une saisie : elle la remplit
+    useEffect(() => {
+        if (!(open ?? fields.open) || !creating) return;
+        const paste = (event: ClipboardEvent) => {
+            const images = [...event.clipboardData?.files ?? []].filter(file => file.type.startsWith('image/'));
+            if (!images.length || event.defaultPrevented || document.querySelector('.capture-dialog')) return;
+            event.preventDefault();
+            openPurchaseCaptures(images, true);
+        };
+        document.addEventListener('paste', paste);
+        return () => document.removeEventListener('paste', paste);
+    }, [fields.open, open, creating]);
     const showDelete = !reviewing && (editing || fields.lastSavedId !== null);
     const skipLabel = services.t('form_skip_btn_label') + (fields.skipped ? ' ✔' : '');
     const deleteLabel = editing ? (confirmDelete ? '⚠️ '+services.t('form_confirm_delete_operation') : '🗑️ '+services.t('form_delete_operation'))
@@ -140,6 +154,10 @@ export function OperationDialog({form, open}: Props) {
             </div>
             <div style={{padding: '20px 24px', overflowY: 'auto', flex: '1'}}>
             <div className="op-modal-grid" style={{display: 'flex', flexDirection: 'column', gap: '16px'}}>
+                {creating && <div className="op-capture-fill" style={{display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px'}}>
+                    <button type="button" id="op_capture_fill" className="btn btn-secondary" onClick={() => openPurchaseCaptures([], true)} style={{display: 'inline-flex', alignItems: 'center', gap: '6px'}}><LineIcon name="receipt"/> <span>{services.t('capture_fill')}</span></button>
+                    {fields.filled && <small role="status" style={{flex: '1 1 220px', fontSize: '12.5px', lineHeight: '1.4', color: 'var(--text-muted)'}}>{services.t(fields.from ? 'capture_filled' : 'capture_filled_account')}</small>}
+                </div>}
                 <div className="op-form-grid-2 op-m-main" style={{display: 'grid', gridTemplateColumns: '1fr 140px', gap: '12px'}}>
                     <div>
                         <label className="input-label" style={{display: 'block', fontSize: '12px', fontWeight: '700', marginBottom: '4px', color: 'var(--text-muted)'}} data-i18n="label_description" htmlFor="op_desc">{translateUi("label_description", "Description*")}</label>

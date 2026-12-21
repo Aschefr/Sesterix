@@ -3,7 +3,7 @@ import {LineIcon} from '../layout/LineIcon';
 import {CategoryTrigger} from '../categories/CategoryTrigger';
 import {categoryPicker} from '../categories/categoryPicker';
 import {ChatSpinner} from './ChatSpinner';
-import type {PurchaseCandidate,PurchaseCard} from './purchaseCaptures';
+import {withoutPayment,type PurchaseCandidate,type PurchaseCard} from './purchaseCaptures';
 import {actionable,categoryOf,paymentOf,usePurchaseBatch,type PurchaseBatch} from './usePurchaseBatch';
 import type {Message} from './messageContent';
 import purchaseStyles from './purchase.css?inline';
@@ -63,12 +63,23 @@ function CategoryChoice({batch,index,t}:RowProps) {
             placeholder:t('cat_picker_no_category'),onChange:name=>batch.update(index,row.keep ? {keptCategory:name} : {itemsCategory:name})}}/></div>;
 }
 
+/** Achat à créer : ouvre la fenêtre « Ajouter » pré-remplie. */
+function CreateButton({batch,index,t}:RowProps) {
+    return batch.creatable(index) ? <div className="purchase-create"><button type="button" className="btn btn-secondary" disabled={batch.busy}
+        onClick={()=>batch.create(index)}><LineIcon name="plus"/> <span>{t('capture_create')}</span></button></div> : null;
+}
+const Created=({t}:{t:T})=><div className="purchase-sub ok"><LineIcon name="check-circle"/> {t('capture_created')}</div>;
+
 function Card({batch,index,t}:RowProps) {
     const card=batch.cards[index], row=batch.rows[index], result=batch.results[index];
-    const done=batch.applied.has(index);
-    if(card.status==='incomplete') return <div className="purchase-card warn">
-        <div className="purchase-head"><LineIcon name="warning"/><b>{t('capture_incomplete_title')}</b></div>
-        <div className="purchase-sub">{window.i18n.tp('capture_incomplete',{sum:money(card.items_sum ?? 0),total:money(card.amount)})}</div></div>;
+    const created=batch.created.has(index), done=batch.applied.has(index) || created;
+    if(card.status==='incomplete') return <div className={'purchase-card '+(created ? 'done' : 'warn')}>
+        <div className="purchase-head"><LineIcon name={created ? 'check' : 'warning'}/><b>{t('capture_incomplete_title')}</b>
+            <span className="purchase-amount num">{money(card.amount)}</span></div>
+        <div className="purchase-sub">{window.i18n.tp('capture_incomplete',{sum:money(card.items_sum ?? 0),total:money(card.amount)})}</div>
+        {card.candidates.length>0 && <div className="purchase-sub">{window.i18n.tp('capture_incomplete_paid',{payment:bankLine(card.candidates[0])})}</div>}
+        {created && <Created t={t}/>}
+        <CreateButton batch={batch} index={index} t={t}/></div>;
     const editable=!done && actionable(card);
     const excluded=editable && !row.included && row.payment!==null;
     const Head=editable ? 'label' : 'div';
@@ -76,13 +87,14 @@ function Card({batch,index,t}:RowProps) {
         <Head className="purchase-head">
             {editable ? <input type="checkbox" checked={row.included} disabled={batch.busy || row.payment===null} aria-label={t('capture_include')}
                 onChange={event=>batch.update(index,{included:event.currentTarget.checked})}/>
-                : <LineIcon name={card.status==='not_found' ? 'clock' : 'check'}/>}
+                : <LineIcon name={card.status==='not_found' && !created ? 'clock' : 'check'}/>}
             <Title card={card}/>
             <span className="purchase-amount num">{card.status==='not_found' ? money(card.amount) : '−'+money(card.amount)}</span></Head>
         {card.status==='matched' && !done && <div className="purchase-sub">{bankLine(card.candidates[0])}</div>}
-        {card.status==='noted' && <div className="purchase-sub">{window.i18n.tp('capture_noted',{description:card.candidates[0]?.description || '',date:day(card.candidates[0]?.date ?? null)})}</div>}
-        {card.status==='not_found' && <div className="purchase-sub">{window.i18n.tp('capture_not_found',{amount:money(card.amount),date:day(card.date)})}</div>}
-        {done && <div className="purchase-sub ok"><LineIcon name="check-circle"/> {result?.description
+        {card.status==='noted' && <div className="purchase-sub">{window.i18n.tp('capture_noted',{description:card.candidates[0]?.description || '',date:day(card.candidates[0]?.date ?? null)}).replace('..','.')}</div>}
+        {card.status==='not_found' && !created && <div className="purchase-sub">{window.i18n.tp('capture_not_found',{amount:money(card.amount),date:day(card.date)})}</div>}
+        {created && <Created t={t}/>}
+        {done && !created && <div className="purchase-sub ok"><LineIcon name="check-circle"/> {result?.description
             ? window.i18n.tp(result.kept ? 'capture_applied_kept' : 'capture_applied',{description:result.description})
             : t('capture_applied_generic')}</div>}
         {card.items.length>0 && <div className="purchase-items">{card.items.map((item,i)=><div key={i}><span title={item.label}>{item.label}</span>
@@ -95,16 +107,20 @@ function Card({batch,index,t}:RowProps) {
         {editable && row.included && <div className="purchase-settings">
             <LabelChoice batch={batch} index={index} t={t}/><CategoryChoice batch={batch} index={index} t={t}/></div>}
         {excluded && <div className="purchase-sub">{t('capture_excluded')}</div>}
+        <CreateButton batch={batch} index={index} t={t}/>
     </div>;
 }
 
-/** Les achats à régler d'abord ; ceux qui n'ont rien à appliquer (pas de débit, déjà reliés) ensuite. */
+/** Les achats à régler d'abord, puis ceux à créer (aucun débit), puis ceux qui n'ont plus rien à faire. */
 export function PurchaseList({batch,t}:{batch:PurchaseBatch;t:T}) {
     const order=batch.cards.map((_,i)=>i);
-    const first=order.filter(i=>actionable(batch.cards[i])), others=order.filter(i=>!actionable(batch.cards[i]));
+    const first=order.filter(i=>actionable(batch.cards[i])), unpaid=order.filter(i=>withoutPayment(batch.cards[i]));
+    const others=order.filter(i=>!first.includes(i) && !unpaid.includes(i));
     return <div className="purchase-cards"><style>{purchaseStyles}</style>
         {first.map(i=><Card key={i} batch={batch} index={i} t={t}/>)}
-        {first.length>0 && others.length>0 && <h4 className="purchase-others">{t('capture_others')}</h4>}
+        {first.length>0 && unpaid.length>0 && <h4 className="purchase-others">{t('capture_unpaid')}</h4>}
+        {unpaid.map(i=><Card key={i} batch={batch} index={i} t={t}/>)}
+        {first.length+unpaid.length>0 && others.length>0 && <h4 className="purchase-others">{t('capture_others')}</h4>}
         {others.map(i=><Card key={i} batch={batch} index={i} t={t}/>)}
     </div>;
 }

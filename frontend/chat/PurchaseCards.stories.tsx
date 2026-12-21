@@ -2,7 +2,7 @@ import type {Meta,StoryObj} from '@storybook/react-vite';
 import {expect,fn,screen,spyOn,waitFor,within} from 'storybook/test';
 import fr from '../../static/i18n/fr.json';
 import {PurchaseCards} from './PurchaseCards';
-import {sendCaptures,splitCaptureBlocks,type PurchaseCard} from './purchaseCaptures';
+import {sendCaptures,splitCaptureBlocks,type PurchaseCard,type PurchaseDraft} from './purchaseCaptures';
 
 const dict=fr as Record<string,string>;
 const t=(key:string)=>dict[key] || key;
@@ -182,5 +182,47 @@ export const TextReadOnTheDeviceIsSent:StoryObj<typeof PurchaseCards>={
         await expect(form.getAll('files')).toHaveLength(2);
         await expect(JSON.parse(String(form.get('ocr')))).toEqual(['TOTAL 7,40 €','']);
         request.mockRestore();
+    },
+};
+
+/** Aucun débit : « Créer l'opération » pré-remplit « Ajouter », et la carte s'en souvient une fois l'opération enregistrée. */
+export const UnpaidPurchaseBecomesAnOperation:StoryObj<typeof PurchaseCards>={
+    args:{cards:[{...cards[1],new_label:'Puzzle 1000 pièces',category:'Loisirs',account_id:3},cards[3],{...cards[3],candidates:cards[0].candidates}],msg:{...msg,applied_actions:[]}},
+    play:async({canvas,userEvent,args})=>{
+        const previous=window.FormView;
+        const openFromPurchase=fn(async()=>{}), post=fn(async()=>({success:true}));
+        window.FormView={openFromPurchase} as unknown as typeof window.FormView;
+        Object.assign(window.API!,{post});
+        // La lecture incomplète dont le total est déjà débité ne se crée pas
+        await expect(canvas.getByText(/Un débit de ce montant existe déjà : CB AMAZON PAYMENTS/)).toBeVisible();
+        await expect(canvas.getAllByRole('button',{name:fr.capture_create})).toHaveLength(2);
+        await userEvent.click(canvas.getAllByRole('button',{name:fr.capture_create})[0]);
+        const draft=(openFromPurchase.mock.calls as unknown as [PurchaseDraft][])[0][0];
+        await expect(draft).toMatchObject({description:'Puzzle 1000 pièces',amount:29.99,date:'2026-12-09',category:'Loisirs',account:3,capture});
+        await expect(canvas.queryByText(fr.capture_created)).toBeNull();
+        draft.created?.(512);
+        await expect(await canvas.findByText(fr.capture_created)).toBeVisible();
+        await expect(canvas.getAllByRole('button',{name:fr.capture_create})).toHaveLength(1);
+        await expect(post).toHaveBeenCalledWith('/api/chat/purchase-captures/created',{message_id:77,index:0,transaction_id:512});
+        await expect(args.msg.applied_actions).toEqual(['created_0_512']);
+        // Opération annulée : l'achat peut être créé à nouveau
+        Object.assign(window.API!,{get:async()=>{throw Object.assign(new Error('absente'),{status:404});}});
+        await waitFor(()=>{
+            window.dispatchEvent(new CustomEvent('transactions_updated'));
+            return expect(args.msg.applied_actions).toEqual([]);
+        });
+        await waitFor(()=>expect(canvas.getAllByRole('button',{name:fr.capture_create})).toHaveLength(2));
+        await expect(args.msg.applied_actions).toEqual([]);
+        window.FormView=previous;
+    },
+};
+
+/** Le débit proposé n'est pas le bon : l'achat écarté peut être créé. */
+export const ExcludedPurchaseCanBeCreated:StoryObj<typeof PurchaseCards>={
+    args:{cards:cards.slice(0,1),msg:{...msg,applied_actions:[]}},
+    play:async({canvas,userEvent})=>{
+        await expect(canvas.queryByRole('button',{name:fr.capture_create})).toBeNull();
+        await userEvent.click(canvas.getByRole('checkbox',{name:fr.capture_include}));
+        await expect(canvas.getByRole('button',{name:fr.capture_create})).toBeVisible();
     },
 };

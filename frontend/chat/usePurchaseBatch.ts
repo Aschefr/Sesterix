@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {applyCards,type PurchaseCandidate,type PurchaseCard} from './purchaseCaptures';
+import {applyCards,draftOf,withoutPayment,type PurchaseCandidate,type PurchaseCard,type PurchaseDraft} from './purchaseCaptures';
 import type {Message} from './messageContent';
 import type {Category} from '../categories/types';
 
@@ -25,11 +25,19 @@ function initialRow(card:PurchaseCard):PurchaseRow {
         label:card.new_label || '',itemsCategory:null,keptCategory:null};
 }
 
-/** Achats d'une réponse, réglés un par un puis appliqués ensemble (tous ou aucun). */
-export function usePurchaseBatch(cards:PurchaseCard[],msg:Message) {
+/** Opérations créées depuis les cartes : carte → opération. */
+const createdIn=(msg:Message)=>new Map((msg.applied_actions || []).flatMap(action=>{
+    const found=/^created_(\d+)_(\d+)$/.exec(action);
+    return found ? [[Number(found[1]),Number(found[2])] as const] : [];
+}));
+const isGone=async(id:number)=>API.get('/api/transactions/'+id).then(()=>false,error=>(error as {status?:number}).status===404);
+
+/** Achats d'une réponse, réglés un par un puis appliqués ensemble (tous ou aucun). `openForm` : fenêtre « Ajouter ». */
+export function usePurchaseBatch(cards:PurchaseCard[],msg:Message,openForm:(draft:PurchaseDraft)=>unknown=draft=>window.FormView?.openFromPurchase(draft)) {
     const [rows,setRows]=useState(()=>cards.map(initialRow));
     const [applied,setApplied]=useState<ReadonlySet<number>>(()=>new Set(cards.flatMap((_,i)=>msg.applied_actions?.includes(actionOf(i)) ? [i] : [])));
     const [results,setResults]=useState<Record<number,{description:string;kept:boolean}>>({});
+    const [created,setCreated]=useState<ReadonlyMap<number,number>>(()=>createdIn(msg));
     const [busy,setBusy]=useState(false);
     const [error,setError]=useState('');
     const [,setLoaded]=useState(false);
@@ -43,8 +51,33 @@ export function usePurchaseBatch(cards:PurchaseCard[],msg:Message) {
         }).catch(()=>{});
         return ()=>{current=false;};
     },[]);
-    const pending=cards.flatMap((card,i)=>actionable(card) && !applied.has(i) ? [i] : []);
+    const pending=cards.flatMap((card,i)=>actionable(card) && !applied.has(i) && !created.has(i) ? [i] : []);
     const chosen=pending.filter(i=>rows[i].included && rows[i].payment!==null);
+    const unpaid=cards.flatMap((card,i)=>withoutPayment(card) && !created.has(i) ? [i] : []);
+    /** L'achat peut être créé : aucun débit trouvé, aucun désigné, ou celui proposé n'est pas le bon. */
+    const creatable=(index:number)=>unpaid.includes(index)
+        || pending.includes(index) && !created.has(index) && (rows[index].payment===null || !rows[index].included);
+    function create(index:number) {
+        const draft=draftOf(cards[index],msg.id,index);
+        void openForm({...draft,created:id=>{
+            draft.created?.(id);
+            msg.applied_actions=[...(msg.applied_actions || []),`created_${index}_${id}`];
+            setCreated(old=>new Map([...old,[index,id]]));
+        }});
+    }
+    // Création annulée ou opération supprimée : l'achat peut être créé à nouveau
+    useEffect(()=>{
+        if(!created.size) return;
+        const check=async()=>{
+            const gone=(await Promise.all([...created].map(async entry=>await isGone(entry[1]) ? [entry] : []))).flat();
+            if(!gone.length) return;
+            const actions=new Set(gone.map(([index,id])=>`created_${index}_${id}`));
+            msg.applied_actions=(msg.applied_actions || []).filter(action=>!actions.has(action));
+            setCreated(old=>new Map([...old].filter(([index,id])=>!actions.has(`created_${index}_${id}`))));
+        };
+        window.addEventListener('transactions_updated',check);
+        return ()=>window.removeEventListener('transactions_updated',check);
+    },[created,msg]);
     function update(index:number,change:Partial<PurchaseRow>) {
         setError('');
         setRows(list=>list.map((row,i)=>i===index ? {...row,...change} : row));
@@ -70,6 +103,6 @@ export function usePurchaseBatch(cards:PurchaseCard[],msg:Message) {
         } catch(e) {setError(e instanceof Error ? e.message : String(e));}
         finally {setBusy(false);}
     }
-    return {cards,msg,rows,applied,results,busy,error,pending,chosen,update,taken,includeAll,applyAll};
+    return {cards,msg,rows,applied,created,results,busy,error,pending,chosen,unpaid,creatable,create,update,taken,includeAll,applyAll};
 }
 export type PurchaseBatch=ReturnType<typeof usePurchaseBatch>;
