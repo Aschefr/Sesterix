@@ -13,6 +13,7 @@ from app.models import Account, Base, ChatSession, ChatMessage
 from app.services.chat import chat_orchestrator as orch
 from app.services.chat.tools import dispatch
 from app.services.chat.chat_orchestrator import merge_phase_texts
+from app.services.chat.thinking import without_thinking
 
 
 def test_merge_skips_paragraphs_already_written():
@@ -28,6 +29,44 @@ def test_merge_full_restatement_keeps_single_copy():
     assert merge_phase_texts(text, text) == text
     assert merge_phase_texts("", "Réponse") == "Réponse"
     assert merge_phase_texts("Analyse", "") == "Analyse"
+
+
+def _thinking_phase(n):
+    """Un tour tel que le flux l'écrit : la réflexion finit par un saut de ligne, donc </think> est seul dans
+    son paragraphe."""
+    return f"<think>\nÉtape {n}.\n\nJe consulte l'outil {n}.\n\n</think>\n\n"
+
+
+def _assert_only_visible(text, expected):
+    assert text.count("<think>") == text.count("</think>")
+    assert without_thinking(text).strip() == expected
+    assert without_thinking(text, unclosed=True).strip() == expected
+
+
+def test_merge_keeps_every_thinking_block_closed():
+    merged = ""
+    for n in range(1, 5):
+        merged = merge_phase_texts(merged, _thinking_phase(n))
+    merged = merge_phase_texts(merged, "Votre solde est de 1 200 €.")
+    assert merged.count("<think>") == 4
+    assert all(f"Je consulte l'outil {n}." in merged for n in range(1, 5))
+    _assert_only_visible(merged, "Votre solde est de 1 200 €.")
+
+
+def test_merge_compares_visible_paragraphs_only_with_visible_ones():
+    first = "<think>\nLe solde est bon.\n\n</think>\n\nVotre reste à vivre est de **120 €**."
+    second = ("<think>\nVotre reste à vivre est de 120 €.\n\n</think>\n\n"
+              "Votre reste à vivre est de 120 € !\n\nLe solde est bon.")
+    merged = merge_phase_texts(first, second)
+    # Répété dans le texte visible : retiré ; déjà pensé mais jamais écrit : gardé
+    _assert_only_visible(merged, "Votre reste à vivre est de **120 €**.\n\nLe solde est bon.")
+    assert merge_phase_texts(merged, merged) == merged
+
+
+def test_merge_closes_thinking_left_open():
+    merged = merge_phase_texts("<think>\nJe cherche", "<think>\nJe cherche encore\n</think>\n\nRéponse.")
+    _assert_only_visible(merged, "Réponse.")
+    _assert_only_visible(merge_phase_texts("Réponse.", "<think>\nJe vérifie"), "Réponse.")
 
 
 class _FakeOllama:
@@ -143,6 +182,43 @@ def test_reasoning_is_not_sent_back_to_the_model(monkeypatch, gen_env):
     assistant_turn = [m for m in fake.payloads[1]["messages"] if m.get("role") == "assistant"][0]
     assert "<think>" not in assistant_turn["content"]
     assert "je réfléchis" not in assistant_turn["content"]
+
+
+@pytest.mark.parametrize("tool_turns", [3, 4], ids=["reponse_directe", "synthese_forcee"])
+def test_thinking_before_each_tool_call_stays_out_of_the_answer(monkeypatch, gen_env, tool_turns):
+    """Modèle qui réfléchit avant chaque appel : ni la réponse enregistrée ni l'écran ne montrent sa réflexion.
+    Après quatre tours d'outils sans réponse, la synthèse forcée doit bien être demandée."""
+    sid, uid, db = gen_env
+
+    def think(n):
+        return {"message": {"thinking": f"Étape {n} : je regarde ce que je sais déjà avant de continuer.\n\n"
+                                        f"Il me manque encore des chiffres, je consulte donc l'outil {n} pour les lire.\n\n"}}
+    turns = [[think(n),
+              {"message": {"content": "", "tool_calls": [{"function": {"name": "get_account_balances", "arguments": {}}}]}},
+              {"message": {"content": ""}, "done": True}] for n in range(1, tool_turns + 1)]
+    # « (ID 3) » est retiré après coup : le texte fusionné est alors renvoyé à l'écran (_replace_on_screen)
+    turns.append([think(tool_turns + 1), {"message": {"content": "Votre solde est de 1 200 € (ID 3)."}, "done": True}])
+    fake = _FakeOllama(turns)
+    monkeypatch.setattr(orch.httpx, "AsyncClient", lambda *a, **k: fake)
+    monkeypatch.setattr(dispatch, "get_account_balances_tool", lambda db: {"accounts": []})
+    q = asyncio.Queue()
+    asyncio.run(orch._run_generation_task(sid, orch.ChatSendMessage(content="Mes soldes ?", lang="fr"), q, {}, "p", uid))
+    screen, replaced = "", False
+    while not q.empty():
+        c = q.get_nowait()
+        if c and c.startswith("data: {"):
+            event = json.loads(c[6:])
+            if event.get("clear_text"):
+                screen, replaced = "", True
+            screen += event.get("content") or ""
+    db.expire_all()
+    answer = db.query(ChatMessage).filter(ChatMessage.session_id == sid, ChatMessage.role == "assistant").first()
+    saved = re.sub(r"<!--.*?-->", "", answer.content, flags=re.DOTALL)
+    assert replaced
+    assert len(fake.payloads) == tool_turns + 1
+    assert saved.count("<think>") == tool_turns + 1
+    _assert_only_visible(saved, "Votre solde est de 1 200 €.")
+    _assert_only_visible(screen, "Votre solde est de 1 200 €.")
 
 
 def test_no_guessed_action_when_model_already_called_one(monkeypatch, gen_env):

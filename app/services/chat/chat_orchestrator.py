@@ -36,7 +36,7 @@ from app.services.chat.answer_guard import (announces_decided_action, claims_don
 from app.services.chat.chat_prompt import load_system_prompt
 from app.services.chat.chat_snapshot import build_entity_snapshots
 from app.services.chat.tools.dispatch import UnknownTool, run_tool
-from app.services.chat.thinking import THINK_RE as _THINK_RE, without_thinking
+from app.services.chat.thinking import THINK_RE as _THINK_RE, split_thinking, without_thinking
 from app.services.chat.memory_guard import (MEMORY_TOOLS, PENDING_MEMORY_RESULT, memory_card, memory_notice, memory_nudge,
                                             pending_memory_notice, unsaved_memory_claim)
 from app.services.chat.chat_tools import (
@@ -410,6 +410,8 @@ def merge_phase_texts(accumulated: str, new: str) -> str:
     Fusionne le texte d'un nouveau tour de génération avec l'analyse déjà produite.
     Les modèles reprennent souvent tout ou partie de leur analyse après un appel d'outil :
     les paragraphes déjà présents (à la ponctuation/casse près) ne sont pas répétés.
+    Seul le texte visible est comparé paragraphe par paragraphe. Un bloc de réflexion reste entier : découpé, son
+    </think> passerait pour un doublon du précédent et la réflexion déborderait dans la réponse.
     """
     acc = (accumulated or "").strip()
     new = (new or "").strip()
@@ -417,10 +419,19 @@ def merge_phase_texts(accumulated: str, new: str) -> str:
         return new
     if not new:
         return acc
-    seen = {_norm_paragraph(p) for p in re.split(r'\n\s*\n', acc) if _norm_paragraph(p)}
-    kept = [p.strip() for p in re.split(r'\n\s*\n', new) if _norm_paragraph(p) and _norm_paragraph(p) not in seen]
+
+    def _pieces(text):
+        for is_thinking, part in split_thinking(text):
+            for p in [part] if is_thinking else re.split(r'\n\s*\n', part):
+                if _norm_paragraph(p):
+                    yield (is_thinking, _norm_paragraph(p)), p.strip()
+
+    seen = {key for key, _ in _pieces(acc)}
+    kept = [p for key, p in _pieces(new) if key not in seen]
     if not kept:
         return acc
+    if without_thinking(acc) != without_thinking(acc, unclosed=True):
+        acc += "\n</think>"
     return acc + "\n\n" + "\n\n".join(kept)
 
 

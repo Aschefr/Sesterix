@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 - Organization mode: the Journal period is chosen from a list (this month, last month, last 3 or 6 months, this year, or custom dates) instead of two date fields; « This year » moves to the new year on its own
 - Organization mode: an unreconciled operation dated after the chosen period no longer shows in the Journal. Older unreconciled operations stay visible so none is forgotten, unless « Overdue reconciliations » is turned off in « Display »
 - Bank statements: when the bank refuses the login, the message no longer only mentions a wrong password. It points out that some banks, such as Crédit Agricole, ask for strong authentication again every 90 to 180 days on their site and refuse statements until it is done. It suggests logging in once on the bank's site or app, then starting a single statement, as several refusals in a row can block access
+- Assistant: with a model that thinks before each lookup, its reasoning no longer spills into the answer, on screen or in the saved conversation. Answers already saved this way stay as they are
 
 ## [1.22.0] - 2026-12-20
 
