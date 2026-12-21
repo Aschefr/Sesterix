@@ -36,6 +36,7 @@ from app.services.bank_sync.twofa_manager import (
 from app.services.bank_sync.woob_adapter import (
     _clean_str,
     _format_account_type,
+    INCORRECT_PASSWORD_MESSAGE,
     clean_error_message,
 )
 from app.services.bank_sync.woob_adapter import (
@@ -421,7 +422,7 @@ class BankSyncService:
                     continue
 
                 except BrowserIncorrectPassword:
-                    raise Exception("Identifiant ou mot de passe bancaire incorrect.")
+                    raise Exception(INCORRECT_PASSWORD_MESSAGE)
                 except Exception as e:
                     logger.error(f"[BankSync] Erreur lors de l'appel bancaire {backend_name} : {e}")
                     raise Exception(clean_error_message(e))

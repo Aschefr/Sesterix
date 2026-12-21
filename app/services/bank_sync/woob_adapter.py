@@ -582,6 +582,16 @@ def _format_account_type(acc_type) -> str:
     return s
 
 
+# Refus d'identifiants par la banque. Woob ne distingue pas un mot de passe faux d'une authentification forte
+# périodique non faite : le Crédit Agricole (et d'autres, DSP2) la redemande tous les 90 à 180 jours sur son site,
+# et refuse la connexion de Sesterix comme un mauvais mot de passe tant qu'elle n'est pas faite.
+INCORRECT_PASSWORD_MESSAGE = (
+    "Connexion refusée par la banque : identifiant ou mot de passe incorrect, ou authentification forte à renouveler "
+    "(certaines banques la redemandent tous les 90 à 180 jours). Connectez-vous une fois sur le site ou l'application "
+    "de la banque, puis relancez un seul relevé : plusieurs refus d'affilée peuvent bloquer l'accès."
+)
+
+
 def clean_error_message(e: Exception) -> str:
     """Fournit un message d'erreur clair et lisible pour l'UI, différenciant panne/maintenance et action requise."""
     msg = str(e).strip() if e else ""
@@ -622,7 +632,7 @@ def clean_error_message(e: Exception) -> str:
         elif exc_name in ("AppValidation", "DecoupledValidation"):
             return "Validation sur l'application mobile requise par votre banque."
         elif exc_name == "BrowserIncorrectPassword":
-            return "Identifiant ou mot de passe bancaire incorrect."
+            return INCORRECT_PASSWORD_MESSAGE
         elif exc_name == "ActionNeeded":
             return "Action requise sur le site ou l'application mobile de votre banque."
         elif exc_name in ("AppValidationExpired", "AppValidationCancelled"):
@@ -635,7 +645,7 @@ def clean_error_message(e: Exception) -> str:
 
     # 3. Mot de passe incorrect
     if "BrowserIncorrectPassword" in msg or "bad login" in msg_lower or "identifiant ou mot de passe incorrect" in msg_lower:
-        return "Identifiant ou mot de passe bancaire incorrect."
+        return INCORRECT_PASSWORD_MESSAGE
 
     # 4. Action requise sur l'espace client (CGU, SécuriPass, profil)
     if "ActionNeeded" in msg or exc_name == "ActionNeeded":

@@ -2645,6 +2645,18 @@ def test_2fa_clean_error_messages():
     assert "Validation sur l'application mobile" in clean_error_message(DecoupledValidation(""))
 
 
+def test_refused_login_mentions_periodic_strong_authentication():
+    """Le Crédit Agricole refuse la connexion comme un mauvais mot de passe quand son authentification forte
+    (tous les 180 jours) n'a pas été refaite sur son site : le message doit le dire et éviter les essais répétés."""
+    from woob.exceptions import BrowserIncorrectPassword
+    from app.services.bank_sync_service import clean_error_message
+
+    for exc in (BrowserIncorrectPassword(), BrowserIncorrectPassword("bad login")):
+        text = clean_error_message(exc)
+        assert "mot de passe incorrect" in text and "authentification forte" in text
+        assert "site ou l'application" in text and "un seul relevé" in text
+
+
 def test_bank_sync_2fa_need_interactive_retry():
     import threading, time
     from unittest.mock import MagicMock
