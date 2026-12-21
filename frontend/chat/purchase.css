@@ -1,5 +1,7 @@
 /* Cartes des captures d'achats : dans le chat et dans la fenêtre « Relier un achat ». */
-.purchase-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.purchase-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; container-type: inline-size; }
+/* Dans le chat, la réponse prend la largeur de la fenêtre « Relier un achat », quelle que soit la longueur des articles */
+.chat-bubble.ai:has(.purchase-cards) { width: 880px; box-sizing: border-box; }
 .purchase-card { border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-base); overflow: hidden; font-size: 12.5px; line-height: 1.45; }
 .purchase-card.done { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
 .purchase-card.not_found { border-style: dashed; }
@@ -36,6 +38,19 @@ label.purchase-option { cursor: pointer; }
 .purchase-selection { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
 .purchase-apply { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .purchase-error { margin-top: 8px; color: var(--danger); font-size: 13px; line-height: 1.45; }
+/* Assez de place (fenêtre ou chat sur ordinateur) : cartes aérées, libellé et catégorie côte à côte */
+@container (min-width: 600px) {
+    .purchase-card { font-size: 14px; border-radius: 12px; margin-top: 6px; }
+    .purchase-head { padding: 14px 18px 4px; gap: 10px; font-size: 15px; }
+    .purchase-sub { padding: 0 18px 12px 44px; }
+    .purchase-items { padding: 10px 18px 10px 44px; }
+    .purchase-card fieldset { padding: 12px 18px 14px; gap: 10px; }
+    .purchase-settings { display: grid; grid-template-columns: minmax(0, 1fr) 250px; border-top: 1px solid var(--border-color); }
+    .purchase-card .purchase-label { border-top: 0; }
+    .purchase-category { align-content: start; gap: 10px; padding: 12px 18px 14px 0; }
+    .purchase-option:has(.purchase-label-input) > input { margin-top: 12px; }
+    .purchase-label-input, .purchase-category .category-picker-trigger { min-height: 40px; border-radius: 8px; font-size: 15px; }
+}
 /* Téléphone : champs à la taille du texte de la carte. L'iPhone garde les 16 px du thème, sinon il zoome à la saisie. */
 @media (max-width: 768px) {
     .purchase-card { font-size: 13.5px; }

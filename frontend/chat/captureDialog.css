@@ -24,23 +24,13 @@
 .capture-dialog .purchase-error { margin: 0; padding: 10px 18px 0; }
 .capture-dialog-foot .purchase-selection { margin-right: auto; }
 .capture-dialog-foot .purchase-apply { margin-left: 0; }
-/* Ordinateur : fenêtre large une fois les achats lus, libellé et catégorie côte à côte */
+/* Ordinateur : fenêtre large une fois les achats lus */
 @media (min-width: 769px) {
     .capture-dialog.wide { width: min(880px, calc(100vw - 48px)); max-width: none; }
     .capture-dialog-head { padding: 20px 26px 16px; }
     .capture-dialog-body { padding: 18px 26px; font-size: 14px; }
     .capture-dialog-foot { padding: 14px 26px 18px; align-items: center; }
     .capture-dialog .purchase-error { padding: 10px 26px 0; }
-    .capture-dialog .purchase-cards { gap: 14px; margin-top: 14px; }
-    .capture-dialog .purchase-card { font-size: 14px; border-radius: 12px; }
-    .capture-dialog .purchase-head { padding: 14px 18px 4px; gap: 10px; font-size: 15px; }
-    .capture-dialog .purchase-sub { padding: 0 18px 12px 44px; }
-    .capture-dialog .purchase-items { padding: 10px 18px 10px 44px; }
-    .capture-dialog .purchase-card fieldset { padding: 12px 18px 14px; gap: 10px; }
-    .capture-dialog .purchase-settings { display: grid; grid-template-columns: minmax(0, 1fr) 250px; border-top: 1px solid var(--border-color); }
-    .capture-dialog .purchase-settings .purchase-label { border-top: 0; }
-    .capture-dialog .purchase-category { align-content: start; gap: 10px; padding: 12px 18px 14px 0; }
-    .capture-dialog .purchase-option:has(.purchase-label-input) > input { margin-top: 12px; }
 }
 /* Téléphone : centrée comme les autres fenêtres, sans la marge intérieure qu'elles reçoivent (en-tête et pied fixes) */
 @media (max-width: 768px) {
