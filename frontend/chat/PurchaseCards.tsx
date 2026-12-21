@@ -1,22 +1,14 @@
 import {useEffect,useState} from 'react';
 import {LineIcon} from '../layout/LineIcon';
+import {CategoryTrigger} from '../categories/CategoryTrigger';
+import {categoryPicker} from '../categories/categoryPicker';
 import {ChatSpinner} from './ChatSpinner';
-import {applyCard,type PurchaseCandidate,type PurchaseCard} from './purchaseCaptures';
+import type {PurchaseCandidate,PurchaseCard} from './purchaseCaptures';
+import {actionable,categoryOf,paymentOf,usePurchaseBatch,type PurchaseBatch} from './usePurchaseBatch';
 import type {Message} from './messageContent';
 import purchaseStyles from './purchase.css?inline';
 
 type T=(key:string)=>string;
-interface Category {name:string; type?:string; is_closed?:boolean}
-const EXPENSE_TYPES=new Set(['expense_fixed','expense_var','expense','Dépenses fixes','Dépenses variables']);
-let categoriesRequest:Promise<string[]> | null=null;
-
-/** Catégories de dépenses ouvertes, chargées une fois pour toutes les cartes. */
-function expenseCategories():Promise<string[]> {
-    categoriesRequest ??= API.get<Category[]>('/api/categories/')
-        .then(list=>list.filter(c=>!c.is_closed && EXPENSE_TYPES.has(c.type || '')).map(c=>c.name).sort((a,b)=>a.localeCompare(b)))
-        .catch(()=>{categoriesRequest=null;return [];});
-    return categoriesRequest;
-}
 const money=(value:number)=>window.formatCurrency(value);
 const day=(iso:string | null)=>iso ? new Date(iso+'T12:00:00').toLocaleDateString(window.i18n.lang || 'fr',{day:'numeric',month:'short'}) : '?';
 
@@ -39,88 +31,111 @@ function Title({card}:{card:PurchaseCard}) {
 }
 const bankLine=(c:PurchaseCandidate)=>[c.description,c.account,window.i18n.tp('capture_paid_on',{date:day(c.date)})].filter(Boolean).join(' · ');
 
-/** Libellé que portera l'opération au clic sur « Appliquer » : celui des articles ou celui d'aujourd'hui, au choix. */
-function LabelChoice({card,keep,setKeep,t}:{card:PurchaseCard;keep:boolean;setKeep:(keep:boolean)=>void;t:T}) {
-    const current=card.status==='matched' ? card.candidates[0]?.description || '' : '';
-    if(current && current===card.new_label) return null;
-    const name='purchase-label-'+card.capture+'-'+card.number+'-'+card.amount+'-'+card.date;
-    return <fieldset className="purchase-label">
+interface RowProps {batch:PurchaseBatch; index:number; t:T}
+
+/** Libellé que portera l'opération : celui des articles, modifiable sur place, ou celui d'aujourd'hui. */
+function LabelChoice({batch,index,t}:RowProps) {
+    const card=batch.cards[index], row=batch.rows[index];
+    const current=paymentOf(card,row)?.description || '';
+    const name='purchase-label-'+batch.msg.id+'-'+index;
+    return <fieldset className="purchase-label" disabled={batch.busy}>
         <legend>{t('capture_label_title')}</legend>
-        <label><input type="radio" name={name} checked={!keep} onChange={()=>setKeep(false)}/>
-            <span><span className="purchase-label-text">{card.new_label}</span><small>{t('capture_label_items')}</small></span></label>
-        <label><input type="radio" name={name} checked={keep} onChange={()=>setKeep(true)}/>
+        {!card.new_label && <small>{t('capture_label_none')}</small>}
+        <div className="purchase-option">
+            <input type="radio" name={name} checked={!row.keep} aria-label={t('capture_label_items')} onChange={()=>batch.update(index,{keep:false})}/>
+            <span><input type="text" className={'purchase-label-input'+(row.keep ? ' off' : '')} value={row.label} maxLength={200}
+                placeholder={card.new_label || t('capture_label_write')} aria-label={t('capture_label_title')}
+                onClick={()=>{if(row.keep) batch.update(index,{keep:false});}}
+                onChange={event=>batch.update(index,{label:event.currentTarget.value,keep:false})}/>
+                {card.new_label && <small>{t('capture_label_items')}</small>}</span></div>
+        <label className="purchase-option"><input type="radio" name={name} checked={row.keep} onChange={()=>batch.update(index,{keep:true})}/>
             <span><span className="purchase-label-text">{current || t('capture_label_keep_generic')}</span>
                 {current && <small>{t('capture_label_current')}</small>}</span></label>
     </fieldset>;
 }
 
-function Card({card,index,msg,t,categories}:{card:PurchaseCard;index:number;msg:Message;t:T;categories:string[]}) {
-    const actionId='purchase_'+index;
-    // Relue depuis l'historique, une carte appliquée ne dit l'opération choisie que s'il n'y en avait qu'une
-    const [applied,setApplied]=useState<number | null>(msg.applied_actions?.includes(actionId) ? (card.candidates.length===1 ? card.candidates[0].id : -1) : null);
-    const [category,setCategory]=useState(card.category || '');
-    // Lu sans IA, les noms d'articles peuvent être approximatifs : le libellé actuel est gardé par défaut
-    const [keepLabel,setKeepLabel]=useState(card.source==='ocr' || !card.new_label);
-    const [result,setResult]=useState<{description:string;kept:boolean} | null>(null);
-    const [busy,setBusy]=useState<number | null>(null);
-    const [error,setError]=useState('');
-    const messageId=Number(msg.id);
-    async function apply(candidate:PurchaseCandidate) {
-        if(busy!==null || !Number.isFinite(messageId)) return;
-        setBusy(candidate.id); setError('');
-        try {
-            const description=await applyCard(messageId,index,candidate.id,category || null,keepLabel);
-            msg.applied_actions=[...(msg.applied_actions || []),actionId];
-            setResult({description,kept:keepLabel});
-            setApplied(candidate.id);
-            window.dispatchEvent(new CustomEvent('transactions-changed'));
-            window.dispatchEvent(new CustomEvent('stats-changed'));
-        } catch(e) {setError(e instanceof Error ? e.message : String(e));}
-        finally {setBusy(null);}
-    }
-    const items=<div className="purchase-items">{card.items.map((item,i)=><div key={i}><span>{item.label}</span>{item.price!=null && <span className="num">{money(item.price)}</span>}</div>)}</div>;
+function CategoryChoice({batch,index,t}:RowProps) {
+    const card=batch.cards[index], row=batch.rows[index];
+    // Le sélecteur garde sa valeur : il est recréé quand le libellé ou le débit choisi change la catégorie de départ
+    return <div className="purchase-category"><span>{t('capture_category')}</span>
+        <CategoryTrigger key={(row.keep ? 'kept' : 'items')+row.payment} picker={categoryPicker} options={{id:'purchaseCat_'+batch.msg.id+'_'+index,
+            value:categoryOf(card,row),allowedTypes:['expense_var','expense_fixed'],direction:'debit',disabled:batch.busy,
+            placeholder:t('cat_picker_no_category'),onChange:name=>batch.update(index,row.keep ? {keptCategory:name} : {itemsCategory:name})}}/></div>;
+}
+
+function Card({batch,index,t}:RowProps) {
+    const card=batch.cards[index], row=batch.rows[index], result=batch.results[index];
+    const done=batch.applied.has(index);
     if(card.status==='incomplete') return <div className="purchase-card warn">
         <div className="purchase-head"><LineIcon name="warning"/><b>{t('capture_incomplete_title')}</b></div>
         <div className="purchase-sub">{window.i18n.tp('capture_incomplete',{sum:money(card.items_sum ?? 0),total:money(card.amount)})}</div></div>;
-    const done=applied!==null ? card.candidates.find(c=>c.id===applied) || {id:-1,description:'',amount:card.amount,date:null,account:'',category:''} : null;
-    const icon=card.status==='not_found' ? 'clock' : card.status==='ambiguous' && !done ? 'warning' : 'check';
-    return <div className={'purchase-card '+(done ? 'done' : card.status)}>
-        <div className="purchase-head"><LineIcon name={icon}/><Title card={card}/>
-            <span className="purchase-amount num">{card.status==='not_found' ? money(card.amount) : '−'+money(card.amount)}</span></div>
+    const editable=!done && actionable(card);
+    const excluded=editable && !row.included && row.payment!==null;
+    const Head=editable ? 'label' : 'div';
+    return <div className={'purchase-card '+(done ? 'done' : card.status)+(excluded ? ' off' : '')}>
+        <Head className="purchase-head">
+            {editable ? <input type="checkbox" checked={row.included} disabled={batch.busy || row.payment===null} aria-label={t('capture_include')}
+                onChange={event=>batch.update(index,{included:event.currentTarget.checked})}/>
+                : <LineIcon name={card.status==='not_found' ? 'clock' : 'check'}/>}
+            <Title card={card}/>
+            <span className="purchase-amount num">{card.status==='not_found' ? money(card.amount) : '−'+money(card.amount)}</span></Head>
         {card.status==='matched' && !done && <div className="purchase-sub">{bankLine(card.candidates[0])}</div>}
         {card.status==='noted' && <div className="purchase-sub">{window.i18n.tp('capture_noted',{description:card.candidates[0]?.description || '',date:day(card.candidates[0]?.date ?? null)})}</div>}
         {card.status==='not_found' && <div className="purchase-sub">{window.i18n.tp('capture_not_found',{amount:money(card.amount),date:day(card.date)})}</div>}
-        {done && <div className="purchase-sub ok"><LineIcon name="check-circle"/> {result
+        {done && <div className="purchase-sub ok"><LineIcon name="check-circle"/> {result?.description
             ? window.i18n.tp(result.kept ? 'capture_applied_kept' : 'capture_applied',{description:result.description})
             : t('capture_applied_generic')}</div>}
-        {items}
-        {!done && (card.status==='matched' || card.status==='ambiguous') && <>
-            {card.new_label ? <LabelChoice card={card} keep={keepLabel} setKeep={setKeepLabel} t={t}/>
-                : <div className="purchase-sub">{t('capture_label_none')}</div>}
-            {card.status==='ambiguous' && <><div className="purchase-sub">{t('capture_ambiguous')}</div>
-                {card.candidates.map(c=><div key={c.id} className="purchase-choice"><span>{bankLine(c)}</span>
-                    <button type="button" className="btn btn-secondary" disabled={busy!==null} onClick={()=>apply(c)}>
-                        {busy===c.id ? <ChatSpinner size={10}/> : t('capture_this_one')}</button></div>)}</>}
-            <div className="purchase-foot">
-                <label className="purchase-category"><LineIcon name="tag"/>
-                    <select value={category} aria-label={t('capture_category')} onChange={e=>setCategory(e.currentTarget.value)}>
-                        <option value="">{window.i18n.tp('capture_category_keep',{name:card.candidates[0]?.category || '—'})}</option>
-                        {[...new Set([...(card.category ? [card.category] : []),...categories])].map(name=><option key={name} value={name}>{name}</option>)}
-                    </select></label>
-                {card.status==='matched' && <button type="button" className="btn btn-primary" disabled={busy!==null} onClick={()=>apply(card.candidates[0])}>
-                    {busy!==null ? <ChatSpinner size={10}/> : t('capture_apply')}</button>}
-            </div></>}
-        {error && <div className="purchase-sub error">{error}</div>}
+        {card.items.length>0 && <div className="purchase-items">{card.items.map((item,i)=><div key={i}><span title={item.label}>{item.label}</span>
+            {item.price!=null && <span className="num">{money(item.price)}</span>}</div>)}</div>}
+        {editable && card.status==='ambiguous' && <fieldset disabled={batch.busy}>
+            <legend>{t('capture_ambiguous')}</legend>
+            {card.candidates.map(c=><label key={c.id} className="purchase-option"><input type="radio" name={'purchase-payment-'+batch.msg.id+'-'+index}
+                checked={row.payment===c.id} disabled={batch.taken(index,c.id)} onChange={()=>batch.update(index,{payment:c.id,included:true})}/><span>{bankLine(c)}</span></label>)}
+        </fieldset>}
+        {editable && row.included && <div className="purchase-settings">
+            <LabelChoice batch={batch} index={index} t={t}/><CategoryChoice batch={batch} index={index} t={t}/></div>}
+        {excluded && <div className="purchase-sub">{t('capture_excluded')}</div>}
     </div>;
 }
 
-/** Propositions de la réponse : une carte par colis ou par commande. Rien n'est écrit sans « Appliquer ». */
+/** Les achats à régler d'abord ; ceux qui n'ont rien à appliquer (pas de débit, déjà reliés) ensuite. */
+export function PurchaseList({batch,t}:{batch:PurchaseBatch;t:T}) {
+    const order=batch.cards.map((_,i)=>i);
+    const first=order.filter(i=>actionable(batch.cards[i])), others=order.filter(i=>!actionable(batch.cards[i]));
+    return <div className="purchase-cards"><style>{purchaseStyles}</style>
+        {first.map(i=><Card key={i} batch={batch} index={i} t={t}/>)}
+        {first.length>0 && others.length>0 && <h4 className="purchase-others">{t('capture_others')}</h4>}
+        {others.map(i=><Card key={i} batch={batch} index={i} t={t}/>)}
+    </div>;
+}
+
+export function PurchaseError({batch}:{batch:PurchaseBatch}) {
+    return batch.error ? <div className="purchase-error" role="alert">{batch.error}</div> : null;
+}
+
+/** Case « Retenus : 3 sur 5 » : retient ou exclut tout. Inutile pour un seul achat. */
+export function PurchaseSelection({batch,t}:{batch:PurchaseBatch;t:T}) {
+    const selectable=batch.pending.filter(i=>batch.rows[i].payment!==null);
+    const all=selectable.length>0 && batch.chosen.length===selectable.length;
+    if(batch.pending.length<2) return null;
+    return <label className="purchase-selection" title={t('capture_select_all')}>
+        <input type="checkbox" checked={all} disabled={batch.busy || !selectable.length} aria-label={t('capture_select_all')}
+            ref={node=>{if(node) node.indeterminate=!all && batch.chosen.length>0;}} onChange={()=>batch.includeAll(!all)}/>
+        <span>{window.i18n.tp('capture_selected',{n:batch.chosen.length,total:batch.pending.length})}</span></label>;
+}
+
+export function PurchaseApply({batch,t}:{batch:PurchaseBatch;t:T}) {
+    const count=batch.chosen.length, total=batch.pending.length;
+    if(!total) return null;
+    const text=total===1 || count===1 ? t('capture_apply') : !count || count===total ? t('capture_apply_all')
+        : window.i18n.tp('capture_apply_some',{n:count});
+    return <button type="button" className="btn btn-primary purchase-apply" disabled={batch.busy || !count} onClick={()=>void batch.applyAll()}>
+        {batch.busy && <ChatSpinner size={11}/>}<span>{text}</span></button>;
+}
+
+/** Propositions d'une réponse du chat : réglages par achat, un seul bouton pour tout appliquer. */
 export function PurchaseCards({cards,msg,t}:{cards:PurchaseCard[];msg:Message;t:T}) {
-    const [categories,setCategories]=useState<string[]>([]);
-    useEffect(()=>{
-        let current=true;
-        expenseCategories().then(list=>{if(current) setCategories(list);});
-        return ()=>{current=false;};
-    },[]);
-    return <div className="purchase-cards"><style>{purchaseStyles}</style>{cards.map((card,i)=><Card key={i} card={card} index={i} msg={msg} t={t} categories={categories}/>)}</div>;
+    const batch=usePurchaseBatch(cards,msg);
+    return <><PurchaseList batch={batch} t={t}/><PurchaseError batch={batch}/>
+        {batch.pending.length>0 && <div className="purchase-bar"><PurchaseSelection batch={batch} t={t}/><PurchaseApply batch={batch} t={t}/></div>}</>;
 }

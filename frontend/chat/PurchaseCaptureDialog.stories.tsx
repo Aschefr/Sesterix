@@ -16,11 +16,12 @@ const png=()=>new File([new Uint8Array([137,80,78,71])],'capture.png',{type:'ima
 export default {
     title:'Assistant/Relier un achat',component:PurchaseCaptureDialog,
     beforeEach:()=>{
-        const previous={i18n:window.i18n,money:window.formatCurrency,api:window.API};
+        const previous={i18n:window.i18n,money:window.formatCurrency,api:window.API,app:window.app};
+        window.app={categoriesList:[]} as unknown as typeof window.app;
         window.i18n=Object.assign(Object.create(previous.i18n ?? null),{t,tp,lang:'fr'}) as typeof window.i18n;
         window.formatCurrency=(value:number)=>value.toFixed(2).replace('.',',')+' €';
         window.API={...(previous.api ?? {}),get:async()=>[{name:'Maison',type:'expense_var'}]} as unknown as typeof window.API;
-        return ()=>{window.i18n=previous.i18n;window.formatCurrency=previous.money;window.API=previous.api;};
+        return ()=>{window.i18n=previous.i18n;window.formatCurrency=previous.money;window.API=previous.api;window.app=previous.app;};
     },
     decorators:[Story=><div className="theme-sx theme-dark"><Story/></div>],
     args:{t,close:fn(),send:fn(async()=>({content:reply,messageId:77}))},
@@ -66,5 +67,20 @@ export const ErrorKeepsTheChoice:StoryObj<typeof PurchaseCaptureDialog>={
     play:async({canvas})=>{
         await waitFor(()=>expect(canvas.getByText(fr.capture_err_generic)).toBeVisible());
         await expect(canvas.getByRole('button',{name:fr.capture_link_read})).toBeEnabled();
+    },
+};
+
+/** Échap ferme le sélecteur ouvert par-dessus, pas la fenêtre ; un clic à côté ne perd pas les réglages. */
+export const SettingsAreNotLostByMistake:StoryObj<typeof PurchaseCaptureDialog>={
+    args:{initial:[png()]},
+    play:async({canvas,userEvent,args})=>{
+        await userEvent.click(await canvas.findByRole('combobox'));
+        await waitFor(()=>expect(document.getElementById('categoryPickerPopover')).not.toBeNull());
+        await userEvent.keyboard('{Escape}');
+        await waitFor(()=>expect(document.getElementById('categoryPickerPopover')).toBeNull());
+        await userEvent.click(document.querySelector('.capture-dialog-overlay')!);
+        await expect(args.close).not.toHaveBeenCalled();
+        await userEvent.keyboard('{Escape}');
+        await expect(args.close).toHaveBeenCalledTimes(1);
     },
 };

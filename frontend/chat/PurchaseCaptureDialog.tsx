@@ -2,7 +2,9 @@ import {useEffect,useRef,useState} from 'react';
 import {LineIcon} from '../layout/LineIcon';
 import {mountDialog} from '../mountDialog';
 import {ChatSpinner} from './ChatSpinner';
-import {PurchaseCards} from './PurchaseCards';
+import {categoryPicker} from '../categories/categoryPicker';
+import {PurchaseApply,PurchaseError,PurchaseList,PurchaseSelection} from './PurchaseCards';
+import {usePurchaseBatch} from './usePurchaseBatch';
 import {MAX_CAPTURES,captureError,sendCaptures as postCaptures,splitCaptureBlocks,type PurchaseCard} from './purchaseCaptures';
 import type {Message} from './messageContent';
 import dialogStyles from './captureDialog.css?inline';
@@ -22,6 +24,24 @@ async function sendToNewConversation(files:File[]) {
     if(!response.ok) throw new Error(await captureError(response));
     const body=await response.json() as {reply_message_id:number; reply_content:string};
     return {content:body.reply_content,messageId:body.reply_message_id};
+}
+
+/** Achats lus : réglages dans la fenêtre, « Tout appliquer » toujours visible dans son pied. */
+function Result({step,t,again,close}:{step:Extract<Step,{kind:'result'}>;t:T;again():void;close():void}) {
+    const batch=usePurchaseBatch(step.cards,step.msg);
+    return <>
+        <div className="capture-dialog-body">
+            <div className="capture-dialog-summary">{step.summary.split('\n\n').map((line,i)=><p key={i}>{line}</p>)}</div>
+            {step.cards.length>0 && <PurchaseList batch={batch} t={t}/>}
+        </div>
+        <PurchaseError batch={batch}/>
+        <div className="capture-dialog-foot">
+            <PurchaseSelection batch={batch} t={t}/>
+            <button type="button" className="btn btn-secondary" disabled={batch.busy} onClick={again}>{t('capture_link_again')}</button>
+            <button type="button" className={'btn '+(batch.pending.length ? 'btn-secondary' : 'btn-primary')} disabled={batch.busy} onClick={close}>{t('btn_close')}</button>
+            <PurchaseApply batch={batch} t={t}/>
+        </div>
+    </>;
 }
 
 /** Fenêtre « Relier un achat » : choisir les captures, les lire, puis appliquer les propositions. */
@@ -64,7 +84,8 @@ export function PurchaseCaptureDialog({initial=[],close,t,send=sendToNewConversa
     },[]);
     useEffect(()=>{
         function keydown(event:KeyboardEvent) {
-            if(event.key==='Escape' && !event.defaultPrevented) close();
+            // Échap ferme d'abord le sélecteur de catégories ouvert par-dessus
+            if(event.key==='Escape' && !event.defaultPrevented && !categoryPicker._current) close();
         }
         function paste(event:ClipboardEvent) {
             const pasted=images(event.clipboardData?.files || []);
@@ -88,10 +109,6 @@ export function PurchaseCaptureDialog({initial=[],close,t,send=sendToNewConversa
 
     let body;
     if(step.kind==='reading') body=<div className="capture-dialog-wait"><ChatSpinner size={14}/><span>{t('capture_reading')}</span></div>;
-    else if(step.kind==='result') body=<>
-        <div className="capture-dialog-summary">{step.summary.split('\n\n').map((line,i)=><p key={i}>{line}</p>)}</div>
-        {step.cards.length>0 && <PurchaseCards cards={step.cards} msg={step.msg} t={t}/>}
-    </>;
     else body=<>
         <p className="capture-dialog-intro">{t('capture_link_intro')}</p>
         <div className={'capture-drop'+(over ? ' over' : '')}>
@@ -111,27 +128,23 @@ export function PurchaseCaptureDialog({initial=[],close,t,send=sendToNewConversa
         {step.kind==='error' && <p className="capture-dialog-error">{step.message}</p>}
     </>;
 
-    return <div className="modal-overlay capture-dialog-overlay" style={{display:'flex'}} onClick={event=>{if(event.target===event.currentTarget) close();}}
+    return <div className="modal-overlay capture-dialog-overlay" style={{display:'flex'}} onClick={event=>{if(event.target===event.currentTarget && step.kind!=='result') close();}}
         onDragOver={event=>{event.preventDefault(); if(step.kind!=='reading' && step.kind!=='result') setOver(true);}}
         onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);}}
         onDrop={event=>{event.preventDefault(); setOver(false); if(step.kind!=='reading' && step.kind!=='result') add(event.dataTransfer.files);}}>
         <style>{dialogStyles}</style>
-        <div role="dialog" aria-modal="true" aria-labelledby="captureDialogTitle" className="modal capture-dialog">
+        <div role="dialog" aria-modal="true" aria-labelledby="captureDialogTitle" className={'modal capture-dialog'+(step.kind==='result' ? ' wide' : '')}>
             <div className="capture-dialog-head">
                 <h3 id="captureDialogTitle"><LineIcon name="receipt"/> <span>{t('capture_link_title')}</span></h3>
                 <button type="button" className="capture-dialog-close" aria-label={t('btn_close')} title={t('btn_close')} onClick={close}><LineIcon name="x"/></button>
             </div>
-            <div className="capture-dialog-body">{body}</div>
-            <div className="capture-dialog-foot">
-                {step.kind==='result' ? <>
-                    <button type="button" className="btn btn-secondary" onClick={again}>{t('capture_link_again')}</button>
-                    <button type="button" className="btn btn-primary" onClick={close}>{t('btn_close')}</button>
-                </> : <>
+            {step.kind==='result' ? <Result step={step} t={t} again={again} close={close}/> : <>
+                <div className="capture-dialog-body">{body}</div>
+                <div className="capture-dialog-foot">
                     <button type="button" className="btn btn-secondary" onClick={close}>{t('btn_cancel')}</button>
                     <button type="button" className="btn btn-primary" disabled={!files.length || step.kind==='reading'} onClick={()=>void read()}>
                         {t('capture_link_read')}</button>
-                </>}
-            </div>
+                </div></>}
         </div>
     </div>;
 }

@@ -5,13 +5,13 @@ from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import OrgUser
 from app.services.purchase_capture.reader import MAX_IMAGE_BYTES, CaptureError
-from app.services.purchase_capture.service import MAX_CAPTURES, apply_card, process_captures
+from app.services.purchase_capture.service import MAX_CAPTURES, apply_card, apply_cards, process_captures
 
 router = APIRouter(prefix="/api/chat/purchase-captures", tags=["chat"])
 
@@ -76,3 +76,27 @@ def apply_capture_card(req: ApplyRequest, request: Request, db: Session = Depend
                           keep_label=req.keep_label)
     except CaptureError as exc:
         raise _error(exc)
+
+
+class ApplyChoice(BaseModel):
+    index: int
+    transaction_id: int
+    category: Optional[str] = None          # None : inchangée ; « » : sans catégorie
+    keep_label: bool = False
+    label: Optional[str] = None             # libellé écrit par l'utilisateur à la place de celui proposé
+
+
+class ApplyAllRequest(BaseModel):
+    message_id: int
+    choices: List[ApplyChoice] = Field(min_length=1, max_length=200)
+
+
+@router.post("/apply-all")
+def apply_capture_cards(req: ApplyAllRequest, request: Request, db: Session = Depends(get_db)):
+    """Applique ensemble les propositions retenues : toutes, ou aucune si l'une est refusée."""
+    user_name = _user_name(request, db)
+    try:
+        results = apply_cards(db, req.message_id, [choice.model_dump() for choice in req.choices], user_name=user_name)
+    except CaptureError as exc:
+        raise _error(exc)
+    return {"success": True, "results": results}

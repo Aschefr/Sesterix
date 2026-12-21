@@ -13,22 +13,34 @@
 .purchase-card.not_found .purchase-amount { color: var(--text-muted); font-weight: 500; }
 .purchase-sub { padding: 0 12px 8px; color: var(--text-muted); }
 .purchase-sub.ok { color: var(--success); display: flex; align-items: center; gap: 6px; }
-.purchase-sub.error { color: var(--danger); padding-top: 6px; }
-.purchase-label { margin: 0; padding: 8px 12px 6px; border: 0; border-top: 1px solid var(--border-color); display: grid; gap: 4px; min-width: 0; }
-.purchase-label legend { float: left; width: 100%; padding: 0 0 2px; font-size: 12px; color: var(--text-muted); }
-.purchase-label label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; min-width: 0; }
-.purchase-label input { margin: 3px 0 0; flex: none; accent-color: var(--accent); }
-.purchase-label label > span { display: flex; flex-direction: column; min-width: 0; }
-.purchase-label-text { color: var(--text-main); overflow-wrap: anywhere; }
-.purchase-label small { font-size: 12px; color: var(--text-muted); }
 .purchase-items { padding: 7px 12px; border-top: 1px solid var(--border-color); }
 .purchase-items div { display: flex; justify-content: space-between; gap: 10px; }
 .purchase-items div span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.purchase-choice { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--border-color); }
-.purchase-choice span { min-width: 0; }
-.purchase-choice .btn, .purchase-foot .btn { padding: 4px 12px; font-size: 12px; flex: none; }
-.purchase-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px 10px; border-top: 1px solid var(--border-color); }
-.purchase-category { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1; color: var(--text-muted); }
-.purchase-category select { min-width: 0; max-width: 100%; flex: 1; height: 30px; border-radius: 15px; border: 1px solid var(--border-color);
-    background: var(--bg-input); color: var(--text-main); padding: 0 10px; font-size: 12px; }
-.purchase-foot .btn-primary { margin-left: auto; }
+.purchase-head > input, .purchase-option > input, .purchase-selection > input { margin: 0; flex: none; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+label.purchase-head { cursor: pointer; }
+.purchase-card.off { opacity: .65; }
+.purchase-card fieldset { margin: 0; padding: 8px 12px; border: 0; border-top: 1px solid var(--border-color); display: grid; gap: 7px; min-width: 0; }
+.purchase-card legend, .purchase-category > span { float: left; width: 100%; padding: 0; font-size: 12px; color: var(--text-muted); }
+.purchase-option { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+label.purchase-option { cursor: pointer; }
+.purchase-option > input { margin-top: 2px; }
+.purchase-option > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.purchase-card small { font-size: 12px; color: var(--text-muted); }
+.purchase-label-text { color: var(--text-main); overflow-wrap: anywhere; }
+.purchase-label-input { width: 100%; box-sizing: border-box; padding: 5px 9px; border-radius: 6px; font: inherit; }
+.purchase-label-input.off { opacity: .6; }
+.purchase-option:has(.purchase-label-input) > input { margin-top: 8px; }
+.purchase-category { display: grid; gap: 5px; padding: 2px 12px 11px; min-width: 0; }
+.purchase-others { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.purchase-bar { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.purchase-selection { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
+.purchase-apply { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.purchase-error { margin-top: 8px; color: var(--danger); font-size: 13px; line-height: 1.45; }
+/* Téléphone : champs à la taille du texte de la carte. L'iPhone garde les 16 px du thème, sinon il zoome à la saisie. */
+@media (max-width: 768px) {
+    .purchase-card { font-size: 13.5px; }
+    .purchase-card .category-picker-trigger:not(#_#_#_) { font-size: 13.5px; }
+    @supports not (-webkit-touch-callout: none) {
+        .purchase-card .purchase-label-input:not(#_#_#_) { font-size: 13.5px !important; }
+    }
+}

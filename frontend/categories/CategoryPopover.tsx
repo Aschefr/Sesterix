@@ -25,12 +25,16 @@ const directions = {
     transfer:['🔵','cat_direction_transfer','Virement'],
 };
 
+/** Hauteur du sélecteur avec sa liste pleine. */
+const HEIGHT = 378;
 function position(trigger:HTMLElement) {
     const rect = trigger.getBoundingClientRect();
     const width = Math.max(260,Math.min(320,rect.width));
     const left = Math.max(10,Math.min(rect.left,window.innerWidth-width-10));
     const below = rect.bottom+4;
-    const top = below+320 > window.innerHeight && rect.top-320 > 10 ? rect.top-324 : below;
+    const room = window.innerHeight-10;
+    // Sous le champ, sinon au-dessus, sinon remonté juste assez pour rester entier à l'écran
+    const top = below+HEIGHT <= room ? below : rect.top-HEIGHT-4 > 10 ? rect.top-HEIGHT-4 : Math.max(10,room-HEIGHT);
     return {width,left,top};
 }
 

@@ -9,13 +9,13 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-import httpx
 from sqlalchemy.orm import Session
 
 from app.models import Category, ChatMessage, ChatSession, GlobalConfig, Transaction
-from app.services.chat.ollama_client import get_ollama_config, post_chat
+from app.services.chat.ollama_client import get_ollama_config
 from app.services.purchase_capture import content
-from app.services.purchase_capture.matcher import EXPENSE_TYPES, match_orders, purchase_label
+from app.services.purchase_capture.categories import suggest_categories
+from app.services.purchase_capture.matcher import match_orders, purchase_label
 from app.services.purchase_capture.reader import (MAX_IMAGE_BYTES, CaptureError, is_supported_image,
                                                   model_reads_images, read_capture, read_text_capture)
 
@@ -39,40 +39,6 @@ def save_capture(data: bytes) -> str:
     with open(os.path.join(folder, name), "wb") as handle:
         handle.write(data)
     return f"uploads/{CAPTURES_DIR}/{name}"
-
-
-def _expense_categories(db: Session) -> List[str]:
-    rows = (db.query(Category.name)
-            .filter(Category.is_closed.isnot(True), Category.type.in_(EXPENSE_TYPES)).order_by(Category.name).all())
-    return [name for (name,) in rows if name]
-
-
-def suggest_categories(db: Session, cfg: dict, cards: List[dict]) -> None:
-    """Catégorie proposée pour chaque carte, choisie par le modèle parmi les catégories de dépenses existantes.
-    Une simple suggestion (modifiable sur la carte) ; sans réponse du modèle, la carte n'en propose pas."""
-    targets = [card for card in cards if card["status"] in ("matched", "ambiguous")]
-    names = _expense_categories(db)
-    if not targets or not names:
-        return
-    lines = "\n".join(f"{i}. " + "; ".join(item["label"] for item in card["items"]) for i, card in enumerate(targets))
-    schema = {"type": "object", "properties": {"categories": {"type": "array", "items": {"type": "string", "enum": names + [""]}}},
-              "required": ["categories"]}
-    payload = {
-        "model": cfg["model"], "stream": False, "think": False, "format": schema, "options": {"temperature": 0},
-        "messages": [{"role": "user", "content": (
-            "For each numbered purchase below, pick the best matching expense category from this list, or an empty "
-            f"string if none fits. Answer with one category per purchase, in order.\nCategories: {json.dumps(names, ensure_ascii=False)}\n"
-            f"Purchases:\n{lines}")}],
-    }
-    try:
-        resp = post_chat(f"{cfg['url'].rstrip('/')}/api/chat", payload, timeout=httpx.Timeout(120.0, connect=10.0))
-        picked = json.loads(resp.json()["message"]["content"]).get("categories") or []
-    except Exception as exc:
-        logger.warning(f"[Captures] Catégories non proposées : {exc}")
-        return
-    for card, name in zip(targets, picked):
-        if name in names:
-            card["category"] = name
 
 
 def _read(data: bytes, text: str, cfg: dict, vision: bool, today: Optional[date]) -> Dict[str, Any]:
@@ -146,23 +112,31 @@ def _attachments_enabled(db: Session) -> bool:
     return bool(row and row.value == "true")
 
 
-def apply_card(db: Session, message_id: int, index: int, transaction_id: int, category: Optional[str],
-               user_name: Optional[str] = None, keep_label: bool = False) -> Dict[str, Any]:
-    """Donne à l'opération choisie le libellé des articles (sauf si l'utilisateur garde le sien sur la carte), pose la
-    catégorie et joint la capture. Le libellé de la banque reste dans raw_description (comme pour les libellés
-    intelligents).
-    Seule une opération proposée par la carte est acceptée ; une carte ne s'applique qu'une fois."""
+LABEL_LIMIT = 200
+_EXPENSE_KINDS = ("expense_var", "expense_fixed")
+
+
+def _set_category(db: Session, tx: Transaction, name: str) -> None:
+    """Change la catégorie ; une dépense suit le type (fixe ou variable) de sa nouvelle catégorie. « » la retire."""
+    if name == (tx.category or ""):
+        return
+    if name:
+        category = db.query(Category).filter(Category.name == name).first()
+        if not category:
+            raise CaptureError("capture_err_category")
+        if category.type in _EXPENSE_KINDS and tx.type in _EXPENSE_KINDS:
+            tx.type = category.type
+    tx.category = name or None
+
+
+def _apply_one(db: Session, message_id: int, cards: List[dict], choice: Dict[str, Any], attach: bool,
+               user_name: Optional[str]) -> Dict[str, Any]:
     from app.services.history_service import record_action, snapshot_entity
 
-    message = db.get(ChatMessage, message_id)
-    cards = _cards_of(message) if message and message.role == "assistant" else []
+    index, transaction_id = choice["index"], choice["transaction_id"]
     if not 0 <= index < len(cards):
         raise CaptureError("capture_err_card")
     card = cards[index]
-    action_id = f"purchase_{index}"
-    applied = json.loads(message.applied_actions) if message.applied_actions else []
-    if action_id in applied:
-        return {"success": True, "already_applied": True, "action_id": action_id}
     if card["status"] not in ("matched", "ambiguous") or transaction_id not in [c["id"] for c in card["candidates"]]:
         raise CaptureError("capture_err_card")
     tx = db.get(Transaction, transaction_id)
@@ -170,34 +144,69 @@ def apply_card(db: Session, message_id: int, index: int, transaction_id: int, ca
         raise CaptureError("capture_err_card")
 
     before = snapshot_entity(tx)
-    new_label = card.get("new_label") or purchase_label(card.get("shop") or "", card["items"])
-    if not keep_label and new_label:            # aucun article reconnu : le libellé reste celui de l'opération
+    typed = " ".join((choice.get("label") or "").split())[:LABEL_LIMIT]
+    new_label = typed or card.get("new_label") or purchase_label(card.get("shop") or "", card["items"])
+    if not choice.get("keep_label") and new_label:      # aucun article reconnu : le libellé reste celui de l'opération
         if not tx.raw_description:
             tx.raw_description = tx.description
         tx.description = new_label
-    if category:
-        if not db.query(Category).filter(Category.name == category).first():
-            raise CaptureError("capture_err_category")
-        tx.category = category
-    attached = False
-    if _attachments_enabled(db) and card.get("capture"):
+    if choice.get("category") is not None:
+        _set_category(db, tx, choice["category"])
+    if attach and card.get("capture"):
         existing = [p for p in (tx.attachments or "").split(",") if p]
         if card["capture"] not in existing:
             tx.attachments = ",".join(existing + [card["capture"]])
-        attached = True
     if user_name:
         tx.modified_by = user_name
         tx.modified_at = datetime.now().strftime("%Y-%m-%d %H:%M")
     db.flush()
     record_action(db, "transaction", tx.id, "UPDATE", before, snapshot_entity(tx), user_name=user_name)
-    applied.append(action_id)
-    message.applied_actions = json.dumps(applied)
-    db.commit()
+    logger.info(f"[Captures] Carte {index} du message {message_id} appliquée sur l'opération {tx.id}")
+    return {"index": index, "action_id": f"purchase_{index}", "transaction_id": tx.id,
+            "attached": bool(attach and card.get("capture")), "description": tx.description}
+
+
+def apply_cards(db: Session, message_id: int, choices: List[Dict[str, Any]],
+                user_name: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Applique les propositions retenues, toutes ou aucune : libellé (celui des articles, celui que l'utilisateur a
+    écrit, ou l'actuel avec keep_label), catégorie (None : inchangée) et capture jointe. Le libellé de la banque reste
+    dans raw_description (comme pour les libellés intelligents). « Annuler » défait l'ensemble en une fois.
+    Seule une opération proposée par la carte est acceptée ; une carte ne s'applique qu'une fois."""
+    from app.services.history_service import action_group
+
+    message = db.get(ChatMessage, message_id)
+    cards = _cards_of(message) if message and message.role == "assistant" else []
+    applied = json.loads(message.applied_actions) if message and message.applied_actions else []
+    results: List[Dict[str, Any]] = []
+    todo = []
+    for choice in choices:
+        action_id = f"purchase_{choice['index']}"
+        if action_id in applied:
+            results.append({"index": choice["index"], "action_id": action_id, "already_applied": True})
+        else:
+            todo.append(choice)
+    if len({c["transaction_id"] for c in todo}) < len(todo) or len({c["index"] for c in todo}) < len(todo):
+        raise CaptureError("capture_err_same_payment")
+    try:
+        attach = _attachments_enabled(db)
+        with action_group():
+            done = [_apply_one(db, message_id, cards, choice, attach, user_name) for choice in todo]
+        if done:
+            message.applied_actions = json.dumps(applied + [result["action_id"] for result in done])
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     try:
         from app.services import stats_cache
         stats_cache.invalidate()
     except Exception as exc:
         logger.warning(f"[Captures] Échec invalidation cache stats : {exc}")
-    logger.info(f"[Captures] Carte {index} du message {message_id} appliquée sur l'opération {tx.id}")
-    return {"success": True, "action_id": action_id, "transaction_id": tx.id, "attached": attached,
-            "description": tx.description}
+    return results + done
+
+
+def apply_card(db: Session, message_id: int, index: int, transaction_id: int, category: Optional[str],
+               user_name: Optional[str] = None, keep_label: bool = False) -> Dict[str, Any]:
+    """Une seule carte : appli de téléphone pas encore à jour."""
+    choice = {"index": index, "transaction_id": transaction_id, "category": category or None, "keep_label": keep_label}
+    return {"success": True, **apply_cards(db, message_id, [choice], user_name)[0]}

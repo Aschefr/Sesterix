@@ -93,13 +93,15 @@ export async function sendCaptures(sessionId:number, files:File[], prompt:string
     return fetch('/api/chat/purchase-captures', {method:'POST', body:form});
 }
 
-/** Applique une carte ; renvoie le libellé que porte désormais l'opération. */
-export async function applyCard(messageId:number, index:number, transactionId:number, category:string | null,
-    keepLabel:boolean):Promise<string> {
+export interface PurchaseChoice {index:number; transaction_id:number; category:string; keep_label:boolean; label:string | null}
+export interface AppliedPurchase {index:number; transaction_id?:number; description?:string}
+
+/** Applique ensemble les achats retenus : tous, ou aucun si le serveur en refuse un. */
+export async function applyCards(messageId:number, choices:PurchaseChoice[]):Promise<AppliedPurchase[]> {
     const headers:Record<string,string> = {'Content-Type':'application/json'};
     if (window.app?.currentUser) headers['X-User-Name'] = encodeURIComponent(window.app.currentUser);
-    const response = await fetch('/api/chat/purchase-captures/apply', {method:'POST', headers,
-        body:JSON.stringify({message_id:messageId, index, transaction_id:transactionId, category, keep_label:keepLabel})});
+    const response = await fetch('/api/chat/purchase-captures/apply-all', {method:'POST', headers,
+        body:JSON.stringify({message_id:messageId, choices})});
     if (!response.ok) throw new Error(await captureError(response));
-    return String((await response.json()).description || '');
+    return ((await response.json()) as {results?:AppliedPurchase[]}).results || [];
 }

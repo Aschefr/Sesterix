@@ -10,7 +10,8 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.models import Account, ActionHistory, Category, ChatMessage, ChatSession, GlobalConfig, Transaction
-from app.services.purchase_capture import content, matcher, reader, service
+from app.services import history_service
+from app.services.purchase_capture import categories, content, matcher, reader, service
 from app.services.purchase_capture.dates import parse_capture_date
 from app.services.purchase_capture.matcher import match_orders
 
@@ -30,8 +31,8 @@ def db():
 
 
 def _tx(db, amount, day, description="CB AMAZON PAYMENTS", csv_id=True, **extra):
-    tx = Transaction(amount=amount, date_operation=day, description=description, type="expense_var",
-                     category="Divers", csv_id=f"line-{amount}-{day}-{description}" if csv_id else None, **extra)
+    tx = Transaction(**{"amount": amount, "date_operation": day, "description": description, "type": "expense_var",
+                        "category": "Divers", "csv_id": f"line-{amount}-{day}-{description}" if csv_id else None, **extra})
     db.add(tx)
     db.commit()
     return tx
@@ -238,8 +239,9 @@ def ready(db, tmp_path, monkeypatch):
 
     class Answer:
         def json(self):
-            return {"message": {"content": json.dumps({"categories": ["Maison", "Loisirs"]})}}
-    monkeypatch.setattr(service, "post_chat", lambda *a, **k: Answer())
+            return {"message": {"content": json.dumps({"purchases": [{"n": 1, "what": "câble", "category": "Maison"},
+                                                                     {"n": 2, "what": "jeu", "category": "Loisirs"}]})}}
+    monkeypatch.setattr(categories, "post_chat", lambda *a, **k: Answer())
     return tmp_path
 
 
@@ -401,7 +403,7 @@ def test_with_ai_off_the_captures_are_read_from_the_device_text(db, ready, monke
     db.query(GlobalConfig).filter(GlobalConfig.key == "enable_ai").update({"value": "false"})
     db.commit()
     monkeypatch.setattr(reader, "_ask_model", lambda *a, **k: pytest.fail("le modèle ne doit pas être appelé"))
-    monkeypatch.setattr(service, "post_chat", lambda *a, **k: pytest.fail("pas de catégorie demandée sans IA"))
+    monkeypatch.setattr(categories, "post_chat", lambda *a, **k: pytest.fail("pas de catégorie demandée sans IA"))
     tx = _tx(db, 53.45, date(2026, 12, 16))
     _user, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY, ocr_texts=[OCR_RECEIPT])
     (card,) = service._cards_of(reply)
@@ -495,6 +497,95 @@ def test_the_user_can_keep_the_current_label(db, ready):
     assert tx.raw_description == "CB AMAZON PAYMENTS" and tx.category == "Maison"
 
 
+def test_all_kept_proposals_are_applied_together_with_the_typed_label(db, ready):
+    """« Tout appliquer » : libellé écrit à la main, catégories, une seule action à annuler."""
+    first, second = _tx(db, 27.49, date(2026, 12, 10)), _tx(db, 29.99, date(2026, 12, 15), description="Puzzle")
+    db.add(Category(name="Abonnement", type="expense_fixed"))
+    db.commit()
+    _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    done = service.apply_cards(db, reply.id, [
+        {"index": 0, "transaction_id": first.id, "category": "Abonnement", "keep_label": False, "label": "  Amazon - câble\n bureau "},
+        {"index": 1, "transaction_id": second.id, "category": None, "keep_label": True, "label": "ignoré"}])
+    db.refresh(first), db.refresh(second)
+    assert [r["index"] for r in done] == [0, 1]
+    assert first.description == "Amazon - câble bureau" and first.raw_description == "CB AMAZON PAYMENTS"
+    # La dépense suit le type de sa catégorie ; sans choix, la catégorie reste
+    assert (first.category, first.type) == ("Abonnement", "expense_fixed")
+    assert (second.description, second.category, second.type) == ("Puzzle", "Divers", "expense_var")
+    assert json.loads(reply.applied_actions) == ["purchase_0", "purchase_1"]
+    history_service.undo_entry(db, history_service.last_undoable(db))
+    db.refresh(first), db.refresh(second)
+    assert (first.description, first.category, first.type) == ("CB AMAZON PAYMENTS", "Divers", "expense_var")
+
+
+def test_nothing_is_applied_when_one_proposal_is_refused(db, ready):
+    first, second = _tx(db, 27.49, date(2026, 12, 10)), _tx(db, 29.99, date(2026, 12, 15))
+    _, reply = service.process_captures(db, 7, [PNG], "", "fr", today=TODAY)
+    good = {"index": 0, "transaction_id": first.id, "category": "Maison"}
+    for bad, key in (({"index": 1, "transaction_id": second.id, "category": "Disparue"}, "capture_err_category"),
+                     ({"index": 1, "transaction_id": first.id}, "capture_err_same_payment")):
+        with pytest.raises(reader.CaptureError) as refused:
+            service.apply_cards(db, reply.id, [good, bad])
+        assert refused.value.key == key
+    db.refresh(first), db.refresh(reply)
+    assert (first.description, first.category) == ("CB AMAZON PAYMENTS", "Divers") and not reply.applied_actions
+    assert db.query(ActionHistory).count() == 0
+
+
+# ── Catégorie proposée ───────────────────────────────────────────────────────────────────────────────────────────
+
+def _category_card(tx, label, status="matched"):
+    return {"status": status, "shop": "", "items": [{"label": label, "price": None}],
+            "candidates": [{"id": tx.id, "description": tx.description, "category": tx.category}]}
+
+
+@pytest.fixture
+def habits(db, monkeypatch):
+    """Achats passés chez Amazon : surtout « Amazon », l'informatique à part ; ce que reçoit le modèle est gardé."""
+    db.add_all([Category(name=name, type="expense_var") for name in ("Amazon", "Informatique", "Cadeaux", "Divers")]
+               + [Category(name="Loyer", type="expense_fixed")])
+    for n, (label, category) in enumerate([("Amazon - Clavier", "Informatique"), ("Amazon - Gants", "Amazon"),
+                                           ("Amazon - Rideau", "Amazon"), ("Amazon - Bougies", "Amazon")]):
+        _tx(db, 10 + n, date(2026, 11, 1 + n), description=label, category=category)
+    asked = []
+
+    def model(answers):
+        class Answer:
+            def json(self):
+                return {"message": {"content": json.dumps({"purchases": answers})}}
+        monkeypatch.setattr(categories, "post_chat", lambda url, payload, timeout=None: asked.append(payload) or Answer())
+        return asked
+    return model
+
+
+CFG = {"url": "http://ollama.test", "model": "m"}
+
+
+def test_the_model_chooses_the_category_from_the_user_habits(db, habits):
+    asked = habits([{"n": 1, "what": "clavier", "category": "Informatique"}])
+    card = _category_card(_tx(db, 40, date(2026, 12, 10), category="Amazon"), "Clavier mécanique sans fil")
+    categories.suggest_categories(db, CFG, [card])
+    prompt = asked[0]["messages"][0]["content"]
+    assert card["category"] == "Informatique"
+    assert "- Amazon - Clavier => Informatique" in prompt and "usual category for this shop: Amazon" in prompt
+    # Un achat ponctuel n'est pas une dépense fixe : ces catégories ne sont pas proposées au modèle
+    assert "Loyer" not in prompt
+
+
+def test_the_usual_category_of_the_shop_is_the_fallback(db, habits):
+    habits([{"n": 1, "what": "?", "category": ""}])
+    card = _category_card(_tx(db, 40, date(2026, 12, 10), category="Divers"), "Objet inconnu")
+    categories.suggest_categories(db, CFG, [card])
+    assert card["category"] == "Amazon"
+
+
+def test_a_category_already_chosen_for_the_payment_is_kept(db, habits):
+    asked = habits([{"n": 1, "what": "?", "category": "Cadeaux"}])
+    card = _category_card(_tx(db, 40, date(2026, 12, 10), category="Informatique"), "Carte mère")
+    categories.suggest_categories(db, CFG, [card])
+    assert card["category"] == "Informatique" and not asked
+
+
 def test_only_a_proposed_payment_can_receive_the_purchase(db, ready):
     _tx(db, 27.49, date(2026, 12, 10))
     other = _tx(db, 99.0, date(2026, 12, 10), description="LOYER")
@@ -547,5 +638,12 @@ def test_api_reports_errors_as_translation_keys(db, ready):
         assert by_text.json()["reply_content"] == reply.content
         refused = client.post("/api/chat/purchase-captures/apply", json={"message_id": 1, "index": 0, "transaction_id": 1})
         assert refused.status_code == 400 and refused.json()["detail"]["key"] == "capture_err_card"
+        tx = _tx(db, 53.45, date(2026, 12, 15))
+        found = client.post("/api/chat/purchase-captures", data={"session_id": "7", "ocr": json.dumps([OCR_RECEIPT])},
+                            files=[("files", ("a.png", PNG, "image/png"))]).json()
+        body = {"message_id": found["reply_message_id"], "choices": [{"index": 0, "transaction_id": tx.id, "label": "Peinture salon"}]}
+        done = client.post("/api/chat/purchase-captures/apply-all", json=body)
+        assert done.status_code == 200 and done.json()["results"][0]["description"] == "Peinture salon"
+        assert client.post("/api/chat/purchase-captures/apply-all", json={"message_id": 1, "choices": []}).status_code == 422
     finally:
         app.dependency_overrides.clear()
