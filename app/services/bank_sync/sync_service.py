@@ -701,6 +701,9 @@ class BankSyncService:
                             "remote_id": remote_id,
                             "is_coming": False
                         })
+                    # Relevé lu en entier : une ligne que la banque a renommée ou redatée garde son opération
+                    from app.services.bank_sync.renamed_lines import follow_renamed_lines
+                    follow_renamed_lines(db, history_raw, local_acc.id, f"woob_{connection.backend}_{remote_id}_", cutoff_date)
                 except Exception as hist_err:
                     logger.warning(f"[BankSync] Erreur lecture historique de {log_acc}: {hist_err}")
 

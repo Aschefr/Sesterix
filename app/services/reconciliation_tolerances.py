@@ -7,6 +7,8 @@ telles quelles : changer l'une d'elles change le comportement du rapprochement.
 
 # ── « Même ligne » : même montant, au centime près ──────────────────────────────────────────────────────────────
 SAME_AMOUNT_EPSILON = 0.01
+# Ligne déjà lue dont la banque change la date après coup : un week-end d'écart au plus
+RENAMED_LINE_DAYS = 3
 
 # Prévision non pointée au montant exact : jusqu'à 30 jours avant le débit, 3 jours après ; ± 7 jours pour une annonce
 EXACT_FORECAST_DAYS_BEFORE = 30
