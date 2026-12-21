@@ -1,7 +1,7 @@
 /** Captures d'achats envoyées à l'assistant : blocs des messages, préparation des images, appels au serveur.
  *  Message de l'utilisateur : son texte + ```captures [chemins]```. Réponse : un bilan + ```purchase {cards}```. */
 
-import {readCaptureText} from './captureOcr';
+import {readCapture} from './captureOcr';
 
 export interface PurchaseCandidate {id:number; description:string; amount:number; date:string | null; account:string; category:string}
 export interface PurchaseItem {label:string; price:number | null}
@@ -65,11 +65,31 @@ function readImage(file:File):Promise<HTMLImageElement> {
     });
 }
 
-/** PNG et JPEG partent tels quels ; les autres formats (WebP, GIF…) et les fichiers trop lourds sont réencodés. */
+/** Petit côté gardé pour une photo : assez pour lire un ticket, sans les 12 millions de pixels d'un téléphone. */
+const PHOTO_SIDE = 2000;
+
+/** Une photo porte des données de l'appareil (sens de prise, parfois le lieu) ; une capture d'écran n'en a pas. */
+async function hasCameraData(file:File):Promise<boolean> {
+    const start = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+    return start.some((_, i) => start[i] === 0x45 && start[i + 1] === 0x78 && start[i + 2] === 0x69 && start[i + 3] === 0x66 && start[i + 4] === 0);
+}
+
+/** PNG et JPEG partent tels quels ; les autres formats (WebP, GIF…) et les fichiers trop lourds sont réencodés.
+ *  Les photos aussi : redressées (le modèle les verrait couchées), réduites, et sans le lieu de prise de vue. */
 export async function prepareCapture(file:File):Promise<Blob> {
-    if ((file.type === 'image/png' || file.type === 'image/jpeg') && file.size <= MAX_BYTES) return file;
-    const image = await readImage(file);
-    const scale = file.size > MAX_BYTES ? Math.min(1, 4000 / Math.max(image.naturalWidth, image.naturalHeight)) : 1;
+    const heavy = file.size > MAX_BYTES;
+    if (file.type === 'image/png' && !heavy) return file;
+    const jpeg = file.type === 'image/jpeg';
+    const camera = jpeg && await hasCameraData(file);
+    const image = await readImage(file).catch(error => {
+        if (jpeg && !heavy) return null;        // illisible ici : le serveur en jugera
+        throw error;
+    });
+    if (!image) return file;
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    if (jpeg && !heavy && !camera && side <= PHOTO_SIDE) return file;
+    const scale = Math.min(1, jpeg ? PHOTO_SIDE / side : 1,
+        heavy ? 4000 / Math.max(image.naturalWidth, image.naturalHeight) : 1);
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(image.naturalWidth * scale);
     canvas.height = Math.round(image.naturalHeight * scale);
@@ -88,16 +108,16 @@ export async function captureError(response:Response):Promise<string> {
 
 /** Envoie les captures avec le texte lu sur l'appareil (une entrée par image, vide si la lecture a échoué). */
 export async function sendCaptures(sessionId:number, files:File[], prompt:string,
-    readText:(blob:Blob) => Promise<string> = readCaptureText):Promise<Response> {
+    read:typeof readCapture = readCapture):Promise<Response> {
     const form = new FormData();
     form.append('session_id', String(sessionId));
     form.append('prompt', prompt);
     form.append('lang', window.i18n.lang || 'fr');
     const texts:string[] = [];
     for (const [i, file] of files.entries()) {
-        const blob = await prepareCapture(file);
+        const {text, image:blob} = await read(await prepareCapture(file));
         form.append('files', blob, `capture-${i + 1}.${blob.type === 'image/png' ? 'png' : 'jpg'}`);
-        texts.push(await readText(blob));
+        texts.push(text);
     }
     form.append('ocr', JSON.stringify(texts));
     return fetch('/api/chat/purchase-captures', {method:'POST', body:form});

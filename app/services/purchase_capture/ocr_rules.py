@@ -21,8 +21,13 @@ _AMOUNT_ONLY = re.compile(rf"^\s*{_AMOUNT}\s*$")
 _TRAILING_PRICE = re.compile(rf"\s({_AMOUNT})\s*$")
 _GROUP = re.compile(r"^(?:livr[ée]|livraison pr[ée]vue|date de livraison|arriv[ée]e|arrive|delivered|arriving|"
                     r"expected|shipped|exp[ée]di[ée])", re.I)
-_TOTAL = re.compile(r"\btotal\b", re.I)
-_SUBTOTAL = re.compile(r"sous.total|subtotal|\btva\b|\bvat\b|\btax\b", re.I)
+_TOTAL = re.compile(r"\btotal\b|\bnet [àa] payer\b|\b[àa] payer\b|\bmontant (?:d[ûu]|ttc)\b|\bamount due\b", re.I)
+_SUBTOTAL = re.compile(r"sous.total|subtotal|\b[ti1l]\.?v\.?a\b|\bvat\b|\btax\b|\bh\.?t\b|hors taxe|remise|[ée]conomi", re.I)
+# Total sûr d'une note : ce qui est payé, taxes comprises
+_PAID_TOTAL = re.compile(r"\bttc\b|\b[àa] payer\b|\bmontant d[ûu]\b|\bamount due\b", re.I)
+# Espace glissé par l'OCR dans un prix : « 63, 30 », ou « RHONE 5 50 » en fin de ligne de ticket
+_SPLIT_CENTS = re.compile(r"(\d[.,]) (\d{2})(?!\d)")
+_LOST_COMMA = re.compile(r"(?<=[A-Za-zÀ-ÿ] )(\d{1,3}) (\d{2})$")
 # Boutons, mentions de suivi, en-têtes et lignes de paiement : jamais des articles
 _NOISE = re.compile(
     r"retour ou|retour,|retour \(|suivez|votre colis|afficher|facture|obtenir|plus d.options|partager|[ée]crire|"
@@ -55,18 +60,28 @@ def _first_amount(text: str) -> str:
 
 
 def _shop(lines: List[str]) -> str:
-    """Ticket : le nom du magasin est en général la première ligne, en capitales."""
+    """Ticket : le nom du magasin est en général la première ligne, en capitales. Sur une photo, des miettes du décor
+    peuvent la précéder : dès que le texte est bien celui d'un ticket, c'est la première ligne qui a l'air d'un nom."""
     first = next((line.strip() for line in lines if line.strip()), "")
-    if (first.isupper() and len(first) <= 40 and not _DATE_LONG.search(first) and not _AMOUNT_RE.search(first)
+    if (first.isupper() and re.search(r"[A-ZÀ-Þ]{3}", first) and len(first) <= 40 and not _DATE_LONG.search(first) and not _AMOUNT_RE.search(first)
             and not re.search(r"COMMANDE|ORDER", first)):
         return first
-    return ""
+    text = "\n".join(lines)
+    ticket = _DATE_NUM.search(text) and not _DATE_LONG.search(text) and any(
+        _TOTAL.search(line) and _AMOUNT_RE.search(line) for line in lines)
+    named = (line.strip() for line in lines[:8]
+             if re.search(r"[A-Za-zÀ-ÿ]{4,}", line) and len(line.strip()) <= 40
+             and not re.search(r"\d|commande|order|ticket|facture|bienvenue|total", line, re.I))
+    return next(named, "") if ticket else ""
 
 
 def read_text(text: str) -> Dict[str, object]:
     """Texte OCR → {shop, orders[{order_date, total, groups[{date, items[{label, price}]}]}]}, valeurs telles qu'écrites."""
-    lines = (text or "").splitlines()
+    lines = _SPLIT_CENTS.sub(r"\1\2", text or "").splitlines()
     shop = _shop(lines)
+    if shop:
+        lines = [_LOST_COMMA.sub(r"\1,\2", line.rstrip()) for line in lines]
+    sure = False
     orders: List[dict] = []
     order: Optional[dict] = None
     group: Optional[dict] = None
@@ -102,8 +117,10 @@ def read_text(text: str) -> Dict[str, object]:
             order["order_date"] = _DATE_NUM.search(line).group(0)
             continue
         if _TOTAL.search(line) and _AMOUNT_RE.search(line) and not long_date:
-            if not _SUBTOTAL.search(line):
+            paid = bool(_PAID_TOTAL.search(line))
+            if not _SUBTOTAL.search(line) and (paid or not sure):
                 order["total"] = _first_amount(line[_TOTAL.search(line).end():]) or order["total"]
+                sure = paid
             continue
         if _GROUP.match(line):
             group = {"date": line, "items": []}
@@ -118,6 +135,8 @@ def read_text(text: str) -> Dict[str, object]:
         if _DATE_NUM.search(line) or _NOISE.search(_label(line)):
             continue
         trailing = _TRAILING_PRICE.search(line)
+        if trailing and shop and _SUBTOTAL.search(line):               # taxes d'une note : pas un article
+            continue
         if trailing and shop:                                          # ligne de ticket : article + prix
             group["items"].append({"label": _label(line[:trailing.start()]), "price": trailing.group(1)})
             continue

@@ -3,6 +3,7 @@ import {LineIcon} from '../layout/LineIcon';
 import {CategoryTrigger} from '../categories/CategoryTrigger';
 import {categoryPicker} from '../categories/categoryPicker';
 import {ChatSpinner} from './ChatSpinner';
+import {KeepCapture} from './KeepCapture';
 import {withoutPayment,type PurchaseCandidate,type PurchaseCard} from './purchaseCaptures';
 import {actionable,categoryOf,paymentOf,usePurchaseBatch,type PurchaseBatch} from './usePurchaseBatch';
 import type {Message} from './messageContent';
@@ -153,5 +154,6 @@ export function PurchaseApply({batch,t}:{batch:PurchaseBatch;t:T}) {
 export function PurchaseCards({cards,msg,t}:{cards:PurchaseCard[];msg:Message;t:T}) {
     const batch=usePurchaseBatch(cards,msg);
     return <><PurchaseList batch={batch} t={t}/><PurchaseError batch={batch}/>
+        {batch.pending.length>0 && <KeepCapture t={t} many/>}
         {batch.pending.length>0 && <div className="purchase-bar"><PurchaseSelection batch={batch} t={t}/><PurchaseApply batch={batch} t={t}/></div>}</>;
 }

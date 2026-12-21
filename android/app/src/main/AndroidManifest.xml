@@ -61,6 +61,13 @@
         </provider>
     </application>
 
+    <!-- Appareil photo du système (photo d'un ticket) : visible pour l'application, sans autorisation à demander -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

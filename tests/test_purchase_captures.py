@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.models import Account, ActionHistory, Category, ChatMessage, ChatSession, GlobalConfig, Transaction
 from app.services import history_service
-from app.services.purchase_capture import categories, content, matcher, reader, service
+from app.services.purchase_capture import categories, content, matcher, ocr_rules, reader, service
 from app.services.purchase_capture.dates import parse_capture_date
 from app.services.purchase_capture.matcher import match_orders
 
@@ -336,6 +336,39 @@ def test_without_ai_a_receipt_is_read_from_the_ocr_text():
     assert (order["total"], order["order_date"], order["complete"]) == (53.45, date(2026, 12, 15), True)
     assert [i["label"] for i in order["groups"][0]["items"]] == [
         "VIS AGGLO 4X40 X200", "CHEVILLES NYLON X50", "PEINTURE BLANC MAT 2,5L", "ROULEAU ANTI-GOUTTE"]
+
+
+OCR_RESTAURANT = """~ . EE
+LE BISTROT DU QUAI
+12 quai des Tilleuls
+Table 14 2 couverts
+20/12/2026 13:07
+2 MENU DU JOUR 37.80
+1 VERRE COTES DU RHONE 5 50
+1 EAU GAZEUSE 50CL 4,20
+2 CAFE GOURMAND 15.80
+TOTAL TTC 63, 30 €
+Total HT 57,00
+TVA 10.00 % 5,20
+IVA 20.00 % 1.10
+CARTE BANCAIRE 63,30
+Merci de votre visite"""
+
+
+def test_without_ai_a_photographed_restaurant_bill_keeps_the_paid_total():
+    """Photo d'une note : miettes du décor en tête, prix coupés par l'OCR, total HT et TVA après le total payé."""
+    order = reader.normalize(ocr_rules.read_text(OCR_RESTAURANT), today=TODAY)["orders"][0]
+    assert (order["total"], order["order_date"]) == (63.3, date(2026, 12, 20))
+    assert [i["price"] for g in order["groups"] for i in g["items"]] == [37.8, 5.5, 4.2, 15.8]
+    assert ocr_rules.read_text(OCR_RESTAURANT)["shop"] == "LE BISTROT DU QUAI"
+
+
+@pytest.mark.parametrize("lines,total", [
+    ("TOTAL HT 20,00\nTVA 2,00\nTOTAL TTC 22,00", 22.0), ("TOTAL 22,00\nNET A PAYER 19,50\nTOTAL REMISE 2,50", 19.5),
+    ("Sous-total 20,00\nMontant dû 22,00\nTotal 5 articles 3,00", 22.0)])
+def test_without_ai_the_amount_really_paid_is_the_total(lines, total):
+    text = f"Chez Marguerite\n20/12/2026\nPLAT DU JOUR 22,00\n{lines}"
+    assert reader.normalize(ocr_rules.read_text(text), today=TODAY)["orders"][0]["total"] == total
 
 
 def test_without_ai_buttons_and_cancelled_orders_are_left_out():

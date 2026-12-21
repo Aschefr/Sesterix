@@ -17,6 +17,7 @@ import {originalCurrencies} from './operationCurrency';
 import type {operationForm} from './formController';
 import {inAppSuggestions} from '../common/SuggestInput';
 import {openPurchaseCaptures} from '../chat/PurchaseCaptureDialog';
+import {KeepCapture} from '../chat/KeepCapture';
 
 const typeColors: Record<string, string> = {
     income: 'var(--success)', transfer: '#3b82f6', expense_var: 'var(--warning)', expense_fixed: 'var(--danger)',
@@ -29,7 +30,7 @@ interface Props {
         'deleteCurrentTx' | 'undoLastEntry' |
         'save' |
         'findLinkCandidates' | 'submitLink' | 'currentLinkSource' |
-        'updateInferredType'> & {closePendingTransfers?:typeof operationForm.closePendingTransfers; validatePendingTransfer?:typeof operationForm.validatePendingTransfer; choosePropagation?: typeof operationForm.choosePropagation; editSeries?: typeof operationForm.editSeries; locateSeries?:typeof operationForm.locateSeries; detachFromRecurrence?:typeof operationForm.detachFromRecurrence; loadCategories?:typeof operationForm.loadCategories; applyDescriptionMatch?: typeof operationForm.applyDescriptionMatch; editorServices?: EditorServices; bindEditorFields?(fields: EditorFields | null): void};
+        'updateInferredType'> & {closePendingTransfers?:typeof operationForm.closePendingTransfers; validatePendingTransfer?:typeof operationForm.validatePendingTransfer; choosePropagation?: typeof operationForm.choosePropagation; editSeries?: typeof operationForm.editSeries; locateSeries?:typeof operationForm.locateSeries; detachFromRecurrence?:typeof operationForm.detachFromRecurrence; loadCategories?:typeof operationForm.loadCategories; applyDescriptionMatch?: typeof operationForm.applyDescriptionMatch; keepCapture?: typeof operationForm.keepCapture; editorServices?: EditorServices; bindEditorFields?(fields: EditorFields | null): void};
     open?: boolean;
 }
 
@@ -157,6 +158,7 @@ export function OperationDialog({form, open}: Props) {
                 {creating && <div className="op-capture-fill" style={{display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px'}}>
                     <button type="button" id="op_capture_fill" className="btn btn-secondary" onClick={() => openPurchaseCaptures([], true)} style={{display: 'inline-flex', alignItems: 'center', gap: '6px'}}><LineIcon name="receipt"/> <span>{services.t('capture_fill')}</span></button>
                     {fields.filled && <small role="status" style={{flex: '1 1 220px', fontSize: '12.5px', lineHeight: '1.4', color: 'var(--text-muted)'}}>{services.t(fields.from ? 'capture_filled' : 'capture_filled_account')}</small>}
+                    {fields.filled && <KeepCapture t={services.t} onKeep={() => form.keepCapture?.()} />}
                 </div>}
                 <div className="op-form-grid-2 op-m-main" style={{display: 'grid', gridTemplateColumns: '1fr 140px', gap: '12px'}}>
                     <div>

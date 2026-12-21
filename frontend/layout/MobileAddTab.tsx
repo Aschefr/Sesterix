@@ -1,8 +1,9 @@
 import {usePhoneSheet} from '../PhoneSheet';
 import {openPurchaseCaptures} from '../chat/PurchaseCaptureDialog';
+import {takePhoto} from '../chat/capturePhoto';
 import {LineIcon} from './LineIcon';
 
-/** Bouton « Ajouter » au centre de la barre du bas : relier un achat, saisir une opération, importer un relevé. */
+/** Bouton « Ajouter » au centre de la barre du bas : photographier un ticket, relier un achat, saisir une opération, importer un relevé. */
 export function MobileAddTab({t}:{t:(key:string)=>string}) {
     const sheet=usePhoneSheet();
     return <>
@@ -10,6 +11,7 @@ export function MobileAddTab({t}:{t:(key:string)=>string}) {
             trigger:event.currentTarget,
             header:<b>{t('nav_add')}</b>,
             actions:[
+                {label:t('capture_photo_receipt'),icon:<LineIcon name="camera" size={18}/>,run:()=>takePhoto(file=>openPurchaseCaptures([file],true))},
                 {label:t('capture_link_title'),icon:<LineIcon name="receipt" size={18}/>,run:()=>openPurchaseCaptures()},
                 {label:t('btn_add_operation'),icon:<LineIcon name="plus" size={18}/>,run:()=>window.FormView?.open()},
                 {label:t('btn_import_statement'),icon:<LineIcon name="upload-simple" size={18}/>,run:()=>window.ImportWizard?.open()},

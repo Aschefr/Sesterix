@@ -2,7 +2,8 @@ import type {Meta,StoryObj} from '@storybook/react-vite';
 import {expect,fn,waitFor} from 'storybook/test';
 import fr from '../../static/i18n/fr.json';
 import {PurchaseCaptureDialog} from './PurchaseCaptureDialog';
-import type {PurchaseCard} from './purchaseCaptures';
+import {prepareCapture,type PurchaseCard} from './purchaseCaptures';
+import {takePhoto} from './capturePhoto';
 
 const dict=fr as Record<string,string>;
 const t=(key:string)=>dict[key] || key;
@@ -125,5 +126,53 @@ export const PurchasesAreCreatedOneByOne:StoryObj<typeof PurchaseCaptureDialog>=
             if(left) await waitFor(()=>expect(overlay()).toBeVisible());
         }
         await waitFor(()=>expect(args.close).toHaveBeenCalledTimes(1));
+    },
+};
+
+/** Téléphone : la photo part de l'appareil et, pour « Ajouter », la lecture démarre aussitôt. */
+export const PhotoIsReadAtOnce:StoryObj<typeof PurchaseCaptureDialog>={
+    args:{fill:true,send:replyWith([unpaid]),form:form()},
+    play:async({canvas,userEvent,args})=>{
+        const button=canvas.queryByRole('button',{name:fr.capture_photo});
+        if(!window.matchMedia('(max-width: 768px)').matches) {
+            await expect(button).toBeNull();
+            takePhoto(()=>{});
+        } else await userEvent.click(button!);
+        const camera=document.querySelector<HTMLInputElement>('input[type=file][capture=environment]')!;
+        await expect(camera).not.toBeNull();
+        if(!button) {camera.remove(); return;}
+        await userEvent.upload(camera,png());
+        await waitFor(()=>expect(args.form!.openFromPurchase).toHaveBeenCalledTimes(1));
+    },
+};
+
+/** Photo couchée (sens de prise noté par l'appareil) : redressée et sans données de l'appareil. */
+export const PhotoIsStraightened:StoryObj<typeof PurchaseCaptureDialog>={
+    play:async()=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=60; canvas.height=40;
+        const plain=new Uint8Array(await (await new Promise<Blob>(done=>canvas.toBlob(blob=>done(blob!),'image/jpeg'))).arrayBuffer());
+        const exif=[0xff,0xe1,0,34,0x45,0x78,0x69,0x66,0,0, 0x4d,0x4d,0,0x2a,0,0,0,8, 0,1, 1,0x12,0,3,0,0,0,1,0,6,0,0, 0,0,0,0];
+        const photo=new File([plain.slice(0,2),new Uint8Array(exif),plain.slice(2)],'photo.jpg',{type:'image/jpeg'});
+        const sent=await createImageBitmap(await prepareCapture(photo));
+        await expect([sent.width,sent.height]).toEqual([40,60]);
+        // Une image sans données d'appareil part telle quelle
+        const screenshot=new File([plain],'capture.jpg',{type:'image/jpeg'});
+        await expect(await prepareCapture(screenshot)).toBe(screenshot);
+    },
+};
+
+/** « Documents joints » coupé : garder les images est proposé, jamais fait sans un clic. */
+export const KeepingImagesIsOnlyOffered:StoryObj<typeof PurchaseCaptureDialog>={
+    args:{initial:[png()]},
+    play:async({canvas,userEvent})=>{
+        const post=fn(async()=>({}));
+        Object.assign(window.API!,{post});
+        const keep=await canvas.findByRole('button',{name:fr.capture_keep_many});
+        await expect(post).not.toHaveBeenCalled();
+        await userEvent.click(keep);
+        await expect(await canvas.findByText(fr.capture_keep_done_many)).toBeVisible();
+        await expect(post).toHaveBeenCalledWith('/api/config/',{enable_attachments:'true'});
+        await expect(window.app.config.enable_attachments).toBe('true');
     },
 };

@@ -177,7 +177,7 @@ export const TextReadOnTheDeviceIsSent:StoryObj<typeof PurchaseCards>={
         const png=new File([new Uint8Array([137,80,78,71])],'a.png',{type:'image/png'});
         const jpg=new File([new Uint8Array([255,216,255])],'b.jpg',{type:'image/jpeg'});
         const texts=['TOTAL 7,40 €',''];
-        await sendCaptures(7,[png,jpg],'Mes achats',async()=>texts.shift() ?? '');
+        await sendCaptures(7,[png,jpg],'Mes achats',async image=>({text:texts.shift() ?? '',image}));
         const form=request.mock.calls[0][1]?.body as FormData;
         await expect(form.getAll('files')).toHaveLength(2);
         await expect(JSON.parse(String(form.get('ocr')))).toEqual(['TOTAL 7,40 €','']);

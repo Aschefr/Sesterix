@@ -9,6 +9,8 @@ import {MAX_CAPTURES,captureError,draftOf,sendCaptures as postCaptures,splitCapt
 import type {Message} from './messageContent';
 import dialogStyles from './captureDialog.css?inline';
 import {usePhoneLayout} from '../layout/usePhoneLayout';
+import {takePhoto} from './capturePhoto';
+import {KeepCapture} from './KeepCapture';
 
 type T=(key:string)=>string;
 type Step={kind:'pick'} | {kind:'reading'} | {kind:'result'; summary:string; cards:PurchaseCard[]; msg:Message} | {kind:'error'; message:string};
@@ -39,6 +41,7 @@ function Result({step,t,again,close,openForm,hidden}:{step:Extract<Step,{kind:'r
         <div className="capture-dialog-body">
             <div className="capture-dialog-summary">{step.summary.split('\n\n').map((line,i)=><p key={i}>{line}</p>)}</div>
             {step.cards.length>0 && <PurchaseList batch={batch} t={t}/>}
+            {batch.pending.length>0 && <div className="capture-dialog-keep"><KeepCapture t={t} many/></div>}
         </div>
         <PurchaseError batch={batch}/>
         <div className="capture-dialog-foot">
@@ -89,6 +92,13 @@ export function PurchaseCaptureDialog({initial=[],close,t,fill=false,send=sendTo
             }
             setStep({kind:'result',summary:blocks.content,cards:blocks.cards,msg:{role:'assistant',content,id:messageId,applied_actions:[]}});
         } catch(e) {setStep({kind:'error',message:e instanceof Error ? e.message : String(e)});}
+    }
+    /** Photo prise sur le moment : pour « Ajouter », un ticket fait une opération, la lecture démarre aussitôt. */
+    function photo(file:File) {
+        if(!fill) {add([file]); return;}
+        const next=[...files,file].slice(-MAX_CAPTURES);
+        setFiles(next);
+        void read(next);
     }
     function again() {
         setFiles([]); setNotice(''); setStep({kind:'pick'});
@@ -145,6 +155,8 @@ export function PurchaseCaptureDialog({initial=[],close,t,fill=false,send=sendTo
                 <button type="button" aria-label={t('capture_remove')} title={t('capture_remove')}
                     onClick={()=>setFiles(current=>current.filter(item=>item!==file))}><LineIcon name="x" size={12}/></button>
             </div>)}</div>}
+            {phone && files.length<MAX_CAPTURES && <button type="button" className="btn btn-secondary capture-drop-pick" onClick={()=>takePhoto(photo)}>
+                <LineIcon name="camera"/> <span>{t('capture_photo')}</span></button>}
             {files.length<MAX_CAPTURES && <button type="button" className="btn btn-secondary capture-drop-pick" onClick={()=>input.current?.click()}>
                 <LineIcon name="receipt"/> <span>{t(files.length ? 'capture_link_more' : 'capture_link_pick')}</span></button>}
             <small>{t(phone ? 'capture_link_drop_phone' : 'capture_link_drop')}</small>

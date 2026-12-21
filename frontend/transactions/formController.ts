@@ -144,10 +144,17 @@ export const operationForm = controllerMethods<FormState>()({
         editorFields?.setAccounts({from: fields?.from || String(draft.account ?? '')});
         this.updateInferredType();
         if (draft.category) editorFields?.setCategory(draft.category);
-        if (draft.capture && fields?.attachmentsEnabled) {
-            editorFields?.resetAttachments([...fields.attachments.split(',').filter(path => path && path !== draft.capture), draft.capture].join(','));
-        }
+        if (fields?.attachmentsEnabled) this.keepCapture();
         editorFields?.setFilled(true);
+    },
+
+    /** Joint la capture lue à l'opération en cours de saisie, avec les documents déjà choisis. */
+    keepCapture() {
+        const capture = this._purchase?.capture;
+        if (!capture) return;
+        const paths = (editorFields?.read().attachments || '').split(',').filter(path => path && path !== capture);
+        editorFields?.setAttachmentsEnabled(true);
+        editorFields?.resetAttachments([...paths, capture].join(','));
     },
 
     updateCurrencySymbolUI() {
