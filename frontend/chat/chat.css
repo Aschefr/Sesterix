@@ -1434,6 +1434,11 @@ body.theme-dark .chat-bubble.ai code:not(pre code) {
     padding-left: 8px;
     border-left: 2px solid var(--border-color);
 }
+.ai-think-passage + .ai-think-passage {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color);
+}
 @keyframes spin {
     to { transform: rotate(360deg); }
 }

@@ -14,7 +14,7 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Mode Organisation : la période du Journal se choisit dans une liste (mois en cours, mois dernier, 3 ou 6 derniers mois, année en cours ou dates précises) au lieu de deux champs de dates ; « Année en cours » passe seule à la nouvelle année
 - Mode Organisation : une opération à rapprocher datée après la période choisie ne s'affiche plus dans le Journal. Les opérations à rapprocher plus anciennes restent visibles pour n'en oublier aucune, sauf si « Rapprochements en retard » est coupé dans « Affichage »
 - Relevés bancaires : quand la banque refuse la connexion, le message ne parle plus seulement d'un mot de passe incorrect. Il rappelle que certaines banques, comme le Crédit Agricole, redemandent une authentification forte tous les 90 à 180 jours sur leur site et refusent les relevés tant qu'elle n'est pas faite. Il invite à se connecter une fois sur le site ou l'application de la banque, puis à relancer un seul relevé, car plusieurs refus d'affilée peuvent bloquer l'accès
-- Assistant : avec un modèle qui réfléchit avant chaque consultation, son raisonnement ne déborde plus dans la réponse, ni à l'écran ni dans la conversation enregistrée. Les réponses déjà enregistrées ainsi restent telles quelles
+- Assistant : avec un modèle qui réfléchit avant chaque consultation, son raisonnement ne déborde plus dans la réponse, ni à l'écran ni dans la conversation enregistrée. Les réponses déjà enregistrées ainsi restent telles quelles. Le panneau « Phase de réflexion » montre maintenant tous les passages de réflexion, et plus seulement le premier
 
 ## [1.22.0] - 2026-12-20
 

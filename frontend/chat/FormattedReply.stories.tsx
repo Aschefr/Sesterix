@@ -36,6 +36,33 @@ export const ReasoningDisclosure: StoryObj<typeof FormattedReply> = {
         await expect(details).not.toHaveAttribute('open');
     },
 };
+/** Un modèle qui réfléchit avant chaque consultation : le panneau montre tous les passages, la réponse aucun. */
+export const EveryThinkingPassage: StoryObj<typeof FormattedReply> = {
+    render: args => {
+        const page = window as unknown as Record<string, unknown>;
+        page.marked ??= {parse: (text: string) => `<p>${text}</p>`};
+        page.DOMPurify ??= {sanitize: (html: string) => html};
+        const host = {pendingActions: {}, isStreaming: true, _hasPromisedAction: () => false, prepareEntityMarkup: (html: string) => ({html, badges: []})};
+        const real: ReplyActions = {...actions, prepareReply: msg => prepareReply.call(host, msg)};
+        const done = '<think>\nLire les comptes\n</think>\n\n<think>\n</think>\n\nVoici le point.\n\n<think>\nComparer au budget\n</think>\n\nReste 30,25 €';
+        return <>
+            <div data-testid="done"><FormattedReply {...args} msg={{role: 'assistant', content: done}} actions={real}/></div>
+            <div data-testid="again"><FormattedReply {...args} msg={{role: 'assistant', content: done + '\n\n<think>\nVérifier', _streaming: true}} actions={real}/></div>
+        </>;
+    },
+    play: async ({canvas, userEvent}) => {
+        const passages = (id: string) => [...canvas.getByTestId(id).querySelectorAll('.ai-think-passage')].map(node => node.textContent?.trim());
+        await expect(passages('done')).toEqual(['Lire les comptes', 'Comparer au budget']);
+        await expect(passages('again')).toEqual(['Lire les comptes', 'Comparer au budget', 'Vérifier']);
+        const done = canvas.getByTestId('done');
+        await expect(within(done).getByText(/Phase de réflexion/)).toBeVisible();
+        await expect(within(canvas.getByTestId('again')).getByText(/Réflexion en cours/)).toBeVisible();
+        await expect(within(done).getByText(/Reste 30,25 €/)).toBeVisible();
+        await expect(within(done).getByText('Comparer au budget')).not.toBeVisible();
+        await userEvent.click(within(done).getByText(/Phase de réflexion/));
+        await expect(within(done).getByText('Comparer au budget')).toBeVisible();
+    },
+};
 export const RecoverAction:StoryObj<typeof FormattedReply>={
     args:{actions:{...actions,prepareReply:()=>({html:'<p>Action préparée</p>',recover:903,prompts:[],cards:[]})}},
     play:async({canvas,userEvent})=>{

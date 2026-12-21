@@ -236,23 +236,19 @@ export function prepareReply(this: Host, msg: Message):ReplyContent {
             .replace(/___THINK_END(?:_ACTIVE)?___/g, '</think>');
 
         if (rawContent.includes('<think>')) {
-            const thinkMatch = rawContent.match(/<think>([\s\S]*?)(?:<\/think>|$)/);
-            if (thinkMatch) {
-                const thinkContent = thinkMatch[1].trim();
-                const isOpenThink = !rawContent.includes('</think>');
-                const defaultInProgress = '🧠 Réflexion en cours...';
-                const defaultPhase = '🧠 Phase de réflexion';
-                const thinkTitle = isOpenThink
-                    ? (window.i18n ? (window.i18n.t('chat_thinking_in_progress') || defaultInProgress) : defaultInProgress)
-                    : (window.i18n ? (window.i18n.t('chat_thinking_phase') || defaultPhase) : defaultPhase);
-
-
-                if (thinkContent) {
-                    const parsedThinkContent = DOMPurify.sanitize(marked.parse(thinkContent),CHAT_SANITIZE_OPTIONS);
-                    result.think = {title:thinkTitle,html:parsedThinkContent};
-                }
-                rawContent = rawContent.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, '').trimStart();
+            // Un modèle peut réfléchir avant chaque consultation : tous les passages sont montrés, dans l'ordre
+            const passages = [...rawContent.matchAll(/<think>([\s\S]*?)(?:<\/think>|$)/g)].map(match => match[1].trim()).filter(Boolean);
+            const isOpenThink = rawContent.lastIndexOf('<think>') > rawContent.lastIndexOf('</think>');
+            const defaultInProgress = '🧠 Réflexion en cours...';
+            const defaultPhase = '🧠 Phase de réflexion';
+            const thinkTitle = isOpenThink
+                ? (window.i18n ? (window.i18n.t('chat_thinking_in_progress') || defaultInProgress) : defaultInProgress)
+                : (window.i18n ? (window.i18n.t('chat_thinking_phase') || defaultPhase) : defaultPhase);
+            if (passages.length) {
+                result.think = {title:thinkTitle,html:passages.map(passage =>
+                    `<div class="ai-think-passage">${DOMPurify.sanitize(marked.parse(passage),CHAT_SANITIZE_OPTIONS)}</div>`).join('')};
             }
+            rawContent = rawContent.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, '').trimStart();
         }
 
         // Check if this content is a standard connection or stream error
