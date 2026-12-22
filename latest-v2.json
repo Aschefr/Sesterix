@@ -1,11 +1,11 @@
 {
     "platforms":  {
                       "windows-x86_64":  {
-                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RCsvYkhaaUF5QnVLTEhxODROck1tSHlQTjl1N1hVdmZORFBORk1FSGFSWGd1djJacnBjM2krR09ZVVBpY0tRa0tBWklOWXdjQVRhNjBwd2dzRDQ0T3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTQ0ODIxCWZpbGU6U2VzdGVyaXhfMS4yMy4yX3g2NF9mci1GUi5tc2kKWTZmWEVXY2NicVJ6emtFUDBhRE1NSVZBd1hLb2IxbzZzRFhSaWtibXNacllpTnUwWUlnSWh0YitvcjRLWFVJRExld2VIZzhwZk9lTlAxaVFEc2pxQlE9PQo=",
-                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.23.2/Sesterix_1.23.2_x64_fr-FR.msi"
+                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RDJreXF3NkZWVFlEWTN4aDVwOGQvUGRHenY1Nys2R1c3MTQwUzg1QS9RYXVaNVBuU2lHZlhuMFZ6MitySWs2NkJaQS8rbUc0QjhNdHdOVy9HbW1KMEFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTU4MTAyCWZpbGU6U2VzdGVyaXhfMS4yMy4zX3g2NF9mci1GUi5tc2kKaVdRdm5xMFoyY1pPbnRVQ29GK3I0cmRUTmhFZU9mV0FhSDFPTXBTT2lWalNtNFQzWEwrU1pqUjRkWG9VYXloZjAzdlRSSitwbTd3OGlTWlg5MUVwQ0E9PQo=",
+                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.23.3/Sesterix_1.23.3_x64_fr-FR.msi"
                                          }
                   },
-    "pub_date":  "2026-12-22T13:07:01Z",
-    "version":  "1.23.2",
-    "notes":  "Sesterix 1.23.2: file import and CSV export work again on Windows, includes the 1.23.1 security fixes"
+    "pub_date":  "2026-12-22T16:48:22Z",
+    "version":  "1.23.3",
+    "notes":  "Sesterix 1.23.3: second part of the security review, bank data erased on deletion, refused transfers between profiles no longer counted"
 }
