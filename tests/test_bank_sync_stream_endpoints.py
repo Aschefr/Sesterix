@@ -17,7 +17,7 @@ from app.main import app as fastapi_app
 from app.models import BankConnection
 from app.services.credential_vault import VaultSessionManager, CredentialVault
 
-STREAM = {"Accept": "text/event-stream"}  # ce que le navigateur envoie pour un flux ; une autre page est refusée
+STREAM = {"Accept": "text/event-stream", "Referer": "http://testserver/"}
 
 
 @pytest.fixture(autouse=True)

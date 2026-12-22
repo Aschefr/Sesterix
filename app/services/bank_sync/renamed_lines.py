@@ -56,9 +56,10 @@ def follow_renamed_lines(db: Session, lines: List[Dict[str, Any]], account_id: i
     # Empreinte connue -> (opération, montant signé, date de la ligne)
     known = {csv: (transactions[log.entity_id], amount, day) for log, _snap, csv, amount, day in journal}
     for t in transactions.values():
-        if t.csv_id and str(t.csv_id).startswith(csv_prefix) and t.csv_id not in known:
-            sign = 1 if t.to_account_id == account_id or t.type == "income" else -1
-            known[t.csv_id] = (t, sign * round(float(t.amount), 2), t.date_operation)
+        for held in (t.csv_id, t.mirror_csv_id):
+            if held and str(held).startswith(csv_prefix) and held not in known:
+                sign = 1 if t.to_account_id == account_id or t.type == "income" else -1
+                known[held] = (t, sign * round(float(t.amount), 2), t.date_operation)
 
     gone = {csv: v for csv, v in known.items() if csv not in received and v[2] >= cutoff_date}
     pairs = sorted(
@@ -76,6 +77,8 @@ def follow_renamed_lines(db: Session, lines: List[Dict[str, Any]], account_id: i
         transaction = gone[old][0]
         if transaction.csv_id == old:
             transaction.csv_id = new
+        elif transaction.mirror_csv_id == old:
+            transaction.mirror_csv_id = new
         for log, snap, csv, _amount, _day in journal:
             if csv == old:
                 snap["bank_tx"].update({"csv_id": new, "date_operation": new_day, "renamed_from": old})

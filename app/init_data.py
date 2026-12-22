@@ -6,7 +6,7 @@ import os
 import logging
 from sqlalchemy.orm import Session
 from sqlalchemy import text
-from app.database import engine, Base, SessionLocal
+from app.database import Base, SessionLocal
 import app.models  # Register all models for create_all
 from app.models import Transaction, Account, GlobalConfig, Category
 from app.migrations import run_migrations, TARGET_SCHEMA_VERSION

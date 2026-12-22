@@ -2,7 +2,36 @@
 gardes, titres, résumés)."""
 import re
 
-THINK_RE = re.compile(r'<think>[\s\S]*?</think>\s*', re.IGNORECASE)
+_CLOSE_RE = re.compile(r'</think>\s*', re.IGNORECASE)
+
+
+class _ClosedThinking:
+    """Motif d'un raisonnement refermé. Il n'est cherché que jusqu'à la dernière fermeture : au-delà, chaque <think>
+    faisait relire tout le reste du texte, et un message piégé bloquait le serveur."""
+    _RE = re.compile(r'<think>[\s\S]*?</think>\s*', re.IGNORECASE)
+
+    @staticmethod
+    def _cut(text: str) -> int:
+        end = 0
+        for m in _CLOSE_RE.finditer(text):
+            end = m.end()
+        return end
+
+    def sub(self, replacement: str, text: str) -> str:
+        end = self._cut(text)
+        return self._RE.sub(replacement, text[:end]) + text[end:]
+
+    def split(self, text: str) -> list[str]:
+        end = self._cut(text)
+        parts = self._RE.split(text[:end])
+        parts[-1] += text[end:]
+        return parts
+
+    def findall(self, text: str) -> list[str]:
+        return self._RE.findall(text[:self._cut(text)])
+
+
+THINK_RE = _ClosedThinking()
 _UNCLOSED_RE = re.compile(r'<think>[\s\S]*$', re.IGNORECASE)
 _BLOCK_RE = re.compile(r'(<think>[\s\S]*?(?:</think>|$))', re.IGNORECASE)
 

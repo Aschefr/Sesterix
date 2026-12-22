@@ -317,10 +317,12 @@ def generate_financial_briefing(db: Session, role: str = 'advisor', user_name: s
             logger.warning(f"[Briefing] Projection line unavailable: {e}")
         unrec_past = db.query(Transaction).filter(
             Transaction.reconciliation_date == None,
+            Transaction.counted_cross_profile(),
             Transaction.date_operation < today
         ).count()
         unrec_old = db.query(Transaction).filter(
             Transaction.reconciliation_date == None,
+            Transaction.counted_cross_profile(),
             Transaction.date_operation < today - timedelta(days=30)
         ).count()
         uncat_count = db.query(Transaction).filter(

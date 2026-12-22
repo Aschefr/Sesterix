@@ -3,6 +3,8 @@ app/profile_manager.py — Gestionnaire central de profils maîtres.
 Gère profiles.json, la création/suppression de profils, le switch et les codes PIN.
 """
 import functools
+import gc
+import glob
 import os
 import json
 import re
@@ -25,6 +27,7 @@ PROFILES_DIR = os.path.join(DATA_DIR, "profiles")
 
 # Un identifiant sert de nom de dossier : jamais « .. », de séparateur ni de majuscule (Windows les confond)
 _PROFILE_ID_RX = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+_ASIDE_PREFIX = ".supprime_"  # jamais un identifiant de profil
 _LOCK = threading.RLock()
 
 
@@ -409,26 +412,22 @@ def delete_profile(profile_id: str) -> str:
         remaining = [p for p in data["profiles"] if p["id"] != profile_id]
         if remaining:
             fallback_id = remaining[0]["id"]
-        data["active_profile_id"] = fallback_id
 
-    # Fermer l'engine du profil supprimé s'il était en cache
-    from app.database import dispose_engine, get_engine
+    from app.database import get_engine
     from app.init_data import init_db
-    dispose_engine(profile_id)
+    if not set_profile_folder_aside(profile_id):
+        raise ValueError("Ce profil est encore utilisé (relevé en cours ou autre appareil) : rien n'a été supprimé. "
+                         "Réessayez dans un instant.")
 
-    # Supprimer physiquement le dossier du profil
-    profile_dir = os.path.join(DATA_DIR, "profiles", profile_id)
-    if os.path.isdir(profile_dir):
-        try:
-            shutil.rmtree(profile_dir)
-            logger.info(f"[ProfileManager] Dossier physique supprimé: {profile_dir}")
-        except Exception as e:
-            logger.error(f"[ProfileManager] Erreur lors de la suppression du dossier {profile_dir}: {e}")
+    if is_active:
+        data["active_profile_id"] = fallback_id
+    if has_pin(target_profile):
+        # Ses anciennes sauvegardes en clair (faites avant son PIN) restent refusées aux autres profils
+        data["deleted_protected_ids"] = sorted({*data.get("deleted_protected_ids", []), profile_id})
 
-    from app.services.bank_sync.backend_names import forget_backend_states
     from app.services.restore_points import delete_points
     delete_points(profile_id)
-    forget_backend_states(profile_id)
+    forget_profile_memory(profile_id)
 
     data["profiles"].pop(target_idx)
     _save_profiles_data(data)
@@ -440,6 +439,63 @@ def delete_profile(profile_id: str) -> str:
         init_db(target_engine=new_engine)
 
     return fallback_id
+
+
+def set_profile_folder_aside(profile_id: str) -> bool:
+    """Retire d'un coup le dossier d'un profil (Windows refuse tant qu'un fichier est ouvert), puis l'efface.
+    False : le dossier est resté entier à sa place."""
+    import time
+    from app.database import dispose_engine
+    folder = os.path.join(PROFILES_DIR, profile_id)
+    aside = os.path.join(PROFILES_DIR, f"{_ASIDE_PREFIX}{profile_id}.{uuid.uuid4().hex[:8]}")
+    dispose_engine(profile_id)
+    for attempt in range(10):
+        if not os.path.isdir(folder):
+            return True
+        try:
+            os.rename(folder, aside)
+            break
+        except OSError as e:
+            if attempt == 9:
+                logger.error(f"[ProfileManager] Dossier du profil {profile_id} encore utilisé: {type(e).__name__}")
+                return False
+            time.sleep(0.2)
+            dispose_engine(profile_id)
+            gc.collect()  # une connexion prise pendant la fermeture reste ouverte jusque-là
+    shutil.rmtree(aside, ignore_errors=True)
+    return True
+
+
+def clean_folders_set_aside() -> None:
+    """Au démarrage : efface ce qui restait des profils supprimés et d'une restauration interrompue."""
+    for parent, prefix in ((PROFILES_DIR, _ASIDE_PREFIX), (DATA_DIR, ".restauration_")):
+        if os.path.isdir(parent):
+            for name in os.listdir(parent):
+                if name.startswith(prefix):
+                    shutil.rmtree(os.path.join(parent, name), ignore_errors=True)
+    from app.services.incoming_database import PREVIOUS, READY
+    for folder in (DATA_DIR, os.path.join(PROFILES_DIR, "*")):
+        for leftover in (READY, PREVIOUS, ".restauration"):
+            for path in glob.glob(os.path.join(folder, "*.db" + leftover)):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+
+
+def forget_profile_memory(profile_id: str, bank_session: bool = True, pin_sessions: bool = True) -> None:
+    """Oublie ce que le serveur garde en mémoire d'un profil supprimé ou restauré : coffre, relevés, sessions."""
+    from app.services import pin_session
+    from app.services.bank_sync import pending_store
+    from app.services.credential_vault import VaultSessionManager
+    VaultSessionManager.lock_session(profile_id=profile_id)
+    pending_store._PENDING_SYNC_DATA.pop(profile_id, None)
+    pending_store._LAST_STATEMENT_SNAPSHOTS.pop(profile_id, None)
+    if pin_sessions:
+        pin_session.revoke_profile(profile_id)
+    if bank_session:
+        from app.services.bank_sync.backend_names import forget_backend_states
+        forget_backend_states(profile_id)
 
 
 def _profile_or_active(profile_id: Optional[str]) -> dict:
@@ -500,9 +556,12 @@ def other_protected_profiles() -> List[dict]:
 
 
 def ensure_no_other_protected_profile(only_ids=None):
-    """Archives globales en clair : téléchargement refusé si un autre profil (parmi only_ids) a un PIN."""
+    """Archives globales en clair : téléchargement refusé si un autre profil (parmi only_ids) a un PIN,
+    ou en avait un quand il a été supprimé."""
     from fastapi import HTTPException
     others = [p["name"] for p in other_protected_profiles() if only_ids is None or p["id"] in only_ids]
+    others += [f"profil supprimé {pid}" for pid in load_profiles_data().get("deleted_protected_ids", [])
+               if only_ids is not None and pid in only_ids]
     if others:
         raise HTTPException(
             status_code=403,

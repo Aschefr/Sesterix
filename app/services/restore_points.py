@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from app.database import DATA_DIR
+from app.services.incoming_database import read_rows, write_rows
 
 logger = logging.getLogger(__name__)
 
@@ -142,17 +143,6 @@ def list_points(profile_id: str, with_preview: bool = False) -> List[Dict[str, A
     return points
 
 
-def _read_rows(path: str, table: str):
-    con = sqlite3.connect(path)
-    try:
-        cur = con.execute(f"SELECT * FROM {table}")
-        return [d[0] for d in cur.description], cur.fetchall()
-    except sqlite3.OperationalError:
-        return None, []
-    finally:
-        con.close()
-
-
 def restore_point(db_path: str, profile_id: str, point_id: str) -> Dict[str, Any]:
     """
     Remet la base du profil telle qu'au point, en gardant les réglages et les connexions bancaires d'aujourd'hui.
@@ -166,25 +156,20 @@ def restore_point(db_path: str, profile_id: str, point_id: str) -> Dict[str, Any
     if not meta or not os.path.exists(snapshot):
         raise ValueError("Point de restauration introuvable.")
 
-    kept = {table: _read_rows(db_path, table) for table in KEPT_TABLES}
+    kept = {table: read_rows(db_path, table) for table in KEPT_TABLES}
     undo_id = create_point(db_path, profile_id, "before_restore", extra={"restored_point": point_id})
 
+    columns, rows = read_rows(snapshot, "global_config")
+    version = [(row[columns.index("value")],) for row in rows if row[columns.index("key")] == "schema_version"]
     _copy_database(snapshot, db_path)
     con = sqlite3.connect(db_path)
     try:
         for table, (columns, rows) in kept.items():
-            if columns is None:
-                continue
-            present = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
-            if not present:
-                continue
-            shared = [c for c in columns if c in present]
-            idx = [columns.index(c) for c in shared]
-            con.execute(f"DELETE FROM {table}")
-            con.executemany(
-                f"INSERT INTO {table} ({', '.join(shared)}) VALUES ({', '.join('?' for _ in shared)})",
-                [tuple(row[i] for i in idx) for row in rows],
-            )
+            if columns is not None:
+                write_rows(con, table, columns, rows)
+        # Le numéro de version suit les tables : sans lui, un point d'une version précédente ne serait pas mis à niveau
+        con.execute("DELETE FROM global_config WHERE key = 'schema_version'")
+        con.executemany("INSERT INTO global_config (key, value) VALUES ('schema_version', ?)", version)
         con.commit()
     finally:
         con.close()

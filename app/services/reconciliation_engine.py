@@ -4,6 +4,7 @@ Extrait de csv_parser.py pour éliminer la dépendance inversée service -> rout
 et servir de brique unifiée au mode Auto-Pilote.
 """
 import json
+import re
 import logging
 import math
 import unicodedata
@@ -204,6 +205,29 @@ def tied_to_other_bank_line(candidate_tx: Transaction, bank_label: Optional[str]
     if not candidate_tx.raw_description or not bank_label:
         return False
     return compute_text_score(candidate_tx.raw_description, bank_label, db=db) == 0
+
+
+# Un achat par carte, un retrait, un chèque ou un prélèvement n'est pas un virement entre deux comptes de l'utilisateur
+_CARD_LABEL = re.compile(r"^\W*(?:(?:PAIEMENT|ACHAT|OPERATION)\s+)?(?:PAR\s+)?(?:CB|CARTE|RETRAIT|CHEQUE|CHQ)\b", re.IGNORECASE)
+_DEBIT_LABEL = re.compile(r"^\W*(?:PRLV|PRELEVEMENT|PRÉLÈVEMENT)\b", re.IGNORECASE)
+
+
+def is_purchase_label(label: Optional[str]) -> bool:
+    return bool(label and (_CARD_LABEL.match(label) or _DEBIT_LABEL.match(label)))
+
+
+def purchase_not_transfer(db: Session, candidate_tx: Transaction, bank_label: Optional[str]) -> bool:
+    """La ligne est un achat, le candidat un virement, et aucun mot ne les relie : seul le montant est le même. Les
+    réunir ferait passer l'argent de l'achat sur l'autre compte. L'échéance d'un prêt, elle, est bien prélevée."""
+    both = candidate_tx.from_account_id is not None and candidate_tx.to_account_id is not None
+    if not (both or candidate_tx.cross_profile_link_id) or not is_purchase_label(bank_label):
+        return False
+    if both and _DEBIT_LABEL.match(bank_label):
+        from app.services.bank_sync.transfer_pairing import _is_loan
+        other = db.query(Account).filter(Account.id == candidate_tx.to_account_id).first()
+        if other and _is_loan(other):
+            return False
+    return not any(compute_text_score(text, bank_label, db=db) for text in (candidate_tx.description, candidate_tx.raw_description))
 
 
 def label_paid_elsewhere(db: Session, candidate_tx: Transaction, bank_label: Optional[str],
@@ -476,17 +500,43 @@ def _can_be_mirror_of(db: Session, cand, target_dt, target_csv_ids: List[str]) -
     un second virement du même montant est pris pour un doublon du premier et manque sur l'un des deux comptes.
     """
     cand_csv = cand.csv_id or ""
+    own_side = {_woob_line_prefix(c) for c in target_csv_ids} - {None}
+    held = {cand_csv, cand.mirror_csv_id or ""}
+    # La ligne que l'opération porte aujourd'hui pour ce compte l'emporte sur le journal, qui garde aussi les anciennes
+    if not held & set(target_csv_ids) and any(_woob_line_prefix(c) in own_side for c in held if not c.startswith("woob_coming_")):
+        return False
     journal = _journal_bank_lines(db, cand.id)
-    known = {csv for csv, _day in journal} | {cand_csv}
+    known = {csv for csv, _day in journal} | held
     if known & set(target_csv_ids):
         return True
     # Une annonce « à venir » ne compte pas : son empreinte peut changer quand la banque confirme l'opération
-    own_prefixes = {_woob_line_prefix(c) for c in target_csv_ids} - {None}
-    if any(_woob_line_prefix(c) in own_prefixes for c in known if not c.startswith("woob_coming_")):
+    if any(_woob_line_prefix(c) in own_side for c in known if not c.startswith("woob_coming_")):
         return False
     if not cand_csv.startswith("woob_"):
         return True
+    # Ce côté n'était qu'annoncé quand l'autre compte a complété le virement : sa ligne confirmée est attendue
+    if any(c.startswith("woob_coming_") and _woob_line_prefix(c) in own_side for c in known):
+        return _days_from_transfer(cand, journal, target_dt) <= tol.EXACT_FORECAST_COMING_DAYS
     return _days_from_transfer(cand, journal, target_dt) <= tol.ALREADY_RECONCILED_BANK_LINE_DAYS
+
+
+def _split_by_undo(db: Session, cand) -> bool:
+    """L'utilisateur a défait le rapprochement de ce virement et la ligne d'un de ses comptes vit maintenant dans une
+    autre opération : le pointer par la ligne de l'autre compte compterait la première deux fois."""
+    if cand.settled or cand.from_account_id is None or cand.to_account_id is None:
+        return False
+    for (raw,) in db.query(AutopilotDecisionLog.raw_snapshot).filter(
+            AutopilotDecisionLog.entity_type == "transaction", AutopilotDecisionLog.entity_id == cand.id,
+            AutopilotDecisionLog.decision_type == "reconciliation",
+            AutopilotDecisionLog.is_undone == True):  # noqa: E712
+        try:
+            line = str((json.loads(raw or "{}").get("bank_tx") or {}).get("csv_id") or "")
+        except (ValueError, AttributeError):
+            continue
+        if line and db.query(Transaction.id).filter(Transaction.id != cand.id,
+                                                    Transaction.carries_line(*bank_line_variants(line))).first():
+            return True
+    return False
 
 
 def _days_from_transfer(cand, journal: List[Tuple[str, Optional[date]]], target_dt) -> int:
@@ -569,7 +619,8 @@ def check_reconciliation(
             target_csv_ids.append(csv_id.replace("woob_coming_", "woob_"))
 
         csv_query = db.query(Transaction).filter(
-            Transaction.csv_id.in_(target_csv_ids),
+            Transaction.not_refused_cross_profile(),
+            Transaction.carries_line(*target_csv_ids),
             Transaction.amount >= abs_amount - epsilon,
             Transaction.amount <= abs_amount + epsilon
         )
@@ -579,13 +630,14 @@ def check_reconciliation(
             csv_query = csv_query.filter(
                 or_(
                     Transaction.id.notin_(matched_ids),
-                    Transaction.type == "transfer",
                     and_(Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None))
                 )
             )
         exact_csv_match = csv_query.first()
         if exact_csv_match:
-            is_already = bool(exact_csv_match.reconciliation_date)
+            # Échéance annoncée puis sautée, que la banque débite quand même : rien n'est encore compté
+            is_already = bool(exact_csv_match.settled or (
+                exact_csv_match.reconciliation_date and not (exact_csv_match.csv_id or "").startswith("woob_coming_")))
             return {
                 "id": exact_csv_match.id,
                 "description": exact_csv_match.description,
@@ -613,7 +665,9 @@ def check_reconciliation(
             start_op_limit_c = tx_date - timedelta(days=tol.ALREADY_RECONCILED_COMING_DAYS)
             end_op_limit_c = tx_date + timedelta(days=tol.ALREADY_RECONCILED_COMING_DAYS)
             recon_query = db.query(Transaction).filter(
+                Transaction.not_refused_cross_profile(),
                 Transaction.reconciliation_date != None,
+                Transaction.is_skipped.isnot(True),  # échéance sautée : rien n'est encore passé
                 Transaction.amount >= abs_amount - epsilon,
                 Transaction.amount <= abs_amount + epsilon,
                 Transaction.date_operation >= start_op_limit_c,
@@ -625,7 +679,9 @@ def check_reconciliation(
             start_op_limit = tx_date - timedelta(days=tol.ALREADY_RECONCILED_DAYS)
             end_op_limit = tx_date + timedelta(days=tol.ALREADY_RECONCILED_DAYS)
             recon_query = db.query(Transaction).filter(
+                Transaction.not_refused_cross_profile(),
                 Transaction.reconciliation_date != None,
+                Transaction.is_skipped.isnot(True),  # échéance sautée : rien n'est encore passé
                 Transaction.amount >= abs_amount - epsilon,
                 Transaction.amount <= abs_amount + epsilon,
                 Transaction.date_operation >= start_op_limit,
@@ -660,8 +716,9 @@ def check_reconciliation(
             recon_query_filtered = recon_query.filter(
                 or_(
                     Transaction.id.notin_(matched_ids),
-                    Transaction.type == "transfer",
-                    and_(Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None))
+                    and_(Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None)),
+                    # Importée d'un fichier, puis complétée dans ce relevé par l'autre compte : sa propre ligne la retrouve
+                    and_(Transaction.id.in_(seen_on_other_accounts or ()), ~Transaction.csv_id.like("woob_%"))
                 )
             )
         else:
@@ -669,8 +726,8 @@ def check_reconciliation(
 
         recon_candidates = [
             c for c in recon_query_filtered.all()
-            if not (c.type == "transfer" or c.category == "Virement interne")
-            or (c.id not in (taken_transfers or ()) and _can_be_mirror_of(db, c, target_dt, target_csv_ids))
+            if not purchase_not_transfer(db, c, bank_label) and (not (c.type == "transfer" or c.category == "Virement interne")
+            or (c.id not in (taken_transfers or ()) and _can_be_mirror_of(db, c, target_dt, target_csv_ids)))
         ]
         recon_match, recon_score, recon_collision = best_scored_tx(recon_candidates, target_dt, bank_label, db=db, is_coming=is_coming)
         if recon_match and recon_score >= 60:
@@ -716,7 +773,8 @@ def check_reconciliation(
             end_op = tx_date + timedelta(days=tol.EXACT_FORECAST_DAYS_AFTER)
 
         op_query = db.query(Transaction).filter(
-            Transaction.reconciliation_date == None,
+            Transaction.not_refused_cross_profile(),
+            or_(Transaction.reconciliation_date == None, Transaction.is_skipped == True),  # noqa: E711,E712
             Transaction.date_operation >= start_op,
             Transaction.date_operation <= end_op,
             Transaction.amount >= abs_amount - epsilon,
@@ -737,7 +795,12 @@ def check_reconciliation(
                     and_(
                         or_(Transaction.type == "transfer", Transaction.category == "Virement interne"),
                         or_(Transaction.from_account_id.is_(None), Transaction.to_account_id.is_(None))
-                    )
+                    ),
+                    # Virement dépointé qui garde la ligne de l'autre compte : celle-ci est sa seconde
+                    and_(Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None),
+                         Transaction.mirror_csv_id.is_(None),
+                         *(~Transaction.csv_id.startswith(f"{side}_", autoescape=True)
+                           for side in {_woob_line_prefix(c) for c in target_csv_ids} - {None}))
                 )
             )
 
@@ -748,6 +811,7 @@ def check_reconciliation(
         label_cache: Dict[str, list] = {}
         gateway_cache: Dict[int, List[str]] = {}
         op_candidates = [c for c in available_op_query.all() if not label_paid_elsewhere(db, c, bank_label, label_cache)
+                         and not purchase_not_transfer(db, c, bank_label) and not _split_by_undo(db, c)
                          and not gateway_label_unrelated(db, c, bank_label, gateway_cache)]
         op_match, op_score, op_collision = best_scored_tx(op_candidates, target_dt, bank_label, db=db, is_coming=is_coming)
         # Opération créée depuis une capture d'achat : son libellé vient des articles, il ne ressemble pas à celui de
@@ -791,6 +855,7 @@ def check_reconciliation(
         end_op = tx_date + timedelta(days=tol.DEVIANT_DAYS)
 
         op_query = db.query(Transaction).filter(
+            Transaction.not_refused_cross_profile(),
             Transaction.reconciliation_date == None,
             Transaction.recurrence_id != None,
             Transaction.date_operation >= start_op,
@@ -909,12 +974,133 @@ def check_reconciliation(
             "collision_detected": collision
         }
 
+    def _find_orphan_half(max_days: int, repeated_from: Set[int]) -> Optional[Dict[str, Any]]:
+        """Autre moitié d'un virement, déjà apportée par un autre compte (« virement orphelin »)."""
+        start_orphan = tx_date - timedelta(days=max_days)
+        end_orphan = tx_date + timedelta(days=max_days)
+
+        raw_num = float(tx_amount)
+        if raw_num < 0:
+            orphan_q = db.query(Transaction).filter(
+                Transaction.cross_profile_link_id.is_(None),  # son autre côté est déjà dans un autre profil
+                Transaction.from_account_id == None,
+                Transaction.to_account_id != None,
+                Transaction.to_account_id != account_id,
+                Transaction.date_operation >= start_orphan,
+                Transaction.date_operation <= end_orphan,
+                Transaction.amount >= abs_amount - epsilon,
+                Transaction.amount <= abs_amount + epsilon
+            )
+        else:
+            orphan_q = db.query(Transaction).filter(
+                Transaction.cross_profile_link_id.is_(None),  # son autre côté est déjà dans un autre profil
+                Transaction.from_account_id != None,
+                Transaction.from_account_id != account_id,
+                Transaction.to_account_id == None,
+                Transaction.date_operation >= start_orphan,
+                Transaction.date_operation <= end_orphan,
+                Transaction.amount >= abs_amount - epsilon,
+                Transaction.amount <= abs_amount + epsilon
+            )
+
+        orphan_q = orphan_q.filter(Transaction.is_skipped.isnot(True))  # échéance sautée : rien n'est passé
+        # Une dépense seulement prévue n'a pas quitté son compte : reliée à cette rentrée, elle passerait pour débitée
+        orphan_q = orphan_q.filter(or_(Transaction.reconciliation_date.isnot(None), Transaction.type == "transfer",
+                                       Transaction.category == "Virement interne"))
+        # Ni une opération seulement annoncée : elle serait pointée par la ligne de l'autre compte avant d'être passée
+        orphan_q = orphan_q.filter(or_(Transaction.csv_id.is_(None), ~Transaction.csv_id.like("woob_coming_%")))
+        if target_csv_ids:
+            orphan_q = orphan_q.filter(
+                or_(
+                    Transaction.csv_id.is_(None),
+                    Transaction.csv_id.in_(target_csv_ids),
+                    Transaction.type == "transfer",
+                    Transaction.category == "Virement interne",
+                    Transaction.from_account_id.is_(None),
+                    Transaction.to_account_id.is_(None)
+                )
+            )
+
+        # Une opération déjà retrouvée dans le relevé n'est plus libre, sauf un second virement du même montant entre
+        # les mêmes comptes, resté une simple dépense (ou un revenu) : sa propre ligne, sur l'autre compte, l'a retrouvé
+        taken = set(matched_ids or ())
+        if repeated_from and not is_coming:
+            other_side = Transaction.from_account_id if is_credit else Transaction.to_account_id
+            near = timedelta(days=tol.TRANSFER_REVIEW_DAYS)
+            taken -= {tx_id for (tx_id,) in db.query(Transaction.id).filter(
+                Transaction.id.in_(seen_on_other_accounts or ()),
+                other_side.in_(repeated_from),
+                Transaction.date_operation >= target_dt - near,
+                Transaction.date_operation <= target_dt + near
+            )}
+        if taken:
+            orphan_q = orphan_q.filter(Transaction.id.notin_(taken))
+
+        # Deux mouvements dont l'un est un achat ne font pas un virement, même au même montant
+        orphans = [c for c in orphan_q.all() if not any(
+            is_purchase_label(label) for label in (bank_label, c.raw_description)) or compute_text_score(c.raw_description, bank_label, db=db)]
+        orphan_match, orphan_score, orphan_collision = best_scored_tx(orphans, target_dt, bank_label, db=db, is_coming=is_coming)
+        if orphan_match:
+            other_acc_id = orphan_match.to_account_id if raw_num < 0 else orphan_match.from_account_id
+            other_acc = db.query(Account).filter(Account.id == other_acc_id).first()
+            other_acc_name = other_acc.name if other_acc else f"Compte #{other_acc_id}"
+
+            return {
+                "id": orphan_match.id,
+                "description": orphan_match.description,
+                "category": orphan_match.category,
+                "type": orphan_match.type,
+                "already_reconciled": False,
+                "is_orphan_transfer_link": True,
+                "orphan_account_id": other_acc_id,
+                "orphan_account_name": other_acc_name,
+                "match_rule": "transfer_link",
+                "score_detail": score_detail(orphan_match, target_dt, bank_label, orphan_score, db=db, is_coming=is_coming),
+                "match_score": orphan_score,
+                "collision_detected": orphan_collision
+            }
+        return None
+
     # Recherche des candidats parmi les prédictions non pointées et les opérations déjà pointées
     unrec_match = _find_unreconciled_prediction()
+    # Virement prévu, alors que l'autre compte a déjà apporté sa moitié à part (dépense ou rentrée isolée) : cette ligne la
+    # complète. Pointer la prévision compterait cette moitié deux fois
+    if unrec_match and account_id and not is_coming and db.query(Transaction.id).filter(
+            Transaction.id == unrec_match["id"], Transaction.csv_id.is_(None),
+            Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None)).first():
+        half = _find_orphan_half(tol.TRANSFER_REVIEW_DAYS, set())
+        if half and db.query(Transaction.id).filter(Transaction.id == half["id"], Transaction.csv_id.like("woob_%"),
+                                                    Transaction.reconciliation_date.isnot(None)).first():
+            return half
+    # Un virement que la ligne de l'autre compte vient de retrouver dans ce relevé attend celle-ci : à score égal, il
+    # passe avant une autre prévision du même montant
+    if unrec_match and seen_on_other_accounts and not is_coming:
+        waiting_q = db.query(Transaction).filter(
+            Transaction.id.in_(seen_on_other_accounts), Transaction.reconciliation_date.is_(None),
+            Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None),
+            Transaction.date_operation >= target_dt - timedelta(days=tol.ALREADY_RECONCILED_BANK_LINE_DAYS),
+            Transaction.date_operation <= target_dt + timedelta(days=tol.ALREADY_RECONCILED_BANK_LINE_DAYS),
+            Transaction.amount >= abs_amount - epsilon, Transaction.amount <= abs_amount + epsilon)
+        if acc_filter is not None:
+            waiting_q = waiting_q.filter(acc_filter)
+        waiting = [c for c in waiting_q.all() if c.id not in (taken_transfers or ())
+                   and not purchase_not_transfer(db, c, bank_label) and not _split_by_undo(db, c)]
+        found, score, collision = best_scored_tx(waiting, target_dt, bank_label, db=db)
+        if found and min(100, score + 15) >= unrec_match.get("match_score", 0):
+            return {"id": found.id, "description": found.description, "category": found.category, "type": found.type,
+                    "already_reconciled": True, "is_mirror_transfer": True, "match_rule": "mirror_transfer",
+                    "score_detail": score_detail(found, target_dt, bank_label, min(100, score + 15), db=db,
+                                                 transfer_bonus=min(100, score + 15) - score),
+                    "match_score": min(100, score + 15), "collision_detected": collision}
     recon_match = _find_already_reconciled()
 
     if unrec_match and recon_match:
-        # Si les deux existent, comparer leurs scores de confiance respectifs.
+        # Si les deux existent, comparer leurs scores de confiance respectifs. Presque à égalité, un virement dont l'autre compte
+        # a déjà passé passe avant une autre prévision : cette ligne est son second côté
+        both_known = recon_match.get("is_mirror_transfer") and db.query(Transaction.id).filter(
+            Transaction.id == recon_match["id"], Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None)).first()
+        if both_known and recon_match.get("match_score", 0) + 15 >= unrec_match.get("match_score", 0):
+            return recon_match
         if unrec_match.get("match_score", 0) >= recon_match.get("match_score", 0):
             return unrec_match
         else:
@@ -934,6 +1120,7 @@ def check_reconciliation(
     start_mirror = tx_date - timedelta(days=tol.TRANSFER_DAYS)
     end_mirror = tx_date + timedelta(days=tol.TRANSFER_DAYS)
     base_mirror_query = db.query(Transaction).filter(
+        Transaction.not_refused_cross_profile(),
         Transaction.date_operation >= start_mirror,
         Transaction.date_operation <= end_mirror,
         Transaction.amount >= abs_amount - epsilon,
@@ -950,19 +1137,20 @@ def check_reconciliation(
         mirror_candidates = base_mirror_query.filter(
             or_(
                 Transaction.id.in_(matched_ids),
-                Transaction.reconciliation_date.isnot(None)
+                and_(Transaction.reconciliation_date.isnot(None), Transaction.is_skipped.isnot(True))
             )
         ).all()
     else:
         mirror_candidates = base_mirror_query.filter(
-            Transaction.reconciliation_date.isnot(None)
+            Transaction.reconciliation_date.isnot(None), Transaction.is_skipped.isnot(True)
         ).all()
 
     # Comptes d'où vient un virement du même montant, déjà complet : cette ligne peut être le second côté d'un autre
     repeated_from: Set[int] = set()
     if mirror_candidates:
         accepted = [c for c in mirror_candidates if c.id not in (taken_transfers or ())
-                    and _can_be_mirror_of(db, c, target_dt, target_csv_ids)]
+                    and _can_be_mirror_of(db, c, target_dt, target_csv_ids) and not purchase_not_transfer(db, c, bank_label)
+                    and not _split_by_undo(db, c)]
         repeated_from = {acc for c in mirror_candidates if c not in accepted
                          for acc in (c.from_account_id, c.to_account_id) if acc and acc != account_id}
         mirror_candidates = accepted
@@ -991,80 +1179,10 @@ def check_reconciliation(
                 "collision_detected": mirror_collision
             }
 
-    # 3. Recherche d'un virement orphelin inter-comptes (Auto-linking)
-    if account_id:
-        start_orphan = tx_date - timedelta(days=tol.TRANSFER_DAYS)
-        end_orphan = tx_date + timedelta(days=tol.TRANSFER_DAYS)
-
-        raw_num = float(tx_amount)
-        if raw_num < 0:
-            orphan_q = db.query(Transaction).filter(
-                Transaction.from_account_id == None,
-                Transaction.to_account_id != None,
-                Transaction.to_account_id != account_id,
-                Transaction.date_operation >= start_orphan,
-                Transaction.date_operation <= end_orphan,
-                Transaction.amount >= abs_amount - epsilon,
-                Transaction.amount <= abs_amount + epsilon
-            )
-        else:
-            orphan_q = db.query(Transaction).filter(
-                Transaction.from_account_id != None,
-                Transaction.from_account_id != account_id,
-                Transaction.to_account_id == None,
-                Transaction.date_operation >= start_orphan,
-                Transaction.date_operation <= end_orphan,
-                Transaction.amount >= abs_amount - epsilon,
-                Transaction.amount <= abs_amount + epsilon
-            )
-
-        if target_csv_ids:
-            orphan_q = orphan_q.filter(
-                or_(
-                    Transaction.csv_id.is_(None),
-                    Transaction.csv_id.in_(target_csv_ids),
-                    Transaction.type == "transfer",
-                    Transaction.category == "Virement interne",
-                    Transaction.from_account_id.is_(None),
-                    Transaction.to_account_id.is_(None)
-                )
-            )
-
-        # Une opération déjà retrouvée dans le relevé n'est plus libre, sauf un second virement du même montant entre
-        # les mêmes comptes, resté une simple dépense (ou un revenu) : sa propre ligne, sur l'autre compte, l'a retrouvé
-        taken = set(matched_ids or ())
-        if repeated_from and not is_coming:
-            other_side = Transaction.from_account_id if is_credit else Transaction.to_account_id
-            near = timedelta(days=tol.TRANSFER_REVIEW_DAYS)
-            taken -= {tx_id for (tx_id,) in db.query(Transaction.id).filter(
-                Transaction.id.in_(seen_on_other_accounts or ()),
-                other_side.in_(repeated_from),
-                Transaction.date_operation >= target_dt - near,
-                Transaction.date_operation <= target_dt + near
-            )}
-        if taken:
-            orphan_q = orphan_q.filter(Transaction.id.notin_(taken))
-
-        orphan_match, orphan_score, orphan_collision = best_scored_tx(orphan_q.all(), target_dt, bank_label, db=db, is_coming=is_coming)
-        if orphan_match:
-            other_acc_id = orphan_match.to_account_id if raw_num < 0 else orphan_match.from_account_id
-            other_acc = db.query(Account).filter(Account.id == other_acc_id).first()
-            other_acc_name = other_acc.name if other_acc else f"Compte #{other_acc_id}"
-
-            return {
-                "id": orphan_match.id,
-                "description": orphan_match.description,
-                "category": orphan_match.category,
-                "type": orphan_match.type,
-                "already_reconciled": False,
-                "is_orphan_transfer_link": True,
-                "orphan_account_id": other_acc_id,
-                "orphan_account_name": other_acc_name,
-                "match_rule": "transfer_link",
-                "score_detail": score_detail(orphan_match, target_dt, bank_label, orphan_score, db=db, is_coming=is_coming),
-                "match_score": orphan_score,
-                "collision_detected": orphan_collision
-            }
+    # 3. Recherche d'un virement orphelin inter-comptes (Auto-linking). Jamais sur une simple annonce : relier les deux
+    # comptes compterait tout de suite un mouvement qui n'est pas passé, et que la banque confirme parfois autrement
+    if account_id and not is_coming:
+        return _find_orphan_half(tol.TRANSFER_DAYS, repeated_from)
 
     return None
 
@@ -1109,6 +1227,8 @@ def reserve_exact_amount_matches(
         if rec_info and rec_info.get("id"):
             results[i] = rec_info
             matched_ids.add(rec_info["id"])
+            if taken_transfers is not None and not rec_info.get("already_reconciled"):
+                taken_transfers.add(rec_info["id"])
 
 
 def reserve_deviant_matches(
@@ -1247,7 +1367,9 @@ def match_statement_lines(
     excluded_by_csv = excluded_by_csv or {}
     # Le relevé passe compte par compte : ce qui est déjà pris et ne l'a pas été par ce compte vient des autres
     seen_elsewhere = set(matched_ids) - (taken_transfers or set())
-    scope = {"taken_transfers": taken_transfers, "seen_on_other_accounts": seen_elsewhere}
+    # Un virement n'a qu'une ligne par compte : celui qu'une ligne d'ici vient de prendre n'est plus libre pour une autre
+    claimed = set(taken_transfers or ())
+    scope = {"taken_transfers": claimed, "seen_on_other_accounts": seen_elsewhere}
     bank_label = lambda line: line.get("raw_description") or line.get("description")
 
     for i, line in enumerate(lines):
@@ -1300,6 +1422,7 @@ def match_statement_lines(
                 if r and r.get("match_rule") == "exact_amount" and not (r.get("score_detail") or {}).get("text")]
     for i in textless:
         matched_ids.discard(results[i]["id"])
+        claimed.discard(results[i]["id"])
         results[i] = None
     reserve_deviant_matches(db, lines, results, matched_ids, account_id, is_coming=is_coming,
                             excluded_by_csv=excluded_by_csv, **scope)
@@ -1330,7 +1453,7 @@ def match_statement_lines(
                     bank_label=bank_label(line),
                     csv_id=csv_id,
                     exact_only=False,
-                    taken_transfers=taken,
+                    taken_transfers=taken | {r["id"] for r in results if r and not r.get("already_reconciled")},
                     seen_on_other_accounts=seen_elsewhere
                 )
             except Exception as err:

@@ -39,11 +39,9 @@ _AI_CANCEL_REQUESTED: Dict[str, bool] = {}
 def _resolve_profile_id(profile_id: Optional[str] = None) -> str:
     if profile_id:
         return profile_id
-    try:
-        from app.profile_manager import get_active_profile
-        return get_active_profile()["id"]
-    except Exception:
-        return "default"
+    # Profil supprimé entre-temps : une erreur, jamais le profil par défaut (son PIN n'a pas été vérifié)
+    from app.profile_manager import get_active_profile
+    return get_active_profile()["id"]
 
 def _get_default_status() -> Dict[str, Any]:
     return {

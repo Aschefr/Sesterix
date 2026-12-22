@@ -790,7 +790,7 @@ def generate_csv_export_link_tool(
     end_date = end_date or kwargs.get("date_max")
     account_id = kwargs.get("account_id")
     
-    query = db.query(Transaction)
+    query = db.query(Transaction).filter(Transaction.counted_cross_profile())
     if account_id:
         try:
             acc = int(account_id)

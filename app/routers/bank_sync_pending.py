@@ -94,7 +94,7 @@ def get_last_statement_endpoint(conn_id: Optional[int] = None, db: Session = Dep
                         tx["db_category"] = db_t.category
                         snapshot_modified = True
                 elif tx.get("csv_id"):
-                    db_t = db.query(Transaction).filter(Transaction.csv_id == tx["csv_id"]).first()
+                    db_t = db.query(Transaction).filter(Transaction.carries_line(tx["csv_id"])).first()
                     if db_t and db_t.category:
                         tx["category"] = db_t.category
                         tx["db_category"] = db_t.category
@@ -217,6 +217,7 @@ def reconcile_single_matched_transaction(tx_id: int, db: Session = Depends(get_d
         raise HTTPException(status_code=404, detail="Transaction introuvable")
 
     before_snap = snapshot_entity(tx)
+    tx.seen_by_bank()
     tx.reconciliation_date = date.today()
     db.commit()
     db.refresh(tx)
@@ -245,6 +246,7 @@ def reconcile_all_matched_pending(db: Session = Depends(get_db)):
         tx = db.query(Transaction).filter(Transaction.id == tx_id).first()
         if tx and not tx.reconciliation_date:
             before_snap = snapshot_entity(tx)
+            tx.seen_by_bank()
             tx.reconciliation_date = date.today()
             if match_info.get("category"):
                 tx.category = match_info["category"]
@@ -396,11 +398,12 @@ def link_ghost_to_transaction(data: Dict[str, Any], db: Session = Depends(get_db
     else:
         recon_date_val = date.today()
 
+    tx.seen_by_bank(not is_coming)
     tx.reconciliation_date = recon_date_val
 
     # Si un csv_id est présent sur le ghost et que la transaction n'en a pas encore, l'assigner
     if csv_id and not tx.csv_id:
-        existing_with_csv = db.query(Transaction).filter(Transaction.csv_id == csv_id).first()
+        existing_with_csv = db.query(Transaction).filter(Transaction.carries_line(csv_id)).first()
         if not existing_with_csv:
             tx.csv_id = csv_id
 

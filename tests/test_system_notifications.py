@@ -290,11 +290,17 @@ def test_web_push_crypto_roundtrip_ssrf_and_dispatch(isolated_profile):
         def __init__(self, status_code: int):
             self.status_code = status_code
 
-    def _fake_post(self, url, content=None, headers=None):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    def _fake_post(self, _method, url, content=None, headers=None):
         sent_calls.append((url, content, headers))
         return _FakeResp(201)
 
-    with patch("app.services.web_push.httpx.Client.post", new=_fake_post):
+    with patch("app.services.web_push.httpx.Client.stream", new=_fake_post):
         web_push.dispatch_push_for_kinds(get_engine(pid), ["budget", "bank_sync"])
 
     assert len(sent_calls) == 1  # budget filtré, seul bank_sync envoyé
@@ -305,10 +311,10 @@ def test_web_push_crypto_roundtrip_ssrf_and_dispatch(isolated_profile):
     assert decoded == system_notifications.neutral_notification_payload("bank_sync", "en")
 
     # Une réponse 410 Gone supprime automatiquement l'abonnement périmé
-    def _gone_post(self, url, content=None, headers=None):
+    def _gone_post(self, _method, url, content=None, headers=None):
         return _FakeResp(410)
 
-    with patch("app.services.web_push.httpx.Client.post", new=_gone_post):
+    with patch("app.services.web_push.httpx.Client.stream", new=_gone_post):
         web_push.dispatch_push_for_kinds(get_engine(pid), ["bank_sync"])
 
     st_after = client.get(f"/api/notifications/push/status?endpoint={endpoint}", headers=headers)

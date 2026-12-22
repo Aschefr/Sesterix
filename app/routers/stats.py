@@ -643,7 +643,8 @@ def get_categories_by_month(months: int = 12, reconciled: str = "all", year: int
             ))
 
     txs = query.filter(
-        (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
+        (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
+        Transaction.counted_cross_profile()
     ).all()
 
     # Group: {type: {category: {month_key: amount}}}

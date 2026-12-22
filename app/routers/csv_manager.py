@@ -1,6 +1,7 @@
 import logging
 from io import StringIO, BytesIO
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Form, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from fastapi.responses import StreamingResponse
 
@@ -8,7 +9,7 @@ from app.database import get_db
 from app.models import Transaction, Account, Category, RecurrenceTemplate
 from app.services import stats_cache
 from app.utils.csv_formula import neutralize_formula, restore_formula_text
-from app.utils.uploads import read_upload
+from app.utils.uploads import check_workbook, read_upload
 from app.services.csv_parser import (
     detect_multi_account_sections,
     extract_all_sections_parsed
@@ -290,7 +291,8 @@ def update_imported_attachments(data: dict, db: Session = Depends(get_db)):
 @router.get("/export")
 def export_csv(db: Session = Depends(get_db), cols: str = Query(None, description="Comma-separated list of columns to export")):
     import pandas as pd
-    txs = db.query(Transaction).order_by(Transaction.date_operation.asc()).all()
+    # Le fichier n'a pas de colonne pour un virement refusé ou en attente : réimporté, il compterait
+    txs = db.query(Transaction).filter(Transaction.counted_cross_profile()).order_by(Transaction.date_operation.asc()).all()
     accounts = {acc.id: acc.name for acc in db.query(Account).all()}
     
     data = []
@@ -340,6 +342,7 @@ def parse_file_to_raw_data(filename: str, content: bytes) -> list:
     import csv
 
     if filename.lower().endswith(('.xlsx', '.xls')):
+        check_workbook(content)
         sheets_dict = pd.read_excel(BytesIO(content), sheet_name=None, dtype=str, header=None)
         if not sheets_dict:
             return []
@@ -419,7 +422,7 @@ async def inspect_file(
     db: Session = Depends(get_db)
 ):
     content = await read_upload(file)
-    raw_data = parse_file_to_raw_data(file.filename, content)
+    raw_data = await run_in_threadpool(parse_file_to_raw_data, file.filename, content)
     
     account_name = ""
     account_type = ""
@@ -443,7 +446,7 @@ async def import_to_pending(
     from app.services.bank_sync_scheduler import save_pending_sync_data, CSV_IMPORT_CONN_ID
 
     content = await read_upload(file)
-    raw_data = parse_file_to_raw_data(file.filename, content)
+    raw_data = await run_in_threadpool(parse_file_to_raw_data, file.filename, content)
 
     accounts_out = extract_all_sections_parsed(
         raw_data=raw_data,
@@ -587,6 +590,7 @@ async def save_batch(data: dict, request: Request, db: Session = Depends(get_db)
             existing_tx = db.query(Transaction).filter(Transaction.id == tx['matched_db_id']).first()
             if existing_tx:
                 before_snap = snapshot_entity(existing_tx)
+                existing_tx.seen_by_bank()
                 existing_tx.reconciliation_date = pd.to_datetime(tx['date_operation']).date()
                 if account_id:
                     if float(tx['amount']) < 0 and not existing_tx.from_account_id:
@@ -667,9 +671,10 @@ async def upload_attachments(files: List[UploadFile] = File(...), relative_paths
         unique_filename = f"{uuid.uuid4().hex[:8]}_{os.path.basename(filename)}"
         dst_path = os.path.join(uploads_dir, unique_filename)
         
+        content = await read_upload(file)
         with open(dst_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-            
+            buffer.write(content)
+
         saved_files[rel_path] = f"uploads/{unique_filename}"
         
     return {"saved": saved_files}

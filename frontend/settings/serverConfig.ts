@@ -1,6 +1,7 @@
 import {handleSystemBack, type SystemBackStep} from '../layout/systemBack';
 import {startEdgeSwipeBack} from '../layout/edgeSwipeBack';
 import {api as localApi} from '../common/api';
+import {forgetBankSecretsOfServer} from '../common/bankCaches';
 import {forgetSystemNotificationsOnDevice} from '../notifications/systemNotifications';
 export interface FoundServer {ip: string; port: string; name: string; version: string}
 export interface CfAccessCredentials {clientId: string; clientSecret: string}
@@ -111,6 +112,7 @@ export const ServerConfig = {
         if (previous && originOf(previous) !== originOf(url)) {
             localStorage.removeItem('omni_session_tokens');
             localStorage.removeItem('omni_session_token');
+            forgetBankSecretsOfServer();
         }
         if (cfCreds) {
             if (typeof API !== 'undefined' && API.setCfAccessCredentials) API.setCfAccessCredentials(cfCreds.clientId, cfCreds.clientSecret, url);

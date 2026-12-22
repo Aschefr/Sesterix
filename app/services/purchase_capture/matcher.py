@@ -161,7 +161,7 @@ def match_orders(db: Session, reading: Dict[str, Any], capture: str, today: Opti
                 continue
         delivered = [group["date"] for group in groups if group["date"] and group.get("dated", True)]
         when = max(delivered) if delivered else order["order_date"]
-        around = when if delivered or not when else max(when, min(today, when + timedelta(days=UNDATED_DAYS)))
+        around = when if delivered or not when else max(when, when + min(today - when, timedelta(days=UNDATED_DAYS)))
         rows = _search(db, order["total"], around, order["order_date"], shop, used, today) if when else []
         cards.append(settle("order", order, order["total"], when, all_items, rows) if rows
                      else card("order", order, "not_found", order["total"], when, all_items))

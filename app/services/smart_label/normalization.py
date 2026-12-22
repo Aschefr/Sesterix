@@ -118,7 +118,7 @@ def is_probable_income_label(raw_label: str) -> bool:
     """Détecte par heuristique regex si un libellé bancaire brut correspond vraisemblablement à une recette."""
     if not raw_label:
         return False
-    return bool(_INCOME_LABEL_REGEX.search(str(raw_label)))
+    return bool(_INCOME_LABEL_REGEX.search(str(raw_label)[:500]))
 
 
 # Table d'expansion des acronymes bancaires et institutionnels courants

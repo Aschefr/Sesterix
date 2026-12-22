@@ -567,7 +567,7 @@ def _clean_str(val, default=None) -> Optional[str]:
     if val is None:
         return default
     s = str(val).strip()
-    if not s or s in ("NotLoaded", "NotAvailable", "<NotLoaded>"):
+    if not s or s in ("NotLoaded", "NotAvailable", "<NotLoaded>", "Not loaded", "Not available"):
         return default
     return s
 

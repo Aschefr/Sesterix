@@ -10,7 +10,7 @@ from sqlalchemy.engine import Engine, Connection
 
 logger = logging.getLogger(__name__)
 
-TARGET_SCHEMA_VERSION = 39
+TARGET_SCHEMA_VERSION = 41
 
 
 @dataclass

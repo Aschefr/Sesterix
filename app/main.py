@@ -8,7 +8,7 @@ from fastapi import FastAPI, UploadFile, File
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
-from app.database import engine, Base, DATA_DIR
+from app.database import Base, DATA_DIR
 from app.init_data import init_db, init_all_profiles_db
 import app.models # Important: load models before create_all
 
@@ -34,8 +34,9 @@ from fastapi.middleware.cors import CORSMiddleware
 async def lifespan(app: FastAPI):
     """Cycle de vie de l'application : initialisation au démarrage et nettoyage à l'arrêt."""
     # ── Startup ──
-    from app.profile_manager import ensure_profiles_initialized
+    from app.profile_manager import clean_folders_set_aside, ensure_profiles_initialized
     ensure_profiles_initialized()
+    clean_folders_set_aside()
     init_all_profiles_db()
     from app.routers.auto_backup import start_scheduler
     start_scheduler()
@@ -423,6 +424,19 @@ def _is_allowed_write_origin(origin: str, headers) -> bool:
 _BANK_STREAM = _re.compile(r"^/api/bank-sync/connections/[^/]+/(?:test|sync)-stream/?$")
 
 
+def _opened_by_the_app(headers) -> bool:
+    """Lecture sans en-tête Origin : le navigateur dit d'où elle part (Sec-Fetch-Site), sauf vers une adresse http
+    du réseau local ; là, c'est la page d'origine (Referer) qui doit être la nôtre. Une autre page peut la taire,
+    pas la remplacer."""
+    if "text/event-stream" not in headers.get("accept", ""):
+        return False
+    site = headers.get("sec-fetch-site")
+    if site is not None:
+        return site == "same-origin"
+    referer = _urlsplit(headers.get("referer", ""))
+    return bool(referer.hostname) and _is_allowed_write_origin(f"{referer.scheme}://{referer.netloc}", headers)
+
+
 class CrossSiteWriteGuard:
     """Refuse les écritures envoyées par une page d'un autre site (en-tête Origin étranger)."""
     def __init__(self, app):
@@ -435,8 +449,7 @@ class CrossSiteWriteGuard:
             return
         headers = Headers(scope=scope)
         origin = headers.get("origin")
-        if starts_statement and origin is None and (
-                headers.get("sec-fetch-site") == "cross-site" or "text/event-stream" not in headers.get("accept", "")):
+        if starts_statement and origin is None and not _opened_by_the_app(headers):
             origin = "null"  # image, lien ou script d'une autre page, pas le flux ouvert par l'appli
         if origin is None or _is_allowed_write_origin(origin.strip(), headers):
             await self.app(scope, receive, send)
@@ -484,6 +497,9 @@ async def pin_session_guard(request, call_next):
                 content={"detail": "Ce profil n'existe plus.", "code": "profile_unknown", "profile_id": pid},
             )
         pid = None
+    if not is_public:
+        # Fixé une fois pour toute la requête : le profil par défaut pouvait changer entre le contrôle du PIN et la lecture
+        pid = pid or get_active_profile()["id"]
 
     with profile_scope(pid):
         if not is_public:

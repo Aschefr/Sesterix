@@ -93,6 +93,10 @@ def enable_shared_mode(req: SharedModeRequest, db: Session = Depends(get_db)):
         real_target, real_source = os.path.realpath(target_dir), os.path.realpath(source_dir)
         if not os.path.isabs(target_dir) or real_target.startswith(real_source + os.sep):
             raise HTTPException(status_code=400, detail="Choisissez un dossier complet, en dehors du dossier de données actuel.")
+        # Ce dossier est ouvert à tous les comptes de Windows, et ses copies y sont remplacées
+        if os.path.isdir(target_dir) and os.listdir(target_dir) and not any(
+                os.path.isfile(os.path.join(target_dir, name)) for name in (DB_FILE, LEGACY_DB_FILE, 'profiles.json')):
+            raise HTTPException(status_code=400, detail="Ce dossier contient déjà d'autres fichiers : choisissez un dossier vide ou nouveau.")
     else:
         target_dir = pd
 

@@ -60,7 +60,7 @@ CONFIG_DEFAULTS = {
 @router.get("/")
 def get_all_config(db: Session = Depends(get_db)):
     configs = db.query(GlobalConfig).all()
-    res = {c.key: c.value for c in configs if c.key not in RESTRICTED_CONFIG_KEYS}
+    res = {c.key: c.value for c in configs if c.key not in RESTRICTED_CONFIG_KEYS and not _is_vault_key(c.key)}
     for k, v in CONFIG_DEFAULTS.items():
         if k not in res:
             res[k] = v
@@ -70,6 +70,13 @@ def get_all_config(db: Session = Depends(get_db)):
     return res
 
 RESTRICTED_CONFIG_KEYS = {"license_key", "license_email", "license_contract_version", "license_contract_accepted_at"}
+
+
+def _is_vault_key(key: str) -> bool:
+    """Identifiants bancaires chiffrés : ni lus ni écrits par les réglages. Les remplacer ouvrait la session bancaire
+    enregistrée avec un autre mot de passe maître."""
+    return key.lower().startswith("bank_vault_")
+
 
 @router.post("/")
 def set_config(data: Dict[str, str], db: Session = Depends(get_db)):
@@ -81,6 +88,8 @@ def set_config(data: Dict[str, str], db: Session = Depends(get_db)):
     if str(data.get("enable_org_mode", "")).lower() == "true" and not license_service.is_license_active(db):
         raise HTTPException(status_code=403, detail="Le mode Organisation nécessite une licence valable.")
     for key, value in data.items():
+        if _is_vault_key(key):
+            continue
         conf = db.query(GlobalConfig).filter(GlobalConfig.key == key).first()
         if conf:
             conf.value = str(value)

@@ -92,6 +92,9 @@ def sanitize_text(text: str) -> str:
     if not text or not isinstance(text, str):
         return ""
 
+    # Texte d'une erreur, parfois celui d'un fichier entier : le début et la fin suffisent, et le masquage reste rapide
+    if len(text) > MAX_LOG_CHARS:
+        text = f"{text[:MAX_LOG_CHARS // 2]}\n[…]\n{text[-MAX_LOG_CHARS // 2:]}"
     sanitized = text
 
     # 1. Mask User Home Directory paths
@@ -108,7 +111,7 @@ def sanitize_text(text: str) -> str:
     sanitized = re.sub(r'\b(https?://[^\s/?#\'"<>]+)[/?#][^\s\'"<>)]*', r'\1/[…]', sanitized)
 
     # 2. Mask Emails
-    sanitized = re.sub(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', r'[EMAIL]', sanitized)
+    sanitized = re.sub(r'[a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,255}\.[a-zA-Z]{2,}', r'[EMAIL]', sanitized)
 
     # 3. Mask IP addresses (IPv4)
     sanitized = re.sub(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', r'[IP]', sanitized)
@@ -118,7 +121,7 @@ def sanitize_text(text: str) -> str:
     sanitized = re.sub(r'(?<![\w.])\d{8,}(?![\w.])', r'[NUMBER]', sanitized)
 
     # Amounts in euros (simulator, statement logs): "4321.09 €", "-1 250,75 €", "12.50 EUR"
-    sanitized = re.sub(r'-?\d(?:[\d \u00a0\u202f]*\d)?(?:[.,]\d+)?[ \u00a0\u202f]?(?:€|EUR\b)', r'[AMOUNT]', sanitized)
+    sanitized = re.sub(r'-?\d(?:[\d \u00a0\u202f]{0,30}\d)?(?:[.,]\d+)?[ \u00a0\u202f]?(?:€|EUR\b)', r'[AMOUNT]', sanitized)
 
     # 5. Mask Passwords / Keys / Tokens in query strings or JSON
     sanitized = re.sub(r'(?i)(password|master_password|secret|token|api_key|auth)=[^&\s]+', r'\1=***', sanitized)

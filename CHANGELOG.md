@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Security: third part of the review. A profile's PIN is now enforced in the last cases where it could still be bypassed, including while another profile is being deleted. Updating is recommended, especially when several people share the same Sesterix
+- Balances: a refused transfer between profiles can no longer absorb a real bank operation, which then went missing from the balance. The operations hidden this way come back on their own after the update. A transfer still waiting for an answer is accepted when the bank confirms it. Refused or pending transfers also no longer appear in the monthly table, the CSV export and the assistant's figures
+- Balances: a transfer between two accounts now keeps the bank lines of both accounts. It can no longer be counted twice, or go missing on one side, when the two lines arrive on different days or after an undo. A purchase no longer settles a transfer of the same amount, and two identical purchases on the same day are both counted. A skipped occurrence that the bank debits anyway is counted again, and correcting a wrongly linked transfer gives its line back to the other account
+- Deleting a profile: nothing is erased while one of its files is still in use, and nothing is left behind afterwards. Deleting a profile also turns off Windows Hello for it
+- Backups: when the database of one profile is damaged in a backup of all profiles, that profile keeps its current data and the others are restored. A backup of all profiles made by an earlier version opens without a restart, so does a restore point made before the update, and a damaged archive is refused before anything is replaced. A protected profile whose database is damaged can still be opened, to restore a backup into it. Restoring keeps the devices that receive notifications today, and is refused when the disk does not have enough room
+- Bank vault: background statements count wrong master passwords like the unlock window does, and changing server erases the bank data kept by the device
+- Excel statements: a workbook too large to be a statement is refused with a clear message instead of blocking the server
+- Shared folder: a custom folder must be new, empty or already used by Sesterix, so that other files are never touched
+
 ## [1.23.3] - 2026-12-22
 
 - Security: second part of the review. Text that comes from outside (bank labels, statement files, receipts, assistant replies) can no longer block the server, load an image from another site or imitate a card of the assistant. Another website open in the browser can no longer start a bank statement

@@ -230,8 +230,9 @@ def send_web_push(
         "Urgency": urgency,
     }
     with httpx.Client(timeout=10.0) as client:
-        resp = client.post(endpoint, content=encrypted, headers=headers)
-    return resp.status_code
+        # Réponse jamais lue : l'adresse vient de l'abonnement, elle pourrait envoyer sans fin
+        with client.stream("POST", endpoint, content=encrypted, headers=headers) as resp:
+            return resp.status_code
 
 
 def _parse_sub_categories(raw_json: Optional[str]) -> List[str]:

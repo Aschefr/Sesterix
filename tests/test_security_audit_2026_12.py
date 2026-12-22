@@ -144,10 +144,16 @@ def test_statement_import_never_copies_a_server_file(isolated_data):
     assert not [n for _r, _d, names in os.walk(pm.get_profile_uploads_dir()) for n in names if "profiles.json" in n]
 
 
+def _database() -> bytes:
+    """Base Sesterix valide, prise au profil d'origine."""
+    with zipfile.ZipFile(io.BytesIO(_download(TestClient(app)))) as z:
+        return z.read(pm.profile_paths(pm.get_profile("default"))[0])
+
+
 def test_restored_profile_cannot_point_at_a_protected_one(setup):
     sid = setup["secret_id"]
     evil = {"id": "p_evil", "name": "x", "db_path": f"profiles/{sid}/sesterix.db", "uploads_dir": f"profiles/{sid}/uploads"}
-    assert _restore(TestClient(app), _zip({}, [evil])).status_code == 200
+    assert _restore(TestClient(app), _zip({"profiles/p_evil/sesterix.db": _database()}, [evil])).status_code == 200
     assert sid not in pm.get_profile("p_evil")["db_path"] + pm.get_profile("p_evil")["uploads_dir"]
     assert sid not in pm.get_profile_db_path("p_evil")
 
@@ -155,7 +161,7 @@ def test_restored_profile_cannot_point_at_a_protected_one(setup):
 def test_restore_ignores_files_of_unlisted_profiles(setup, isolated_data):
     sid = setup["secret_id"]
     archive = _zip({f"profiles/{sid}/uploads/marker.txt": "pirate", "phone_devices.json": "{}",
-                    "uploads/marker.txt": "restauré"}, [{"id": "default", "name": "D"}])
+                    "uploads/marker.txt": "restauré", "sesterix.db": _database()}, [{"id": "default", "name": "D"}])
     assert _restore(TestClient(app), archive).status_code == 200
     assert _marker(sid) == "secret-v1"
     assert _marker("default") == "restauré"

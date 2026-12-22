@@ -47,10 +47,6 @@ class TransactionBase(BaseModel):
     is_skipped: Optional[bool] = False
     original_amount: Optional[float] = None
     original_currency: Optional[str] = None
-    cross_profile_link_id: Optional[str] = None
-    cross_profile_id: Optional[str] = None
-    cross_profile_label: Optional[str] = None
-    cross_profile_status: Optional[str] = None
     needs_review: Optional[bool] = False
     confidence_score: Optional[float] = None
 
@@ -77,10 +73,6 @@ class TransactionUpdate(BaseModel):
     is_skipped: Optional[bool] = None
     original_amount: Optional[float] = None
     original_currency: Optional[str] = None
-    cross_profile_link_id: Optional[str] = None
-    cross_profile_id: Optional[str] = None
-    cross_profile_label: Optional[str] = None
-    cross_profile_status: Optional[str] = None
     needs_review: Optional[bool] = None
     confidence_score: Optional[float] = None
     attachments: Optional[str] = None
@@ -113,6 +105,11 @@ class CrossProfileValidationRequest(BaseModel):
 
 class TransactionOut(TransactionBase):
     id: int
+    # Virement entre profils : lus seulement, jamais fournis par le client
+    cross_profile_link_id: Optional[str] = None
+    cross_profile_id: Optional[str] = None
+    cross_profile_label: Optional[str] = None
+    cross_profile_status: Optional[str] = None
     csv_id: Optional[str] = None
     action_id: Optional[int] = None
 
@@ -234,7 +231,7 @@ class ChatRegenerateContext(BaseModel):
     instruction: Optional[str] = None  # Optional user instruction to orient the summary
 
 class ChatSendMessage(BaseModel):
-    content: str
+    content: str = Field(max_length=200_000)
     lang: str = "fr"
     role: Optional[str] = None
     update_last_assistant: Optional[bool] = False
@@ -242,7 +239,7 @@ class ChatSendMessage(BaseModel):
     user_name: Optional[str] = None
 
 class ChatMessageUpdate(BaseModel):
-    content: str
+    content: str = Field(max_length=200_000)
     lang: str = "fr"
 
 class ChatMessageVariantSwitch(BaseModel):

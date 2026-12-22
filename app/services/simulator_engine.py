@@ -1043,7 +1043,8 @@ def run_simulation(
             Transaction.type == "transfer",
             Transaction.date_operation >= twelve_months_ago,
             Transaction.date_operation < current_month_start,
-            (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
+            (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
+            Transaction.counted_cross_profile()
         ).all():
             month_key = t.date_operation.month
             if t.to_account_id in target_acc_ids and t.from_account_id not in target_acc_ids:

@@ -1,5 +1,6 @@
-from sqlalchemy import UniqueConstraint, Column, Integer, String, Float, Boolean, Date, ForeignKey, DateTime, Text, Index, CheckConstraint, and_, or_
-from sqlalchemy.orm import relationship
+import json
+from sqlalchemy import event, func, inspect, UniqueConstraint, Column, Integer, String, Float, Boolean, Date, ForeignKey, DateTime, Text, Index, CheckConstraint, and_, or_
+from sqlalchemy.orm import Session, relationship
 from datetime import datetime, timezone
 from app.database import Base
 from app.services.recurrence_schedule import MonthList
@@ -35,13 +36,68 @@ class Transaction(Base):
         return or_(status.is_(None), status == "accepted",
                    and_(status != "pending", cls.from_account_id.isnot(None)))
 
+    @classmethod
+    def carries_line(cls, *csv_ids):
+        """Filtre : l'opération porte l'une de ces lignes de la banque, d'un côté ou de l'autre."""
+        return or_(cls.csv_id.in_(csv_ids), cls.mirror_csv_id.in_(csv_ids))
+
+    @staticmethod
+    def carried_lines(db, *conditions) -> set:
+        """Toutes les lignes de la banque portées par les opérations qui remplissent ces conditions."""
+        rows = db.query(Transaction.csv_id, Transaction.mirror_csv_id).filter(*conditions).all()
+        return {line for row in rows for line in row if line}
+
+    @property
+    def settled(self) -> bool:
+        """Passée à la banque. Une échéance sautée porte aussi une date de pointage, mais rien n'est passé."""
+        return self.reconciliation_date is not None and not self.is_skipped
+
+    def hold_line(self, csv_id) -> None:
+        """Retient cette ligne de la banque : la première, sinon la seconde d'un virement entre deux comptes. Une ligne
+        annoncée laisse sa place à la ligne confirmée du même compte."""
+        if not csv_id or csv_id in (self.csv_id, self.mirror_csv_id):
+            return
+        same_side = lambda held: (held or "").replace("woob_coming_", "woob_").rpartition("_")[0] == \
+            csv_id.replace("woob_coming_", "woob_").rpartition("_")[0]
+        if self.from_account_id is None or self.to_account_id is None or not (self.csv_id or "").startswith("woob_"):
+            self.csv_id = csv_id
+        elif same_side(self.csv_id):
+            if self.csv_id.startswith("woob_coming_"):
+                self.csv_id = csv_id
+        elif self.mirror_csv_id is None or self.mirror_csv_id.startswith("woob_coming_"):
+            self.mirror_csv_id = csv_id
+
+    @classmethod
+    def not_refused_cross_profile(cls):
+        """Filtre du rapprochement : un virement reçu puis refusé ne prend jamais une ligne de la banque."""
+        return or_(cls.cross_profile_status.is_(None), cls.cross_profile_status != "rejected",
+                   cls.from_account_id.isnot(None))
+
+    def keep_if_refused(self) -> bool:
+        """La banque a bien apporté ce virement refusé : il redevient une opération ordinaire, comptée."""
+        if self.cross_profile_status != "rejected" or self.from_account_id is not None:
+            return False
+        self.cross_profile_status = self.cross_profile_link_id = None
+        self.cross_profile_id = self.cross_profile_label = None
+        return True
+
+    def seen_by_bank(self, confirmed: bool = True) -> None:
+        """Une ligne de la banque est rattachée à cette opération : l'argent est là, elle doit compter. Un virement reçu
+        encore sans réponse est accepté, sauf sur une simple annonce (`confirmed` faux)."""
+        if not self.keep_if_refused() and confirmed and self.cross_profile_status == "pending" and self.from_account_id is None:
+            self.cross_profile_status = "accepted"
+        if confirmed:
+            self.is_skipped = False  # échéance sautée, mais prélevée quand même
+
     __table_args__ = (
         Index('ix_transactions_category_date', 'category', 'date_operation'),
     )
 
     id = Column(Integer, primary_key=True, index=True)
     csv_id = Column(String, unique=True, index=True, nullable=True) # Used for deduplication on import
-    
+    # Un virement entre deux comptes porte deux lignes de la banque : la seconde, celle de l'autre compte
+    mirror_csv_id = Column(String, index=True, nullable=True)
+
     date_saisie = Column(Date)
     date_operation = Column(Date)
     description = Column(String)
@@ -435,3 +491,54 @@ class NotificationPollToken(Base):
     created_at = Column(DateTime, default=_utcnow)
     last_used_at = Column(DateTime, nullable=True)
 
+
+# ── Règles tenues à l'écriture, d'où que vienne la modification ──────────────────────────────
+
+def _bank_line_accounts(db) -> dict:
+    """{début d'une ligne de la banque: numéro du compte suivi}, d'après les connexions."""
+    accounts = {}
+    for backend, mapping in db.query(BankConnection.backend, BankConnection.account_mapping):
+        try:
+            accounts.update({f"woob_{backend}_{remote}": int(local) for remote, local in json.loads(mapping or "{}").items() if local})
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return accounts
+
+
+def bank_line_account(db, line, accounts=None):
+    """Compte suivi d'où vient cette ligne de la banque, None s'il est inconnu."""
+    accounts = _bank_line_accounts(db) if accounts is None else accounts
+    return accounts.get((line or "").replace("woob_coming_", "woob_").rpartition("_")[0])
+
+
+def _release_lines_of_left_accounts(db, tx, accounts: dict) -> None:
+    """Virement relié à tort puis corrigé : la ligne du compte qui n'y est plus redevient libre, sinon elle ne
+    compterait plus nulle part."""
+    kept = [line for line in (tx.csv_id, tx.mirror_csv_id) if line and
+            bank_line_account(db, line, accounts) in (None, tx.from_account_id, tx.to_account_id)]
+    if tx.from_account_id is None or tx.to_account_id is None:
+        kept = kept[:1]
+    if kept:  # les deux comptes changés : l'opération garde sa première ligne, comme une opération ordinaire
+        tx.csv_id, tx.mirror_csv_id = (kept + [None])[:2]
+    else:
+        tx.mirror_csv_id = None
+
+
+@event.listens_for(Session, "before_flush")
+def _keep_bank_lines_and_ids_sound(db, _context, _instances):
+    accounts = None
+    for tx in db.dirty:
+        if isinstance(tx, Transaction) and tx.mirror_csv_id:
+            state = inspect(tx).attrs
+            if state.from_account_id.history.has_changes() or state.to_account_id.history.has_changes():
+                accounts = _bank_line_accounts(db) if accounts is None else accounts
+                _release_lines_of_left_accounts(db, tx, accounts)
+    new = [tx for tx in db.new if isinstance(tx, Transaction) and tx.id is None]
+    if new:
+        # SQLite redonne le numéro de la dernière opération supprimée : la nouvelle hériterait de son journal
+        last = db.query(func.max(Transaction.id)).scalar() or 0
+        told = max(db.query(func.max(log.entity_id)).filter(log.entity_type == "transaction").scalar() or 0
+                   for log in (AutopilotDecisionLog, ActionHistory))
+        if told > last:
+            for number, tx in enumerate(new, told + 1):
+                tx.id = number

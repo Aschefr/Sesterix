@@ -3,8 +3,8 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 import os
-import sqlite3
 import zipfile
+import zlib
 import tempfile
 import shutil
 from datetime import datetime
@@ -14,7 +14,8 @@ import json
 
 from app.app_paths import DB_FILE, db_member
 from app.database import get_db, get_engine, DATA_DIR, get_current_db_path, get_current_uploads_dir, dispose_engine
-from app.profile_manager import get_active_profile, load_profiles_data, ensure_profiles_initialized
+from app.profile_manager import get_active_profile, load_profiles_data, ensure_profiles_initialized, forget_profile_memory
+from app.services import incoming_database
 from app.services.backup_archive import build_global_archive, restore_global_archive, RestoreError
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
@@ -65,23 +66,8 @@ async def download_backup(db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"Backup failed: {str(e)}")
 
 
-def _check_database(path: str) -> None:
-    """Refuse une base illisible ou qui n'est pas celle de Sesterix, avant de toucher à celle du profil."""
-    try:
-        con = sqlite3.connect(path)
-        try:
-            tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            valid = {"accounts", "transactions"} <= tables and con.execute("PRAGMA quick_check").fetchone()[0] == "ok"
-        finally:
-            con.close()
-    except sqlite3.DatabaseError:
-        valid = False
-    if not valid:
-        raise HTTPException(status_code=400, detail="La base de cette archive est illisible : rien n'a été remplacé.")
-
-
 @router.post("/upload")
-async def upload_backup(file: UploadFile = File(...)):
+def upload_backup(file: UploadFile = File(...)):
     """Restaure une sauvegarde dans le profil actif courant."""
     if not file.filename.endswith('.zip'):
         raise HTTPException(status_code=400, detail="Le fichier doit être une archive ZIP.")
@@ -104,6 +90,8 @@ async def upload_backup(file: UploadFile = File(...)):
         os.makedirs(target_dir, exist_ok=True)
 
         with zipfile.ZipFile(tmp_path, 'r') as zip_ref:
+            incoming_database.check_room(zip_ref, target_dir)
+            incoming_database.check_files(zip_ref)
             db_name = db_member(zip_ref.namelist())
             if db_name is None:
                 raise HTTPException(status_code=400, detail="Le backup ne contient pas de base de données (sesterix.db).")
@@ -131,36 +119,37 @@ async def upload_backup(file: UploadFile = File(...)):
             try:
                 with zip_ref.open(db_name) as src, open(incoming, "wb") as dst:
                     shutil.copyfileobj(src, dst)
-                _check_database(incoming)
-                dispose_engine(active["id"])
-                for ext in ("-wal", "-shm"):
-                    if os.path.exists(db_path + ext):
-                        os.remove(db_path + ext)
-                shutil.copyfile(incoming, db_path)
+                other_vault = incoming_database.prepare(incoming, db_path)
+                for member in zip_ref.namelist():
+                    if member.startswith("uploads/"):
+                        zip_ref.extract(member, target_dir)
+                incoming_database.install([(incoming, db_path)], lambda: dispose_engine(active["id"]))
+            except (incoming_database.UnreadableDatabase, zipfile.BadZipFile, zlib.error):
+                raise HTTPException(status_code=400, detail=incoming_database.UNREADABLE)
             finally:
                 for path in (incoming, incoming + "-wal", incoming + "-shm", incoming + "-journal"):
                     if os.path.exists(path):
                         os.remove(path)
-            for member in zip_ref.namelist():
-                if member.startswith("uploads/"):
-                    zip_ref.extract(member, target_dir)
 
         from app.init_data import init_db
         from app.profile_manager import sync_profile_metadata_from_db
         from app.services import stats_cache
-        from app.services.bank_sync.pending_store import _PENDING_SYNC_DATA
         init_db()
         sync_profile_metadata_from_db()
         stats_cache.invalidate()
-        _PENDING_SYNC_DATA.pop(active["id"], None)
         # Les identifiants bancaires restaurés sont chiffrés avec le mot de passe maître de la sauvegarde : le coffre
         # resté ouvert gardait celui d'avant, s'affichait déverrouillé et faisait échouer le relevé suivant
-        from app.services.credential_vault import VaultSessionManager
-        VaultSessionManager.lock_session(profile_id=active["id"])
+        forget_profile_memory(active["id"], bank_session=other_vault, pin_sessions=False)
 
         return {"ok": True, "message": f"Backup restauré avec succès dans le profil '{active['name']}'."}
     except HTTPException:
         raise
+    except incoming_database.NotEnoughRoom as e:
+        raise HTTPException(status_code=413, detail=str(e))
+    except incoming_database.UnreadableDatabase as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except incoming_database.DatabaseInUse as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erreur de restauration: {str(e)}")
     finally:
@@ -216,7 +205,7 @@ def _refuse_while_other_profiles_in_use(request: Request):
 
 
 @router.post("/upload-all")
-async def upload_all_profiles_backup(request: Request, file: UploadFile = File(...), secrets: Optional[str] = Form(None)):
+def upload_all_profiles_backup(request: Request, file: UploadFile = File(...), secrets: Optional[str] = Form(None)):
     """Restaure une sauvegarde globale.
 
     Sans `secrets`, répond 409 avec la liste des profils qui exigent un PIN / code de récupération
@@ -246,19 +235,21 @@ async def upload_all_profiles_backup(request: Request, file: UploadFile = File(.
 
         result = restore_global_archive(tmp_path, provided)
 
-        from app.init_data import init_db
+        from app.init_data import init_all_profiles_db
         from app.services import stats_cache
-        from app.services.bank_sync.pending_store import _PENDING_SYNC_DATA
-        init_db()
+        init_all_profiles_db()  # tous les profils viennent d'une version peut-être plus ancienne
         stats_cache.invalidate()
-        _PENDING_SYNC_DATA.clear()
-        from app.services.credential_vault import VaultSessionManager
-        VaultSessionManager.lock_all()  # identifiants restaurés : chaque coffre se rouvre avec le mot de passe de la sauvegarde
 
         message = "Restauration globale effectuée avec succès. Rechargement nécessaire."
         if result["skipped"]:
             message += f" Profils non restaurés (données locales conservées) : {', '.join(result['skipped'])}."
         return {"ok": True, "message": message, "reload_required": True, **result}
+    except incoming_database.NotEnoughRoom as e:
+        raise HTTPException(status_code=413, detail=str(e))
+    except incoming_database.UnreadableDatabase as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except incoming_database.DatabaseInUse as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except RestoreError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail, headers=e.headers)
     except HTTPException:

@@ -549,18 +549,8 @@ def process_incoming_batch(
 
     # 3. Indexer les csv_id existants en base et les catégories valides
     from app.models import Category
-    existing_reconciled_csv_ids = set(
-        row[0] for row in db.query(Transaction.csv_id).filter(
-            Transaction.csv_id.isnot(None),
-            Transaction.reconciliation_date.isnot(None)
-        ).all()
-    )
-    existing_unreconciled_csv_ids = set(
-        row[0] for row in db.query(Transaction.csv_id).filter(
-            Transaction.csv_id.isnot(None),
-            Transaction.reconciliation_date.is_(None)
-        ).all()
-    )
+    existing_reconciled_csv_ids = Transaction.carried_lines(db, Transaction.reconciliation_date.isnot(None))
+    existing_unreconciled_csv_ids = Transaction.carried_lines(db, Transaction.reconciliation_date.is_(None))
     existing_csv_ids = existing_reconciled_csv_ids | existing_unreconciled_csv_ids
     valid_categories = {c.name for c in db.query(Category.name).all() if c.name}
 
@@ -637,7 +627,7 @@ def process_incoming_batch(
                     snap_tx["audit_action"] = "ALREADY_RECONCILED"
                     target_id = matched_id
                     if not target_id and csv_id:
-                        db_t0 = db.query(Transaction).filter(Transaction.csv_id == csv_id).first()
+                        db_t0 = db.query(Transaction).filter(Transaction.carries_line(csv_id)).first()
                         if db_t0:
                             target_id = db_t0.id
                             snap_tx["matched_db_id"] = target_id
@@ -654,21 +644,26 @@ def process_incoming_batch(
                                 snap_tx["audit_category"] = db_t0.category
                             if db_t0.description:
                                 snap_tx["db_description"] = snap_tx.get("db_description") or db_t0.description
-                            if csv_id and (not db_t0.csv_id or not db_t0.csv_id.startswith("woob_")):
+                            is_transfer = db_t0.from_account_id is not None and db_t0.to_account_id is not None
+                            if csv_id and (is_transfer or not db_t0.csv_id or not db_t0.csv_id.startswith("woob_")):
                                 # Une autre opération peut porter cette ligne (déplacée à la main) : c'est elle la bonne
-                                holder = db.query(Transaction).filter(Transaction.csv_id == csv_id).first()
+                                holder = db.query(Transaction).filter(Transaction.carries_line(csv_id)).first()
                                 if holder is None:
-                                    db_t0.csv_id = csv_id
-                                    db.flush()
+                                    # Pas encore pointé (la ligne de l'autre compte attend une vérification) : retenir
+                                    # celle-ci empêcherait l'autre de le retrouver. Le relevé suivant la reconnaîtra
+                                    if not is_transfer or db_t0.settled:
+                                        db_t0.hold_line(csv_id)
+                                        db.flush()
                                 elif holder.id != db_t0.id:
                                     snap_tx["matched_db_id"] = holder.id
                     continue
                 if csv_id and csv_id in existing_unreconciled_csv_ids and not is_coming:
                     # Ligne débitée déjà portée par une opération non pointée (liaison déplacée ou défaite à la main) :
                     # c'est cette opération que la banque confirme, on la pointe au lieu d'en chercher une autre
-                    holder = db.query(Transaction).filter(Transaction.csv_id == csv_id).first()
+                    holder = db.query(Transaction).filter(Transaction.carries_line(csv_id)).first()
                     if holder is not None:
                         before_h = snapshot_entity(holder)
+                        holder.seen_by_bank()
                         holder.reconciliation_date = date.today()
                         record_action(db, "transaction", holder.id, "UPDATE", before_h, snapshot_entity(holder),
                                       user_name="Automatisme (Rapprochement)")
@@ -711,7 +706,17 @@ def process_incoming_batch(
                     is_orphan_link = bool(tx.get("is_orphan_transfer_link", False))
                     is_mirror_transfer = bool(tx.get("is_mirror_transfer", False))
 
-                    if existing and (existing.reconciliation_date is None or is_orphan_link or is_mirror_transfer):
+                    if (existing and existing.settled and not is_orphan_link and not is_mirror_transfer
+                            and not is_coming and existing.from_account_id and existing.to_account_id):
+                        # L'autre compte vient de compléter et de pointer ce virement dans ce même relevé
+                        existing.hold_line(csv_id)
+                        snap_tx["audit_status"] = "already_reconciled"
+                        snap_tx["audit_action"] = "ALREADY_RECONCILED"
+                        if csv_id:
+                            existing_reconciled_csv_ids.add(csv_id)
+                        continue
+
+                    if existing and (not existing.settled or is_orphan_link or is_mirror_transfer):
                         before_snap = snapshot_entity(existing)
                         is_confident = (match_score >= threshold)
                         rec_needs_review = not is_confident
@@ -752,6 +757,7 @@ def process_incoming_batch(
                         # Appliquer le pointage uniquement si l'opération est confirmée (débitée)
                         # Pour une opération à venir (is_coming), la transaction reste prévisionnelle (reconciliation_date=None)
                         # mais est liée au csv_id bancaire pour être pointée dès réception du débit officiel.
+                        existing.seen_by_bank(not is_coming)
                         if not is_coming:
                             existing.reconciliation_date = date.today()
 
@@ -764,9 +770,8 @@ def process_incoming_batch(
                                 existing.comment = f"Auto-ajusté : {orig_amt:.2f} € → {existing.amount:.2f} €"
 
                         if tx.get("csv_id"):
-                            if is_orphan_link:
-                                if not existing.csv_id:
-                                    existing.csv_id = tx["csv_id"]
+                            if is_orphan_link or is_mirror_transfer:
+                                existing.hold_line(tx["csv_id"])
                             else:
                                 existing.csv_id = tx["csv_id"]
                             existing_unreconciled_csv_ids.add(tx["csv_id"])
@@ -793,8 +798,9 @@ def process_incoming_batch(
                         # Journalisation de la décision Auto-Pilote
                         snap_payload = {
                             "bank_tx": {
-                                k: v for k, v in tx.items()
-                                if not k.startswith("_") and not isinstance(v, (datetime, date))
+                                **{k: v for k, v in tx.items()
+                                if not k.startswith("_") and not isinstance(v, (datetime, date))},
+                                "account_id": acc_id,  # absent des lignes d'un fichier
                             },
                             "matched_db_id": existing.id,
                             "forecast_description": existing.description,
@@ -926,6 +932,7 @@ def process_incoming_batch(
                     if sugg_id:
                         suspected_dup = db.query(Transaction).filter(
                             Transaction.id == sugg_id,
+                            Transaction.not_refused_cross_profile(),
                             Transaction.reconciliation_date == None
                         ).first()
 
@@ -934,6 +941,7 @@ def process_incoming_batch(
                         d_start = op_date - timedelta(days=tol.POSSIBLE_DUPLICATE_DAYS_BEFORE)
                         d_end = op_date + timedelta(days=tol.POSSIBLE_DUPLICATE_DAYS_AFTER)
                         dup_q = db.query(Transaction).filter(
+                            Transaction.not_refused_cross_profile(),
                             Transaction.reconciliation_date == None,
                             Transaction.amount >= amt - tol.SAME_AMOUNT_EPSILON,
                             Transaction.amount <= amt + tol.SAME_AMOUNT_EPSILON,
@@ -965,6 +973,7 @@ def process_incoming_batch(
                         d_start_rec = op_date - timedelta(days=tol.POSSIBLE_DUPLICATE_DEVIANT_DAYS)
                         d_end_rec = op_date + timedelta(days=tol.POSSIBLE_DUPLICATE_DEVIANT_DAYS)
                         fluct_q = db.query(Transaction).filter(
+                            Transaction.not_refused_cross_profile(),
                             Transaction.reconciliation_date == None,
                             Transaction.date_operation >= d_start_rec,
                             Transaction.date_operation <= d_end_rec
@@ -1138,8 +1147,9 @@ def process_incoming_batch(
                     # Journalisation de la décision Auto-Pilote
                     snap_payload = {
                         "bank_tx": {
-                            k: v for k, v in tx.items()
-                            if not k.startswith("_") and not isinstance(v, (datetime, date))
+                            **{k: v for k, v in tx.items()
+                            if not k.startswith("_") and not isinstance(v, (datetime, date))},
+                            "account_id": acc_id,  # absent des lignes d'un fichier
                         },
                         "created_tx_id": new_tx.id,
                         "decision_reason": "suspected_duplicate" if suspected_dup else decision_reason,
@@ -1923,11 +1933,16 @@ _LINK_REPLACED_KEYS = ("before", "after", "actual_amount", "original_amount", "i
                        "user_override")
 
 
+# Ce que la liaison de deux comptes change sur l'opération déjà enregistrée
+_LINKED_TRANSFER_FIELDS = ("from_account_id", "to_account_id", "type", "category", "reconciliation_date", "csv_id",
+                           "mirror_csv_id", "needs_review", "confidence_score")
+
+
 def _csv_id_free_for(db: Session, csv_id: Optional[str], tx_id: int) -> Optional[str]:
     """csv_id à remettre sur l'opération, sauf si une autre opération le porte (contrainte d'unicité)."""
     if not csv_id:
         return None
-    holder = db.query(Transaction.id).filter(Transaction.csv_id == csv_id, Transaction.id != tx_id).first()
+    holder = db.query(Transaction.id).filter(Transaction.carries_line(csv_id), Transaction.id != tx_id).first()
     return None if holder else csv_id
 
 
@@ -1980,6 +1995,7 @@ def _unreconcile_from_decision(db: Session, tx: Transaction, snap: Dict[str, Any
     tx.reconciliation_date = orig_snap.get("reconciliation_date")
     if isinstance(tx.reconciliation_date, str):
         tx.reconciliation_date = date.fromisoformat(tx.reconciliation_date[:10])
+    tx.is_skipped = bool(orig_snap.get("is_skipped"))  # redevient sautée si elle l'était : pas de pointage sans débit
     if "amount" in orig_snap:
         tx.amount = orig_snap["amount"]
     # Libellé, catégorie, commentaire : remis seulement si la décision les avait changés et que personne n'y a touché
@@ -1994,6 +2010,7 @@ def _unreconcile_from_decision(db: Session, tx: Transaction, snap: Dict[str, Any
         setattr(tx, field, orig_snap[field])
     tx.raw_description = orig_snap.get("raw_description")
     tx.csv_id = _csv_id_free_for(db, orig_snap.get("csv_id"), tx.id)
+    tx.mirror_csv_id = _csv_id_free_for(db, orig_snap.get("mirror_csv_id"), tx.id)
     tx.needs_review = bool(orig_snap.get("needs_review", False))
     tx.confidence_score = orig_snap.get("confidence_score")
     record_action(db, "transaction", tx.id, "UPDATE", before_s, snapshot_entity(tx), user_name=user_name)
@@ -2176,7 +2193,11 @@ def rollback_autopilot_decision(db: Session, decision_id: int, profile_id: Optio
             if tx:
                 before_s = snapshot_entity(tx)
                 orig_snap = snap.get("before") or {}
-                tx.reconciliation_date = orig_snap.get("reconciliation_date")
+                from app.services.history_service import restore_state
+                # Les deux comptes se séparent : l'opération redevient celle d'avant, la ligne reliée est à revoir
+                restore_state(tx, {k: orig_snap[k] for k in _LINKED_TRANSFER_FIELDS if k in orig_snap}, db)
+                tx.csv_id = _csv_id_free_for(db, tx.csv_id, tx.id)
+                db.flush()
                 record_action(
                     db,
                     "transaction",
@@ -2186,6 +2207,9 @@ def rollback_autopilot_decision(db: Session, decision_id: int, profile_id: Optio
                     snapshot_entity(tx),
                     user_name="Rollback Auto-Pilote (Déliement virement)"
                 )
+                db.flush()
+                from app.services.autopilot_followup import bank_line_to_review
+                sent_line = bank_line_to_review(db, decision, snap)
 
     decision.is_undone = True
     decision.undone_at = datetime.now(timezone.utc)
@@ -2247,7 +2271,7 @@ def rollback_autopilot_cycle(db: Session, batch_id: str, profile_id: Optional[st
         decision_before = snapshot_entity(d)
 
         bank_tx = snap.get("bank_tx")
-        acc_id = d.account_id or (bank_tx.get("account_id") if bank_tx else None)
+        acc_id = (bank_tx or {}).get("account_id") or d.account_id  # le compte de la ligne, pas celui du virement
         if d.conn_id is not None and main_conn_id is None:
             main_conn_id = d.conn_id
         # Opération créée par le lot puis supprimée à la main (doublon écarté) : sa ligne ne revient pas dans le Sas
@@ -2475,6 +2499,7 @@ def link_decision_to_forecast(
     tx_target = db.query(Transaction).filter(Transaction.id == target_forecast_id).first()
     if not tx_target:
         raise ValueError(f"Transaction prévisionnelle cible #{target_forecast_id} introuvable.")
+    _refuse_other_side(db, tx_source, tx_target)
 
     # Si adjust_amount est désactivé et qu'aucun montant personnalisé n'est fourni, conserver le montant cible
     chosen_amount = amount
@@ -2598,7 +2623,7 @@ def unlink_forecast_decision(db: Session, decision_id: int, profile_id: Optional
     decision.entity_id = original_source_id
     line_csv = (snap.get("bank_tx") or {}).get("csv_id") or (source_snapshot or {}).get("csv_id")
     if line_csv:
-        holder = db.query(Transaction).filter(Transaction.csv_id == line_csv).first()
+        holder = db.query(Transaction).filter(Transaction.carries_line(line_csv)).first()
         if holder is not None and holder.id != original_source_id:
             decision.entity_id = holder.id
     decision.decision_type = orig_type
@@ -2760,6 +2785,7 @@ def find_candidate_forecasts_for_tx(db: Session, tx: Transaction, limit: int = 3
 
     query = db.query(Transaction).filter(
         Transaction.id != tx.id,
+        Transaction.not_refused_cross_profile(),
         ~Transaction.id.in_(list(exclude_ids or [])),
         Transaction.needs_review == False,
         Transaction.reconciliation_date == None,
@@ -3050,6 +3076,26 @@ def planned_forecast_state(db: Session, tx: Transaction) -> Optional[Dict[str, A
     return None
 
 
+def _is_credit(tx: Transaction) -> bool:
+    return tx.type == "income" or tx.from_account_id is None
+
+
+def _same_side(tx: Transaction):
+    """Filtre : opérations qui touchent le compte de `tx` dans le même sens (débit avec débit, crédit avec crédit)."""
+    from sqlalchemy import and_, or_
+    if _is_credit(tx):
+        account = tx.to_account_id or tx.from_account_id
+        return or_(Transaction.to_account_id == account, and_(Transaction.type == "income", Transaction.from_account_id == account))
+    return and_(Transaction.from_account_id == tx.from_account_id, Transaction.type != "income")
+
+
+def _refuse_other_side(db: Session, tx: Transaction, target: Transaction) -> None:
+    """Une ligne de la banque reliée à une opération d'un autre compte ou de l'autre sens y déplacerait son argent."""
+    if (tx.from_account_id or tx.to_account_id) and not db.query(Transaction.id).filter(
+            Transaction.id == target.id, _same_side(tx)).first():
+        raise ValueError("Ces deux opérations ne concernent pas le même compte dans le même sens : elles ne peuvent pas être liées.")
+
+
 def list_link_candidates(db: Session, tx_id: int, search: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
     """Opérations non pointées auxquelles lier une ligne de la banque, les plus proches en date d'abord.
     Une prévision qui porte déjà une ligne de la banque affiche le montant de cette ligne : on donne aussi son montant
@@ -3067,7 +3113,7 @@ def list_link_candidates(db: Session, tx_id: int, search: Optional[str] = None, 
         Transaction.counted_cross_profile(),
     )
     if acc_id:
-        query = query.filter(or_(Transaction.from_account_id == acc_id, Transaction.to_account_id == acc_id))
+        query = query.filter(_same_side(tx))
     if search and search.strip():
         text = "".join(c for c in unicodedata.normalize("NFD", search.strip()) if unicodedata.category(c) != "Mn").lower()
         pattern = f"%{text}%"
@@ -3115,7 +3161,7 @@ def link_review_transaction(
     Transfère les métadonnées bancaires sur la prévision, supprime la transaction de revue redondante,
     et mémorise la règle de correspondance.
     """
-    from app.models import Transaction, AutopilotDecisionLog
+    from app.models import Transaction, AutopilotDecisionLog, bank_line_account
     from app.services.history_service import record_action, snapshot_entity
     from app.services.smart_label_service import ensure_category_exists, learn_label_mapping
 
@@ -3128,11 +3174,17 @@ def link_review_transaction(
     tx_forecast = db.query(Transaction).filter(Transaction.id == target_forecast_id).first()
     if not tx_forecast:
         raise ValueError(f"Transaction prévisionnelle #{target_forecast_id} introuvable.")
+    _refuse_other_side(db, tx_review, tx_forecast)
 
     before_snap_forecast = snapshot_entity(tx_forecast)
     before_snap_review = snapshot_entity(tx_review)
 
     bank_csv_id = tx_review.csv_id
+    if tx_review.mirror_csv_id and (tx_forecast.from_account_id is None or tx_forecast.to_account_id is None):
+        # Virement relié à une prévision d'un seul compte : elle prend la ligne de ce compte, l'autre est rendue
+        own = tx_forecast.from_account_id or tx_forecast.to_account_id
+        bank_csv_id = next((line for line in (tx_review.csv_id, tx_review.mirror_csv_id)
+                            if bank_line_account(db, line) == own), bank_csv_id)
     bank_raw_lbl = tx_review.raw_description or tx_review.description
     if amount is not None and amount > 0:
         final_amount = amount
@@ -3181,10 +3233,14 @@ def link_review_transaction(
     tx_forecast.raw_description = bank_raw_lbl
     if bank_csv_id:
         tx_forecast.csv_id = bank_csv_id
+    # Virement entre deux comptes : sa seconde ligne suit la première
+    whole = tx_forecast.from_account_id is not None and tx_forecast.to_account_id is not None
+    tx_forecast.mirror_csv_id, tx_review.mirror_csv_id = (tx_review.mirror_csv_id if whole else None), None
     tx_forecast.needs_review = False
     tx_forecast.confidence_score = 100.0  # Validation / liaison humaine = 100%
 
     is_coming = bool(bank_csv_id and str(bank_csv_id).startswith("woob_coming_"))
+    tx_forecast.seen_by_bank(not is_coming)
     if not is_coming:
         tx_forecast.reconciliation_date = tx_review.reconciliation_date or tx_forecast.date_operation or date.today()
     elif displaced:

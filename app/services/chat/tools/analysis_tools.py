@@ -233,6 +233,7 @@ def audit_transactions_integrity_tool(db: Session) -> dict:
     past_unreconciled = db.query(Transaction).filter(
         Transaction.reconciliation_date == None,
         Transaction.date_operation < thirty_days_ago,
+        Transaction.counted_cross_profile(),
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
     ).order_by(Transaction.date_operation.desc()).limit(20).all()
     
@@ -251,6 +252,7 @@ def audit_transactions_integrity_tool(db: Session) -> dict:
     # 2. Uncategorized transactions
     uncategorized = db.query(Transaction).filter(
         (Transaction.category == None) | (Transaction.category == "") | (Transaction.category == "Sans catégorie"),
+        Transaction.counted_cross_profile(),
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
     ).order_by(Transaction.date_operation.desc()).limit(20).all()
     
@@ -269,6 +271,7 @@ def audit_transactions_integrity_tool(db: Session) -> dict:
     suspicious = []
     recent_txs = db.query(Transaction).filter(
         Transaction.date_operation >= today - timedelta(days=90),
+        Transaction.counted_cross_profile(),
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
     ).all()
     

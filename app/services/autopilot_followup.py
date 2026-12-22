@@ -35,7 +35,7 @@ def bank_line_to_review(db: Session, decision: AutopilotDecisionLog, snap: Dict[
     csv_id = line.get("csv_id")
     if not csv_id or line.get("amount") in (None, ""):
         return None
-    if db.query(Transaction.id).filter(Transaction.csv_id == csv_id).first():
+    if db.query(Transaction.id).filter(Transaction.carries_line(csv_id)).first():
         return None
     # Une autre décision encore active réclame la même ligne (liaison déplacée) : elle reste la sienne
     needle = json.dumps({"csv_id": csv_id})[1:-1]
@@ -46,7 +46,9 @@ def bank_line_to_review(db: Session, decision: AutopilotDecisionLog, snap: Dict[
     raw_amount = line.get("raw_amount")
     income = raw_amount is not None and float(raw_amount) > 0
     t_type = "income" if income else "expense_var"
-    acc_id = line.get("account_id") or decision.account_id
+    # Décision d'avant : ligne sans compte. Son signe dit de quel côté du virement elle vient
+    after = snap.get("after") or {}
+    acc_id = line.get("account_id") or after.get("to_account_id" if income else "from_account_id") or decision.account_id
     try:
         op_date = date.fromisoformat(str(line.get("date_operation"))[:10])
     except ValueError:

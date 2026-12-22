@@ -1,3 +1,4 @@
+import {plainMessage} from '../common/plainMessage';
 import type {RecurrenceEffects} from './recurrenceEffects';
 import type {OccurrenceDetailsProps} from './OccurrenceDetails';
 import {controllerMethods} from '../controllerMethods';
@@ -198,7 +199,7 @@ export const seriesDetails = controllerMethods<DetailsHost>()({
                         const suggestedName = `${name.trim()}${suffix}`;
                         const suffixPromptMsg = window.i18n.tp('cat_conflict_suffix_prompt', { name: name.trim(), suggestedName: suggestedName });
 
-                        if (await showInlineConfirm(window.i18n.t('cat_conflict_title') || "Conflit de catégorie", suffixPromptMsg)) {
+                        if (await showInlineConfirm(window.i18n.t('cat_conflict_title') || "Conflit de catégorie", plainMessage(suffixPromptMsg))) {
                             try {
                                 const newCat = await API.post<{name: string}>('/api/categories/', { name: suggestedName, type: 'expense_fixed' });
                                 await API.patch(`/api/recurrences/${templateId}/category`, { category: newCat.name });
@@ -212,7 +213,7 @@ export const seriesDetails = controllerMethods<DetailsHost>()({
                         }
 
                         const confirmMsg = window.i18n.tp('cat_conflict_confirm', { name: name });
-                        if (await showInlineConfirm(window.i18n.t('cat_conflict_title') || "Conflit de catégorie", confirmMsg)) {
+                        if (await showInlineConfirm(window.i18n.t('cat_conflict_title') || "Conflit de catégorie", plainMessage(confirmMsg))) {
                             try {
                                 const newCat = await API.post<{name: string}>('/api/categories/?force_move=true', { name: name.trim(), type: 'expense_fixed' });
                                 await API.patch(`/api/recurrences/${templateId}/category`, { category: newCat.name });

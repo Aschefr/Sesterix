@@ -125,8 +125,9 @@ def build_entity_snapshots(final_text: str, db: Session, year: int, month: int, 
         start_date = date(year, month, 1)
         end_date = date(year, month, calendar.monthrange(year, month)[1])
         month_txs = db.query(Transaction).filter(Transaction.date_operation >= start_date,
-                                                 Transaction.date_operation <= end_date).all()
-        recent_txs = db.query(Transaction).order_by(Transaction.id.desc()).limit(150).all()
+                                                 Transaction.date_operation <= end_date,
+                                                 Transaction.counted_cross_profile()).all()
+        recent_txs = db.query(Transaction).filter(Transaction.counted_cross_profile()).order_by(Transaction.id.desc()).limit(150).all()
         seen_tx = set()
         for t in {t.id: t for t in (month_txs + recent_txs)}.values():
             desc = (t.description or "").strip()
@@ -270,6 +271,7 @@ def _snapshot_category(db: Session, category: Category, year: int = None, month:
                 Transaction.category == category.name,
                 Transaction.date_operation >= start_date,
                 Transaction.date_operation <= end_date,
+                Transaction.counted_cross_profile(),
             )
             .order_by(Transaction.date_operation.desc())
             .limit(4)
@@ -283,6 +285,7 @@ def _snapshot_category(db: Session, category: Category, year: int = None, month:
                 .filter(
                     Transaction.category == category.name,
                     Transaction.date_operation <= today,
+                    Transaction.counted_cross_profile(),
                 )
                 .order_by(Transaction.date_operation.desc())
                 .limit(4)

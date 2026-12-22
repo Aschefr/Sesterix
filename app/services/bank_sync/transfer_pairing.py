@@ -15,8 +15,9 @@ from typing import List, Tuple
 from sqlalchemy.orm import Session
 
 from app.models import Account, AutopilotDecisionLog, Transaction
-from app.services.history_service import record_action, snapshot_entity
+from app.services.history_service import action_group, record_action, snapshot_entity
 from app.services import reconciliation_tolerances as tol
+from app.services.reconciliation_engine import is_purchase_label
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,8 @@ def pair_internal_transfers(db: Session, created: List[Tuple[Transaction, Autopi
     loan_ids = {a.id for a in accounts if _is_loan(a)}
     names = {a.id: a.name for a in accounts if a.name}
     outs = [(t, d) for t, d in created
-            if t.type != "income" and t.from_account_id and not t.to_account_id and t.from_account_id not in loan_ids]
+            if t.type != "income" and t.from_account_id and not t.to_account_id and t.from_account_id not in loan_ids
+            and not is_purchase_label(t.raw_description)]
     ins = [(t, d) for t, d in created
            if t.type == "income" and t.to_account_id and not t.from_account_id and t.to_account_id not in loan_ids]
     if not outs or not ins:
@@ -80,9 +82,11 @@ def pair_internal_transfers(db: Session, created: List[Tuple[Transaction, Autopi
         if not learned and out_tx.from_account_id in names and in_tx.to_account_id in names:
             out_tx.description = f"{names[out_tx.from_account_id]} → {names[in_tx.to_account_id]}"
         out_tx.created_by = "Automatisme (Liaison Virement)"
+        out_tx.hold_line(in_tx.csv_id)
         db.flush()
-        record_action(db, "transaction", out_tx.id, "UPDATE", before, snapshot_entity(out_tx), user_name="Automatisme (Liaison Virement)")
-        record_action(db, "transaction", in_tx.id, "DELETE", snapshot_entity(in_tx), None, user_name="Automatisme (Liaison Virement)")
+        with action_group():  # les deux entrées se défont ensemble : sinon la ligne rendue compte en plus du virement
+            record_action(db, "transaction", out_tx.id, "UPDATE", before, snapshot_entity(out_tx), user_name="Automatisme (Liaison Virement)")
+            record_action(db, "transaction", in_tx.id, "DELETE", snapshot_entity(in_tx), None, user_name="Automatisme (Liaison Virement)")
 
         action = "AUTO_LINKED_TRANSFER" if not out_tx.needs_review else "AUTO_LINKED_TRANSFER_PENDING_REVIEW"
         for dec, other_id in ((out_dec, in_tx.id), (in_dec, out_tx.id)):
@@ -145,7 +149,7 @@ def release_weak_matches_for_batch_mirrors(db: Session, accounts: list) -> int:
     if len(lines) < 2:
         return 0
     csv_ids = [t.get("csv_id") for _, _, _, t in lines if t.get("csv_id")]
-    known = {row[0] for row in db.query(Transaction.csv_id).filter(Transaction.csv_id.in_(csv_ids)).all()} if csv_ids else set()
+    known = Transaction.carried_lines(db, Transaction.carries_line(*csv_ids)) if csv_ids else set()
     lines = [line for line in lines if line[3].get("csv_id") not in known]
 
     outs = sorted((line for line in lines if line[1] < 0), key=lambda line: line[2])

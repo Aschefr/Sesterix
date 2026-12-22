@@ -71,11 +71,25 @@ def _get_woob_storage():
 
 def _connection_instance_name(db: Session, connection: BankConnection) -> str:
     """Nom de la connexion dans woob, propre au profil : sa session bancaire n'est pas celle d'un autre profil."""
+    from app.services.bank_sync.backend_names import backend_instance_name
+    return backend_instance_name(_profile_of(db), connection.id, connection.backend)
+
+
+def _profile_of(db: Session) -> str:
     from app.database import profile_id_for_session
     from app.profile_manager import get_active_profile
-    from app.services.bank_sync.backend_names import backend_instance_name
-    pid = profile_id_for_session(db) or get_active_profile().get("id", "default")
-    return backend_instance_name(pid, connection.id, connection.backend)
+    return profile_id_for_session(db) or get_active_profile()["id"]
+
+
+def _connection_deleted(db: Session, connection_id: int, profile_id: str) -> bool:
+    from sqlalchemy.exc import SQLAlchemyError
+    from app.profile_manager import get_profile
+    if get_profile(profile_id) is None:
+        return True
+    try:
+        return db.query(BankConnection.id).filter(BankConnection.id == connection_id).first() is None
+    except SQLAlchemyError:
+        return False
 
 
 def _apply_hotfixes(w: Woob, backend_name: str, backend: Any = None):
@@ -147,6 +161,41 @@ def _same_bank_label(coming_label: str, posted_label: str, places: frozenset) ->
         return True
     shared = label_words(coming_label) & label_words(posted_label)
     return any(not is_place_token(word, places) for word in shared)
+
+
+class LineFingerprints:
+    """Empreintes des lignes d'un compte dans un relevé : jour, montant et libellé. Deux achats identiques le même jour
+    (deux tickets de bus) sont deux lignes : la deuxième a sa propre empreinte, sinon elle ne serait jamais comptée.
+    Une ligne que la banque envoie deux fois, avec le même identifiant, n'en fait qu'une (rend None)."""
+
+    def __init__(self, backend: str, remote_id: str):
+        self.start = f"{backend}_{remote_id}_"
+        self.seen: Dict[str, List[str]] = {}
+
+    def next(self, tx, day: date, raw_amount: float, label: str) -> Optional[str]:
+        text = f"{self.start}{day}_{raw_amount}_{label}"
+        bank_id = _clean_str(getattr(tx, "id", None), "")
+        ids = self.seen.setdefault(text, [])
+        if bank_id and bank_id in ids:
+            return None
+        ids.append(bank_id)
+        rank = f"_n{len(ids)}" if len(ids) > 1 else ""
+        return hashlib.sha256((text + rank).encode("utf-8")).hexdigest()[:12]
+
+
+def remember_second_lines(db: Session, lines: List[Dict[str, Any]], matches: list) -> None:
+    """Virement déjà pointé par l'autre compte et retrouvé par cette ligne : il la retient. Le relevé suivant le
+    reconnaît par sa ligne, au lieu de le deviner encore au montant et à la date."""
+    found = {m["id"]: line["csv_id"] for line, m in zip(lines, matches) if m and m.get("is_mirror_transfer") and m.get("already_reconciled")}
+    if not found:
+        return
+    known = Transaction.carried_lines(db, Transaction.carries_line(*found.values()))
+    for tx in db.query(Transaction).filter(Transaction.id.in_(found), Transaction.reconciliation_date.isnot(None),
+                                           Transaction.is_skipped.isnot(True),
+                                           Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None)):
+        if found[tx.id] not in known:
+            tx.hold_line(found[tx.id])
+    db.commit()
 
 
 def drop_coming_already_posted(history_raw: list, coming_raw: list, acc_label: str = "",
@@ -235,7 +284,7 @@ def evaluate_historical_fingerprint(
             matched_count += 1
         elif tx.get("csv_id"):
             exists = db.query(Transaction.id).filter(
-                Transaction.csv_id == tx["csv_id"],
+                Transaction.carries_line(tx["csv_id"]),
                 (Transaction.from_account_id == account_id) | (Transaction.to_account_id == account_id)
             ).first()
             if exists:
@@ -486,6 +535,7 @@ class BankSyncService:
         storage = _get_woob_storage()
         backend_name = connection.backend
         backend_instance_name = _connection_instance_name(db, connection)
+        connection_id, profile_id = connection.id, _profile_of(db)
         logger.info(f"[BankSync] {backend_name} : début du relevé (connexion n°{connection.id}, {since_days} jours)")
 
         _apply_hotfixes(w, backend_name)
@@ -650,6 +700,8 @@ class BankSyncService:
 
                 _t_acc = time.time()
                 history_raw = []
+                history_ids = LineFingerprints(connection.backend, remote_id)
+                coming_ids = LineFingerprints(connection.backend, remote_id)
                 prev_date = None
                 is_descending = True
                 consecutive_old_txs = 0
@@ -691,7 +743,9 @@ class BankSyncService:
                         amount = abs(raw_amount)
                         tx_label = (getattr(tx, "label", "") or "Opération bancaire").strip()
 
-                        raw_hash = hashlib.sha256(f"{connection.backend}_{remote_id}_{tx_date}_{raw_amount}_{tx_label}".encode("utf-8")).hexdigest()[:12]
+                        raw_hash = history_ids.next(tx, tx_date, raw_amount, tx_label)
+                        if raw_hash is None:
+                            continue
                         csv_id = f"woob_{connection.backend}_{remote_id}_{raw_hash}"
 
                         history_raw.append({
@@ -757,7 +811,9 @@ class BankSyncService:
                         amount = abs(raw_amount)
                         tx_label = (getattr(tx, "label", "") or "Opération à venir").strip()
 
-                        raw_hash = hashlib.sha256(f"{connection.backend}_{remote_id}_{tx_date}_{raw_amount}_{tx_label}".encode("utf-8")).hexdigest()[:12]
+                        raw_hash = coming_ids.next(tx, tx_date, raw_amount, tx_label)
+                        if raw_hash is None:
+                            continue
                         csv_id = f"woob_coming_{connection.backend}_{remote_id}_{raw_hash}"
 
                         coming_raw.append({
@@ -790,6 +846,7 @@ class BankSyncService:
                 # ── PASSE 1 : Matching des opérations confirmées (historique) en priorité ──
                 history_rec = match_statement_lines(db, history_raw, local_acc.id, matched_ids_global,
                                                     excluded_by_csv=refusals)
+                remember_second_lines(db, history_raw, history_rec)
 
                 for i, item in enumerate(history_raw):
                     raw_amount = item["raw_amount"]
@@ -1016,9 +1073,15 @@ class BankSyncService:
             if event_callback:
                 event_callback("preview_ready", summary)
 
+            if _connection_deleted(db, connection_id, profile_id):
+                raise Exception("Connexion bancaire supprimée pendant le relevé.")
             return summary
         finally:
             _safe_unload_backend(w, backend_instance_name)
+            # Le déchargement réécrit la session bancaire : pas celle d'une connexion supprimée entre-temps
+            if _connection_deleted(db, connection_id, profile_id):
+                from app.services.bank_sync.backend_names import forget_backend_states
+                forget_backend_states(profile_id, connection_id)
 
     @staticmethod
     def commit_reviewed_transactions(
@@ -1055,9 +1118,7 @@ class BankSyncService:
             return statement_label
 
         # Indexer les csv_id existants en base pour éviter tout doublon
-        existing_csv_ids = set(
-            row[0] for row in db.query(Transaction.csv_id).filter(Transaction.csv_id.isnot(None)).all()
-        )
+        existing_csv_ids = Transaction.carried_lines(db)
 
         # Suivi des comptes vierges pour ajustement rétroactif automatique du solde initial
         distinct_account_ids = set(item.get("account_id") for item in transactions_data if item.get("account_id"))
@@ -1082,6 +1143,11 @@ class BankSyncService:
 
             # 1. Si déjà rapproché : on ignore (doublon)
             if is_rec and already_rec:
+                transfer = db.query(Transaction).filter(Transaction.id == matched_id).first() if matched_id else None
+                if (transfer and transfer.settled and transfer.from_account_id and transfer.to_account_id
+                        and item.get("csv_id") not in existing_csv_ids):
+                    transfer.hold_line(item.get("csv_id"))  # retrouvé par l'autre compte : la prochaine fois, par sa ligne
+                    existing_csv_ids.add(item.get("csv_id"))
                 continue
 
             is_orphan_link = item.get("is_orphan_transfer_link", False)
@@ -1090,9 +1156,12 @@ class BankSyncService:
 
             # 2. Si liaison de virement orphelin (Auto-linking multi-comptes) :
             if is_rec and matched_id and is_orphan_link:
+                if item.get("csv_id") in existing_csv_ids:
+                    continue  # ligne enregistrée depuis dans une autre opération : la relier la compterait deux fois
                 existing = db.query(Transaction).filter(Transaction.id == matched_id).first()
                 if existing:
                     before_snap = snapshot_entity(existing)
+                    existing.seen_by_bank(not is_coming)
                     raw_amt = float(item.get("raw_amount") if item.get("raw_amount") is not None else (item.get("amount") or 0.0))
                     # Si raw_amt < 0, l'opération courante est le débit (from_account = account_id)
                     # et l'écriture existante était le crédit isolé sur l'autre compte
@@ -1104,6 +1173,9 @@ class BankSyncService:
                         existing.to_account_id = account_id
 
                     existing.type = "transfer"
+                    if item.get("csv_id") and item["csv_id"] not in existing_csv_ids:
+                        existing.hold_line(item["csv_id"])
+                        existing_csv_ids.add(item["csv_id"])
                     if not is_coming:
                         existing.reconciliation_date = date.today()
                         reconciled_count += 1
@@ -1115,8 +1187,11 @@ class BankSyncService:
             # 2.B Si prédiction existante en attente de pointage classique :
             if is_rec and matched_id:
                 existing = db.query(Transaction).filter(Transaction.id == matched_id).first()
+                if existing and item.get("csv_id") in existing_csv_ids - {existing.csv_id, existing.mirror_csv_id}:
+                    continue  # idem : une autre opération porte déjà cette ligne
                 if existing:
                     before_snap = snapshot_entity(existing)
+                    existing.seen_by_bank(not is_coming)
                     if not is_coming:
                         existing.reconciliation_date = date.today()
                         reconciled_count += 1
@@ -1130,7 +1205,10 @@ class BankSyncService:
                             existing.comment = f"Auto-ajusté : {orig_amt:.2f} € → {existing.amount:.2f} €"
                     csv_id = item.get("csv_id")
                     if csv_id:
-                        existing.csv_id = csv_id
+                        if existing.from_account_id and existing.to_account_id:
+                            existing.hold_line(csv_id)
+                        else:
+                            existing.csv_id = csv_id
                         existing_csv_ids.add(csv_id)
                     record_action(db, "transaction", existing.id, "UPDATE", before_snap, snapshot_entity(existing), user_name=creator_name)
                 continue

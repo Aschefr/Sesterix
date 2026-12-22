@@ -15,17 +15,21 @@ import io
 import json
 import logging
 import os
+import shutil
+import tempfile
 import zipfile
+import zlib
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from app.app_paths import DB_FILE, LEGACY_DB_FILE
 from app.database import DATA_DIR, get_engine, dispose_engine, stays_in_data_dir
 from app.profile_manager import (
     load_profiles_data, _save_profiles_data, ensure_profiles_initialized,
     has_pin, get_backup_key_entry, verify_pin, verify_recovery_code, set_pin,
-    is_valid_profile_id, other_protected_profiles, profile_paths,
+    is_valid_profile_id, other_protected_profiles, profile_paths, set_profile_folder_aside, forget_profile_memory,
 )
-from app.services import attempt_limiter, backup_crypto, pin_session
+from app.services import attempt_limiter, backup_crypto, incoming_database, pin_session
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +58,7 @@ def _profile_files(profile: dict) -> List[tuple]:
         if not stays_in_data_dir(abs_path, DATA_DIR):
             return
         rel = os.path.relpath(abs_path, DATA_DIR).replace("\\", "/")
-        if rel not in seen and not abs_path.endswith(("-wal", "-shm")):
+        if rel not in seen and not abs_path.endswith(("-wal", "-shm", incoming_database.READY, incoming_database.PREVIOUS)):
             seen.add(rel)
             files.append((abs_path, rel))
 
@@ -149,7 +153,8 @@ def clear_protected_profile_ids(zip_path: str) -> set:
     (archive faite avant leur PIN)."""
     with zipfile.ZipFile(zip_path) as z:
         names = z.namelist()
-    return {p["id"] for p in other_protected_profiles() if any(_belongs_to(n, [p]) for n in names)}
+    deleted = [{"id": pid} for pid in load_profiles_data().get("deleted_protected_ids", [])]
+    return {p["id"] for p in other_protected_profiles() + deleted if any(_belongs_to(n, [p]) for n in names)}
 
 
 # ── Restauration ─────────────────────────────────────────────────────
@@ -211,6 +216,8 @@ def restore_global_archive(zip_path: str, provided: Optional[Dict[str, dict]]) -
             raise RestoreError(400, "Cette archive est une sauvegarde de profil unique. "
                                     "Utilisez le bouton 'Restaurer Sauvegarde' à la place.")
         _check_paths(names)
+        incoming_database.check_room(zip_ref, DATA_DIR)
+        incoming_database.check_files(zip_ref)
         archive_data = json.loads(zip_ref.read("profiles.json").decode("utf-8"))
         encrypted_ids = {n[len("encrypted/"):-len(".omnienc")] for n in names
                          if n.startswith("encrypted/") and n.endswith(".omnienc")}
@@ -266,27 +273,70 @@ def restore_global_archive(zip_path: str, provided: Optional[Dict[str, dict]]) -
                 inner = backup_crypto.decrypt_with(blob, raw)
                 with zipfile.ZipFile(io.BytesIO(inner)) as inner_zip:
                     _check_paths(inner_zip.namelist())
+                    incoming_database.check_room(inner_zip, DATA_DIR)
+                    incoming_database.check_files(inner_zip)
                 decrypted[pid] = {"inner": inner, "secret": secret, "new_pin": new_pin}
             plan[pid] = "encrypted" if need["encrypted"] else "plain"
 
-        # 3. Écriture
-        for pid in list(local_by_id) + list(archived_by_id):
-            dispose_engine(pid)
+        # 3. Bases contrôlées à côté : une base illisible ne remplace pas celle de son profil
+        with tempfile.TemporaryDirectory(prefix=".restauration_", dir=DATA_DIR) as staging:
+            staged, other_vault, archived_dbs, without_files = {}, set(), set(), []
+            for pid in plan:
+                own_zip = zipfile.ZipFile(io.BytesIO(decrypted[pid]["inner"])) if pid in decrypted else zip_ref
+                db_rel = profile_paths(archived_by_id[pid])[0]
+                folder = db_rel.rpartition("/")[0]
+                member = next((n for n in (db_rel, *(f"{folder}/{f}".lstrip("/") for f in (DB_FILE, LEGACY_DB_FILE)))
+                               if n in own_zip.namelist()), None)
+                if member is None:
+                    # Profil protégé sans clé au moment de la sauvegarde : il y est nommé, sans ses fichiers
+                    without_files.append(pid)
+                    continue
+                staged[pid] = (db_rel, os.path.join(staging, f"{pid}.db"))
+                archived_dbs.add(member)
+                current = os.path.join(DATA_DIR, profile_paths(local_by_id[pid])[0]) if pid in local_by_id else None
+                try:
+                    with own_zip.open(member) as src, open(staged[pid][1], "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                    if incoming_database.prepare(staged[pid][1], current):
+                        other_vault.add(pid)
+                except (incoming_database.UnreadableDatabase, zipfile.BadZipFile, zlib.error):
+                    # Les profils sains restent restaurables ; celui-ci garde ses données d'ici et sera nommé
+                    del staged[pid]
+                    without_files.append(pid)
+            if without_files and not staged:
+                raise RestoreError(400, "Aucune base lisible dans cette archive : rien n'a été remplacé.")
 
-        for member in names:
-            if member in (MANIFEST, LEGACY_MANIFEST, "profiles.json") or member.startswith("encrypted/"):
-                continue
-            # Un fichier qui n'appartient à aucun profil restauré est ignoré : il viserait un profil
-            # absent de la liste (dont le PIN n'a pas été demandé) ou un fichier du serveur
-            if _belongs_to(member, [archived_by_id[pid] for pid, m in plan.items() if m == "plain"]):
-                zip_ref.extract(member, DATA_DIR)
-        for pid, info in decrypted.items():
-            with zipfile.ZipFile(io.BytesIO(info["inner"])) as inner_zip:
-                for member in inner_zip.namelist():
-                    if _belongs_to(member, [archived_by_id[pid]]):
-                        inner_zip.extract(member, DATA_DIR)
+            for pid in without_files:
+                skipped.append(archived_by_id[pid].get("name") or pid)
+                del plan[pid]
+                decrypted.pop(pid, None)
 
-    # 4. profiles.json fusionné
+            # 4. Écriture
+            def release():
+                for pid in {*local_by_id, *archived_by_id}:
+                    dispose_engine(pid)
+
+            release()
+            for pid in plan:
+                # Dossier resté d'un profil supprimé : ses fichiers ne reviennent pas avec l'archive
+                if pid not in local_by_id and pid != "default" and not set_profile_folder_aside(pid):
+                    raise RestoreError(409, "Un dossier de profil est encore utilisé. Réessayez dans un instant.")
+            def extract_files(source, profiles, own_dbs):
+                for member in source.namelist():
+                    # Un fichier qui n'appartient à aucun profil restauré est ignoré : il viserait un profil
+                    # absent de la liste (dont le PIN n'a pas été demandé) ou un fichier du serveur
+                    if (member not in own_dbs and not member.endswith(incoming_database.SIDE_FILES)
+                            and _belongs_to(member, profiles)):
+                        source.extract(member, DATA_DIR)
+
+            own_dbs = archived_dbs | {db_rel for db_rel, _path in staged.values()}
+            extract_files(zip_ref, [archived_by_id[pid] for pid, m in plan.items() if m == "plain"], own_dbs)
+            for pid, info in decrypted.items():
+                with zipfile.ZipFile(io.BytesIO(info["inner"])) as inner_zip:
+                    extract_files(inner_zip, [archived_by_id[pid]], own_dbs)
+            incoming_database.install([(path, os.path.join(DATA_DIR, db_rel)) for db_rel, path in staged.values()], release)
+
+    # 5. profiles.json fusionné
     result_profiles, new_codes = [], {}
     restored_ids = set(plan)
     for pid, archived in archived_by_id.items():
@@ -310,7 +360,12 @@ def restore_global_archive(zip_path: str, provided: Optional[Dict[str, dict]]) -
     active = archive_data.get("active_profile_id")
     if active not in ids:
         active = local_data.get("active_profile_id") if local_data.get("active_profile_id") in ids else "default"
-    _save_profiles_data({**local_data, "profiles": result_profiles, "active_profile_id": active})
+    _save_profiles_data({**local_data, "profiles": result_profiles, "active_profile_id": active,
+                         "deleted_protected_ids": [i for i in local_data.get("deleted_protected_ids", [])
+                                                   if i not in ids]})
+    for pid in plan:
+        # Session PIN gardée : la restauration a vérifié le PIN, ou le profil n'en a pas
+        forget_profile_memory(pid, bank_session=pid in other_vault, pin_sessions=False)
 
     # Profils chiffrés restaurés sur une machine où ils n'avaient pas de PIN : nouveau PIN,
     # en conservant la clé de l'archive (les anciennes sauvegardes restent lisibles).

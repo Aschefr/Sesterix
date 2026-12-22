@@ -293,12 +293,14 @@ def api_activate_profile(profile_id: str, request: Request, response: Response, 
     if not target:
         raise HTTPException(status_code=404, detail="Profil introuvable.")
 
-    # Vérification du PIN si le profil est protégé
+    # Vérification du PIN si le profil est protégé. Session ouverte sous le même verrou : l'ancien PIN, vérifié juste
+    # avant un changement de PIN, en ouvrait une juste après
     session_token = None
     if target.get("pin_hash"):
-        _verify_pin_or_fail(profile_id, req.pin if req else None, "Code PIN incorrect.")
-        ensure_backup_key(profile_id, req.pin)
-        session_token = _issue_session(response, profile_id)
+        with pin_session.one_at_a_time(profile_id):
+            _verify_pin_or_fail(profile_id, req.pin if req else None, "Code PIN incorrect.")
+            ensure_backup_key(profile_id, req.pin)
+            session_token = _issue_session(response, profile_id)
 
     _switch_active_profile(profile_id, request)
     return {"ok": True, "active_profile_id": profile_id, "reload_required": True, "session_token": session_token}
@@ -314,8 +316,11 @@ def _switch_active_profile(profile_id: str, request: Request):
     d'autre peut l'utiliser en ce moment, et ses relevés planifiés continuent.
     Un client qui ne nomme pas son profil (application d'avant les profils simultanés) change
     le profil par défaut du serveur, comme avant."""
-    if get_active_profile()["id"] != profile_id:
-        init_db(target_engine=get_engine(profile_id))
+    try:
+        init_db(target_engine=get_engine(profile_id))  # retour immédiat si la base est à jour
+    except Exception as e:
+        # Base abîmée : son propriétaire doit pouvoir entrer, c'est de là qu'il restaure une sauvegarde
+        logger.error(f"[Profiles] Base du profil {profile_id} illisible à l'ouverture : {type(e).__name__}")
     if not _client_picks_profile(request) and get_default_profile()["id"] != profile_id:
         set_active_profile(profile_id)
         stats_cache.invalidate()
@@ -352,21 +357,20 @@ def api_recover_pin(profile_id: str, req: ProfilePinRecoverRequest, request: Req
             pin_session.record_failure(profile_id)
             raise HTTPException(status_code=401, detail="Code de récupération incorrect.")
         pin_session.clear_failures(profile_id)
+        new_pin = (req.new_pin or "").strip()
+        try:
+            if new_pin:
+                recovery_code = set_pin(profile_id, new_pin, unlock_secret=req.recovery_code)
+            else:
+                clear_pin(profile_id)
+                recovery_code = None
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
-    new_pin = (req.new_pin or "").strip()
-    try:
-        if new_pin:
-            recovery_code = set_pin(profile_id, new_pin, unlock_secret=req.recovery_code)
-        else:
-            clear_pin(profile_id)
-            recovery_code = None
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    pin_session.revoke_profile(profile_id)
-    from app.services.system_notifications import revoke_all_poll_tokens_for_profile
-    revoke_all_poll_tokens_for_profile(profile_id)
-    session_token = _issue_session(response, profile_id) if new_pin else None
+        pin_session.revoke_profile(profile_id)
+        from app.services.system_notifications import revoke_all_poll_tokens_for_profile
+        revoke_all_poll_tokens_for_profile(profile_id)
+        session_token = _issue_session(response, profile_id) if new_pin else None
     _switch_active_profile(profile_id, request)
     logger.info(f"[Profiles] PIN réinitialisé via code de récupération pour {profile_id}.")
     return {
@@ -404,19 +408,20 @@ def api_set_pin(profile_id: str, req: ProfilePinRequest, response: Response):
 
     # Si un PIN existait, vérifier l'ancien PIN
     had_pin = bool(target.get("pin_hash"))
-    if had_pin:
-        _verify_pin_or_fail(profile_id, req.current_pin, "Code PIN actuel incorrect.")
+    with pin_session.one_at_a_time(profile_id):
+        if had_pin:
+            _verify_pin_or_fail(profile_id, req.current_pin, "Code PIN actuel incorrect.")
 
-    try:
-        recovery_code = set_pin(profile_id, req.pin, unlock_secret=req.current_pin if had_pin else None)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        try:
+            recovery_code = set_pin(profile_id, req.pin, unlock_secret=req.current_pin if had_pin else None)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
-    # Les autres appareils devront saisir le nouveau PIN ; cet appareil reste déverrouillé.
-    pin_session.revoke_profile(profile_id)
-    from app.services.system_notifications import revoke_all_poll_tokens_for_profile
-    revoke_all_poll_tokens_for_profile(profile_id)
-    session_token = _issue_session(response, profile_id)
+        # Les autres appareils devront saisir le nouveau PIN ; cet appareil reste déverrouillé.
+        pin_session.revoke_profile(profile_id)
+        from app.services.system_notifications import revoke_all_poll_tokens_for_profile
+        revoke_all_poll_tokens_for_profile(profile_id)
+        session_token = _issue_session(response, profile_id)
     return {
         "ok": True,
         "message": "Code PIN enregistré avec succès.",
@@ -437,11 +442,12 @@ def api_clear_pin(profile_id: str, req: Optional[ProfilePinClearRequest] = None)
     if not target:
         raise HTTPException(status_code=404, detail="Profil introuvable.")
 
-    if target.get("pin_hash"):
-        _verify_pin_or_fail(profile_id, req.current_pin if req else None, "Code PIN actuel incorrect.")
+    with pin_session.one_at_a_time(profile_id):
+        if target.get("pin_hash"):
+            _verify_pin_or_fail(profile_id, req.current_pin if req else None, "Code PIN actuel incorrect.")
 
-    clear_pin(profile_id)
-    pin_session.revoke_profile(profile_id)
-    from app.services.system_notifications import revoke_all_poll_tokens_for_profile
-    revoke_all_poll_tokens_for_profile(profile_id)
+        clear_pin(profile_id)
+        pin_session.revoke_profile(profile_id)
+        from app.services.system_notifications import revoke_all_poll_tokens_for_profile
+        revoke_all_poll_tokens_for_profile(profile_id)
     return {"ok": True, "message": "Code PIN supprimé."}

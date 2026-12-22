@@ -18,7 +18,7 @@ export const SubmitAndRetry:StoryObj<typeof SwitchPinForm>={
         await expect(await canvas.findByRole('alert')).toHaveTextContent('Denied');
         await expect(args.cancel).not.toHaveBeenCalled();
         await userEvent.clear(pin);await userEvent.type(pin,'1234');
-        await userEvent.click(canvas.getByRole('button',{name:en.btn_confirm}));
+        await userEvent.click(canvas.getByRole('button',{name:en.session_unlock}));
         await expect(args.activate).toHaveBeenCalledWith('association','1234');
         await expect(args.cancel).toHaveBeenCalledOnce();
     },

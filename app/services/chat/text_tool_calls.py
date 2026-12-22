@@ -16,6 +16,7 @@ _TAG_RE = re.compile(
 )
 _OPEN_RE = re.compile(r'<tool_call\b', re.IGNORECASE)
 MAX_TAGS = 50
+MAX_ATTRS = 2000
 _ATTR_RE = re.compile(r'([A-Za-z_][\w-]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 
 
@@ -58,6 +59,8 @@ def extract_text_tool_calls(text: str, allowed_names: Iterable[str]) -> Tuple[Li
     calls: List[Dict[str, Any]] = []
 
     def _sub(m: re.Match) -> str:
+        if len(m.group("attrs") or "") > MAX_ATTRS:
+            return ""
         name, args = _parse_tag(m.group("attrs"), m.group("body"))
         if name in allowed:
             calls.append({"function": {"name": name, "arguments": args}})

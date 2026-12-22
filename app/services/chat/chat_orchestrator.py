@@ -53,14 +53,17 @@ from app.services.chat.text_tool_calls import extract_text_tool_calls
 
 logger = logging.getLogger(__name__)
 
+def _without_server_blocks(text: str) -> str:
+    """Les blocs « purchase » et « captures » sont faits par le serveur : écrits par le modèle, ils ne valent rien."""
+    return re.sub(r'```[ \t]*(purchase|captures)\b', '```text', text, flags=re.IGNORECASE)
+
+
 def _resolve_profile_id(profile_id: Optional[str] = None) -> str:
     if profile_id:
         return profile_id
-    try:
-        from app.profile_manager import get_active_profile
-        return get_active_profile()["id"]
-    except Exception:
-        return "default"
+    # Profil supprimé entre-temps : une erreur, jamais le profil par défaut (son PIN n'a pas été vérifié)
+    from app.profile_manager import get_active_profile
+    return get_active_profile()["id"]
 
 # Ensembles en mémoire pour le suivi des générations en cours et notifications : {(profile_id, session_id)}
 _generating_sessions = set()
@@ -1224,8 +1227,7 @@ async def _run_generation_task(
             if snapshots:
                 await _emit(f"data: {json.dumps({'entity_snapshots': snapshots})}\n\n")
             clean_final_text = re.sub(r'<!--\s*TOOLS_USED:[^>]*-->\n?', '', final_text)
-            # Les blocs « purchase » et « captures » sont faits par le serveur : écrits par le modèle, ils ne valent rien
-            clean_final_text = re.sub(r'```[ \t]*(purchase|captures)\b', '```text', clean_final_text, flags=re.IGNORECASE)
+            clean_final_text = _without_server_blocks(clean_final_text)
             new_content = _tools_meta + clean_final_text
 
             target_msg = None
@@ -1308,7 +1310,7 @@ async def _run_generation_task(
                         snap_y, snap_m = detect_mentioned_month_year(_visible_answer(final_text), now_dt.year, now_dt.month, require_month=True)
                 snapshots = build_entity_snapshots(final_text, db, snap_y, snap_m, context=_read_context(locals().get("ollama_msgs")))
                 snapshots_json = json.dumps(snapshots, ensure_ascii=False) if snapshots else None
-                clean_final_text = re.sub(r'<!--\s*TOOLS_USED:[^>]*-->\n?', '', final_text)
+                clean_final_text = _without_server_blocks(re.sub(r'<!--\s*TOOLS_USED:[^>]*-->\n?', '', final_text))
                 if not _done_sent or error_yielded:
                     # Marqueur de réponse incomplète (uniquement si non achevé et non annulé)
                     badge = (

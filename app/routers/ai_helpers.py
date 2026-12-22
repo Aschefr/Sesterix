@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 import httpx
 import json
@@ -7,7 +8,7 @@ from datetime import date
 
 from app.database import get_db
 from app.models import GlobalConfig, Category, Transaction, Account
-from app.utils.uploads import read_upload
+from app.utils.uploads import check_workbook, read_upload
 from app.services.chat.ollama_client import normalize_num_ctx, post_chat_async
 from app.services.csv_parser import check_import_alerts, extract_account_block
 
@@ -159,7 +160,8 @@ async def import_csv_ai(
     from io import BytesIO, StringIO
     
     if file.filename.endswith('.xlsx'):
-        df = pd.read_excel(BytesIO(content), dtype=str)
+        await run_in_threadpool(check_workbook, content)
+        df = await run_in_threadpool(pd.read_excel, BytesIO(content), dtype=str)
         raw_data = [df.columns.tolist()] + df.values.tolist()
     else:
         try:

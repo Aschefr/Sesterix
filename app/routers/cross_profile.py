@@ -206,7 +206,10 @@ def validate_cross_profile_transfer(link_id: str, req: CrossProfileValidationReq
 
     tx = db.query(Transaction).filter(
         Transaction.cross_profile_link_id == link_id,
-        Transaction.cross_profile_status == "pending"
+        Transaction.cross_profile_status == "pending",
+        # Seul le profil qui reçoit répond : l'émetteur ne peut pas annuler un virement accepté
+        Transaction.from_account_id.is_(None),
+        Transaction.to_account_id.isnot(None)
     ).first()
 
     if not tx:
@@ -214,22 +217,27 @@ def validate_cross_profile_transfer(link_id: str, req: CrossProfileValidationReq
 
     old_snapshot = snapshot_entity(tx)
     new_status = "accepted" if req.action == "accept" else "rejected"
+    partner_id = tx.cross_profile_id
     tx.cross_profile_status = new_status
+    on_statement = tx.reconciliation_date or (tx.csv_id and not tx.csv_id.startswith("woob_coming_"))
+    if on_statement and not tx.is_skipped:
+        tx.keep_if_refused()  # déjà vu sur le relevé : l'argent est là, l'opération reste
     tx.modified_at = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     record_action(db, "transaction", tx.id, "UPDATE", old_snapshot, snapshot_entity(tx))
 
     # Si le profil partenaire existe encore et qu'on a rejeté, mettre à jour la transaction partenaire aussi
-    if req.action == "reject" and tx.cross_profile_id:
+    if req.action == "reject" and partner_id:
         data = load_profiles_data()
-        partner_prof = next((p for p in data.get("profiles", []) if p["id"] == tx.cross_profile_id), None)
+        partner_prof = next((p for p in data.get("profiles", []) if p["id"] == partner_id), None)
         if partner_prof:
             try:
-                partner_eng = get_engine(tx.cross_profile_id)
+                partner_eng = get_engine(partner_id)
                 SessionPartner = sessionmaker(bind=partner_eng)
                 partner_db = SessionPartner()
                 try:
-                    p_tx = partner_db.query(Transaction).filter(Transaction.cross_profile_link_id == link_id).first()
+                    p_tx = partner_db.query(Transaction).filter(
+                        Transaction.cross_profile_link_id == link_id, Transaction.from_account_id.isnot(None)).first()
                     if p_tx:
                         p_old = snapshot_entity(p_tx)
                         p_tx.cross_profile_status = "rejected"

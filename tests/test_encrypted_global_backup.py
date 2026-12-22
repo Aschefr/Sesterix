@@ -57,6 +57,7 @@ def setup(isolated_data):
     """Profil 'default' libre et actif ; profil 'Secret' protégé par PIN (verrouillé)."""
     secret = pm.create_profile(name="Secret")
     recovery = pm.set_pin(secret["id"], "4321")
+    _with_tables()
     _marker("default", "default-v1")
     _marker(secret["id"], "secret-v1")
     pm.set_active_profile("default")

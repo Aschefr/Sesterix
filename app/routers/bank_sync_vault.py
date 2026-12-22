@@ -214,6 +214,7 @@ def run_manual_auto_sync(request: Request, data: Optional[Dict[str, Any]] = None
     master_password = data.get("master_password") if data else None
     if master_password:
         refuse_secrets_from_phone(request)
+        check_typed_master_password(db, master_password, active_pid)
     vault_token = data.get("vault_token") if data else None
     force = bool(data.get("force", False)) if data else False
     trigger_source = data.get("trigger_source", "manual") if data else "manual"

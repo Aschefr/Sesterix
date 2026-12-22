@@ -54,7 +54,7 @@ export function SwitchPinForm({id,t,cancel,activate}:PinProps) {
                 style={{width:'100%',fontSize:24,letterSpacing:8,textAlign:'center',padding:'10px 12px',border:'1px solid var(--border-color)',borderRadius:10,background:'var(--bg-base)',color:'var(--text-main)',marginBottom:12}}/>
             <div id="profilePinError" role="alert" style={{display:error?'block':'none',color:'var(--danger)',fontSize:12,marginBottom:12}}>{error}</div>
             <div style={{display:'flex',gap:10}}><button disabled={busy} type="button" className="btn btn-secondary" style={{flex:1}} onClick={cancel}>{t('btn_cancel')}</button>
-                <button className="btn btn-primary" disabled={busy} style={{flex:1}}>{t('btn_confirm')}</button></div>
+                <button className="btn btn-primary" disabled={busy} style={{flex:1}}>{t('session_unlock')}</button></div>
         </form>
     </div>;
 }

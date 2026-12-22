@@ -53,11 +53,9 @@ def _normalize_conn_id(cid: Any) -> int:
 def _resolve_profile_id(profile_id: Optional[str] = None) -> str:
     if profile_id:
         return profile_id
-    try:
-        from app.profile_manager import get_active_profile
-        return get_active_profile().get("id", "default")
-    except Exception:
-        return "default"
+    # Profil supprimé entre-temps : une erreur, jamais le profil par défaut (son PIN n'a pas été vérifié)
+    from app.profile_manager import get_active_profile
+    return get_active_profile()["id"]
 
 
 def _get_config_value(db: Session, key: str, default: str = "") -> str:

@@ -701,6 +701,8 @@ def redo_action(db, action: ActionHistory):
     if action.action_type == "CREATE":
         # Re-create the entity (since undo deleted it)
         new_state = json.loads(action.new_state) if action.new_state else {}
+        if db.query(model_class.id).filter(model_class.id == action.entity_id).first():
+            return False, "Entity already exists"  # numéro repris depuis par une autre opération : ne pas l'écraser
 
         # Handle grouped recurrence creation first if this is a transaction
         if action.entity_type == "transaction":

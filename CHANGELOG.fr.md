@@ -2,6 +2,17 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
+## [Unreleased]
+
+- Sécurité : troisième partie de la relecture. Le code PIN d'un profil est maintenant exigé dans les derniers cas où il pouvait encore être contourné, notamment pendant la suppression d'un autre profil. La mise à jour est conseillée, surtout quand plusieurs personnes partagent le même Sesterix
+- Soldes : un virement entre profils refusé ne peut plus absorber une vraie opération de la banque, qui manquait alors dans le solde. Les opérations cachées de cette façon reviennent d'elles-mêmes après la mise à jour. Un virement encore sans réponse est accepté quand la banque le confirme. Les virements refusés ou en attente n'apparaissent plus non plus dans le tableau mensuel, l'export CSV et les chiffres de l'assistant
+- Soldes : un virement entre deux comptes retient maintenant les lignes de la banque de ses deux comptes. Il ne peut plus être compté deux fois, ni manquer d'un côté, quand les deux lignes arrivent à des jours différents ou après une annulation. Un achat ne pointe plus un virement du même montant, et deux achats identiques le même jour sont bien comptés tous les deux. Une échéance sautée que la banque prélève quand même est de nouveau comptée, et corriger un virement relié à tort rend sa ligne à l'autre compte
+- Suppression d'un profil : rien n'est effacé tant qu'un de ses fichiers est encore utilisé, et rien ne reste ensuite. Supprimer un profil retire aussi Windows Hello pour ce profil
+- Sauvegardes : si la base d'un profil est abîmée dans une sauvegarde de tous les profils, ce profil garde ses données actuelles et les autres sont restaurés. Une sauvegarde de tous les profils faite par une version précédente s'ouvre sans redémarrer, un point de restauration fait avant la mise à jour aussi, et une archive abîmée est refusée avant de remplacer quoi que ce soit. Un profil protégé dont la base est abîmée s'ouvre encore, pour y restaurer une sauvegarde. La restauration garde les appareils qui reçoivent les notifications aujourd'hui, et elle est refusée quand le disque n'a pas assez de place
+- Coffre bancaire : les relevés en arrière-plan comptent les mauvais mots de passe maîtres comme la fenêtre de déverrouillage, et changer de serveur efface les données bancaires gardées par l'appareil
+- Relevés Excel : un classeur trop grand pour être un relevé est refusé avec un message clair au lieu de bloquer le serveur
+- Dossier partagé : un dossier personnalisé doit être nouveau, vide ou déjà utilisé par Sesterix, pour ne jamais toucher à d'autres fichiers
+
 ## [1.23.3] - 2026-12-22
 
 - Sécurité : deuxième partie de la relecture. Un texte venu de l'extérieur (libellé bancaire, fichier de relevé, ticket, réponse de l'assistant) ne peut plus bloquer le serveur, charger une image d'un autre site ni imiter une carte de l'assistant. Un autre site ouvert dans le navigateur ne peut plus lancer un relevé bancaire

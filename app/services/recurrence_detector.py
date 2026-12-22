@@ -46,7 +46,7 @@ def parse_fractional_signature(label: str) -> Optional[Tuple[str, int, int]]:
     """
     if not label:
         return None
-    match = FRACTIONAL_PAYMENT_REGEX.search(label)
+    match = FRACTIONAL_PAYMENT_REGEX.search(label[:500])
     if not match:
         return None
     provider = match.group(1).upper()

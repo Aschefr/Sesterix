@@ -1,3 +1,4 @@
+import {plainMessage} from '../common/plainMessage';
 import type {PendingTransfer} from './PendingTransfers';
 import type {Propagation} from './SeriesActions';
 import {initialSchedule} from './recurrenceFields';
@@ -593,7 +594,7 @@ export const operationForm = controllerMethods<FormState>()({
                 const suggestedName = `${name}${suffix}`;
                 const suffixPromptMsg = window.i18n.tp('cat_conflict_suffix_prompt', { name: name, suggestedName: suggestedName });
 
-                if (await showInlineConfirm(window.i18n.t('cat_conflict_title') || "Conflit de catégorie", suffixPromptMsg)) {
+                if (await showInlineConfirm(window.i18n.t('cat_conflict_title') || "Conflit de catégorie", plainMessage(suffixPromptMsg))) {
                     try {
                         const newCat = await API.post<Category>('/api/categories/', { name: suggestedName, type });
                         await this.loadCategories();
@@ -610,7 +611,7 @@ export const operationForm = controllerMethods<FormState>()({
 
                 // High priority: Option to convert/move existing category if user declined suffix
                 const confirmMsg = window.i18n.tp('cat_conflict_confirm', { name: name });
-                if (await showInlineConfirm(window.i18n.t('cat_conflict_title') || "Conflit de catégorie", confirmMsg)) {
+                if (await showInlineConfirm(window.i18n.t('cat_conflict_title') || "Conflit de catégorie", plainMessage(confirmMsg))) {
                     try {
                         const newCat = await API.post<Category>('/api/categories/?force_move=true', { name, type });
                         await this.loadCategories();

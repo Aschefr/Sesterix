@@ -1,3 +1,5 @@
+import {helloDisable} from '../banking/windowsHello';
+import {forgetBankCaches} from '../common/bankCaches';
 import {profileWorkspace} from './profileWorkspace';
 import {profileSecurity} from './profileSecurity';
 import {profileCreation} from './profileCreation';
@@ -162,6 +164,10 @@ export const profileSettings = {
 
     async submitDeleteProfile(id:string) {
         await API.del(`/api/profiles/${id}`);
+        // Le mot de passe maître gardé par Windows Hello et les aperçus de relevé partent avec le profil
+        await helloDisable().catch(() => undefined);
+        forgetBankCaches(id);
+        localStorage.removeItem(`${id}_vault_token`);
         API.setSessionToken('',id);
         API.setProfileId('');
         profileSecurity.show(null);

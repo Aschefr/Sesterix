@@ -145,12 +145,8 @@ class VaultSessionManager:
     def _resolve_profile_id(cls, profile_id: Optional[str] = None) -> str:
         if profile_id:
             return profile_id
-        try:
-            from app.profile_manager import get_active_profile
-            return get_active_profile().get("id", "default")
-        except Exception as e:
-            logger.debug(f"[Vault] Impossible de récupérer le profil actif, repli sur 'default': {e}")
-            return "default"
+        from app.profile_manager import get_active_profile
+        return get_active_profile()["id"]
 
     @classmethod
     def create_session(cls, master_password: str, duration_days: int = 7, profile_id: Optional[str] = None) -> str:

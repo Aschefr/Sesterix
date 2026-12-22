@@ -305,7 +305,7 @@ def extract_fallback_title(user_message: str, context_hint: str = None) -> str:
     text = user_message.strip()
     text = re.sub(r'https?://\S+', '', text)
     text = re.sub(r'```[\s\S]*?```', '', text)
-    text = re.sub(r'[?!:;.,]+$', '', text)
+    text = text.rstrip('?!:;.,')
 
     fillers = [
         r'^(bonjour|salut|coucou|hello|bonsoir)\s*[,!]*\s*',
