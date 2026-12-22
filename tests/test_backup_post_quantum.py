@@ -184,7 +184,8 @@ def test_regenerating_the_recovery_code_upgrades_a_legacy_profile(setup):
 
     new_code = pm.regenerate_recovery_code(sid, current_pin="4321")
     entry = pm.get_backup_key_entry(next(p for p in pm.load_profiles_data()["profiles"] if p["id"] == sid))
-    assert entry["id"] == key_id and bc.is_hybrid(entry)
+    # Nouvelle clé : qui avait l'ancien code ne lit pas les prochaines sauvegardes
+    assert entry["id"] != key_id and bc.is_hybrid(entry)
     new_archive = _download(client)
     assert _archived_version(new_archive, sid) == 2
 

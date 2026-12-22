@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.23.1] - 2026-12-22
+
+- Security: a profile's PIN is now enforced in several cases where it could be bypassed, including from another profile without a PIN. Updating is recommended, especially when several people share the same Sesterix
+- Backups: restoring a backup of all profiles only touches the files of the profiles it lists, and an automatic backup made before a profile had a PIN can no longer be downloaded from another profile
+- PIN: changing the PIN or the recovery code also renews the backup key, so the old ones no longer open new backups. Earlier backups still open with the new PIN
+- Diagnostic report: each profile only sees its own lines, and bank labels, names and account numbers are masked before the report is shared
+- Browser access: only the page served by Sesterix itself and its apps can read or change data; other sites on the local network or on Tailscale are refused. Behind a reverse proxy that changes the address, add yours to `SESTERIX_ALLOWED_HOSTS`
+
 ## [1.23.0] - 2026-12-22
 
 - Assistant: a screenshot of an online order, an invoice or a shop receipt can now be attached to a message (paperclip button, paste or drag and drop, up to 4 images). The assistant reads the shop, the items and their prices with an Ollama model that can read images, checks that the items add up to the total shown, and finds the matching card payment by its exact amount, parcel by parcel. Order lists that show only each order's total (such as Amazon's « Your orders » page on a computer) are searched by that total. Each purchase becomes a card with a label suggested from the items, editable in place, and a category chosen in the usual picker. The suggested category follows your habits: the one already given to the payment when it is specific, otherwise the one of your similar purchases, otherwise the one you use most for that shop. Keeping the current label also keeps the current category, still editable. A checkbox lets you leave a purchase out, and a single button, « Apply all », updates every included purchase and attaches the screenshot when attachments are on. When several payments match, the card lets you pick the right one; nothing changes before you click, and « Undo » restores all the payments at once. The bank label is kept for reconciliation

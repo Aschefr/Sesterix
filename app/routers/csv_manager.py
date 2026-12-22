@@ -557,7 +557,6 @@ async def save_batch(data: dict, request: Request, db: Session = Depends(get_db)
 
     txs = data.get("transactions", [])
     account_id = data.get("account_id")
-    csv_absolute_path = data.get("csv_absolute_path")
 
     from app.services.budget_service import is_org_mode as _org_mode_active
     is_org_mode = _org_mode_active(db)
@@ -615,34 +614,6 @@ async def save_batch(data: dict, request: Request, db: Session = Depends(get_db)
             elif from_acc and not to_acc:
                 tx_type = "expense_var"
 
-        # Handle automatic local copy if csv_absolute_path is provided
-        final_attachment = tx.get('attachments')
-        if final_attachment and csv_absolute_path:
-            import os
-            import uuid
-            import shutil
-            from app.database import get_current_uploads_dir
-            uploads_dir = get_current_uploads_dir()
-            os.makedirs(uploads_dir, exist_ok=True)
-            
-            clean_att = final_attachment.replace('\\', '/')
-            if '\\' in csv_absolute_path:
-                dir_path = '\\'.join(csv_absolute_path.split('\\')[:-1])
-                clean_att_win = final_attachment.replace('/', '\\')
-                src_path = f"{dir_path}\\{clean_att_win}"
-            else:
-                src_path = os.path.join(os.path.dirname(csv_absolute_path), clean_att)
-                
-            if os.path.exists(src_path):
-                filename = os.path.basename(src_path)
-                unique_filename = f"{uuid.uuid4().hex[:8]}_{filename}"
-                dst_path = os.path.join(uploads_dir, unique_filename)
-                try:
-                    shutil.copy2(src_path, dst_path)
-                    final_attachment = f"uploads/{unique_filename}"
-                except Exception:
-                    pass
-
         raw_lbl = tx.get("raw_description") or tx.get("description")
         clean_lbl = tx.get("description")
 
@@ -669,35 +640,6 @@ async def save_batch(data: dict, request: Request, db: Session = Depends(get_db)
         
     db.commit()
     return {"imported": imported}
-
-@router.post("/check_attachments")
-async def check_attachments(data: dict):
-    csv_absolute_path = data.get("csv_absolute_path")
-    attachments = data.get("attachments", [])
-    
-    if not csv_absolute_path or not attachments:
-        return {"all_exist": False, "missing": attachments}
-        
-    import os
-    missing = []
-    # Only support Windows paths or Linux paths natively if the backend matches the OS.
-    # We will just try os.path.join. If csv_absolute_path comes from Windows and we are in Docker, it might fail, which is correct.
-    for att in attachments:
-        # replace backslashes if needed, but os.path.join handles it mostly. To be safe:
-        clean_att = att.replace('\\', '/')
-        if '\\' in csv_absolute_path:
-            # It's a Windows path
-            dir_path = '\\'.join(csv_absolute_path.split('\\')[:-1])
-            clean_att_win = att.replace('/', '\\')
-            path = f"{dir_path}\\{clean_att_win}"
-            if not os.path.exists(path):
-                missing.append(att)
-        else:
-            path = os.path.join(os.path.dirname(csv_absolute_path), clean_att)
-            if not os.path.exists(path):
-                missing.append(att)
-            
-    return {"all_exist": len(missing) == 0, "missing": missing}
 
 from typing import List
 from fastapi import Form

@@ -129,7 +129,7 @@ def add_dismissed_transaction(db: Session, csv_id: str, metadata: Optional[Dict[
     }
     _set_config_value(db, key, json.dumps(dismissed))
     stats_cache.invalidate(pid)
-    logger.info(f"[BankSyncScheduler] csv_id={csv_id} ajouté aux exclusions persistantes (profil={pid}).")
+    logger.info(f"[BankSyncScheduler] Opération ajoutée aux exclusions persistantes (profil={pid}).")
     return True
 
 
@@ -144,7 +144,7 @@ def remove_dismissed_transaction(db: Session, csv_id: str, profile_id: Optional[
     if csv_id in dismissed:
         del dismissed[csv_id]
         _set_config_value(db, key, json.dumps(dismissed))
-        logger.info(f"[BankSyncScheduler] csv_id={csv_id} retiré des exclusions persistantes / restauré (profil={pid}).")
+        logger.info(f"[BankSyncScheduler] Opération retirée des exclusions persistantes / restaurée (profil={pid}).")
         removed = True
 
     # Réactiver dans le cache mémoire si présent
@@ -192,7 +192,7 @@ def dismiss_pending_transaction(db: Session, csv_id: str, profile_id: Optional[s
     if found:
         serializable = {str(k): v for k, v in prof_data.items()}
         _set_config_value(db, "bank_pending_sync_cache", json.dumps(serializable) if prof_data else "")
-        logger.info(f"[BankSyncScheduler] Opération en attente #{csv_id} marquée ignorée (profil={pid}).")
+        logger.info(f"[BankSyncScheduler] Opération en attente marquée ignorée (profil={pid}).")
     return True
 
 

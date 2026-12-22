@@ -49,7 +49,7 @@ def test_no_origin_passes():
 
 def test_app_origins_pass():
     for origin in ("http://127.0.0.1:8434", "http://localhost", "capacitor://localhost",
-                   "https://tauri.localhost", "http://10.0.0.20:8434"):
+                   "https://tauri.localhost"):
         assert _post({"Origin": origin}).status_code != 403, origin
 
 

@@ -2,6 +2,14 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
+## [1.23.1] - 2026-12-22
+
+- Sécurité : le code PIN d'un profil est maintenant exigé dans plusieurs cas où il pouvait être contourné, notamment depuis un autre profil sans PIN. La mise à jour est conseillée, surtout quand plusieurs personnes partagent le même Sesterix
+- Sauvegardes : restaurer une sauvegarde de tous les profils ne touche que les fichiers des profils qu'elle contient, et une sauvegarde automatique faite avant qu'un profil ait un PIN ne se télécharge plus depuis un autre profil
+- Code PIN : changer le PIN ou le code de récupération renouvelle aussi la clé des sauvegardes ; les anciens n'ouvrent plus les nouvelles sauvegardes. Les sauvegardes d'avant s'ouvrent toujours avec le nouveau PIN
+- Rapport de diagnostic : chaque profil ne voit que ses propres lignes, et les libellés bancaires, les noms et les numéros de compte sont masqués avant tout partage
+- Accès par navigateur : seules la page servie par Sesterix et ses applications peuvent lire ou modifier les données ; les autres sites du réseau local ou de Tailscale sont refusés. Derrière un proxy inverse qui change l'adresse, ajouter la sienne à `SESTERIX_ALLOWED_HOSTS`
+
 ## [1.23.0] - 2026-12-22
 
 - Assistant : une capture d'écran de commande en ligne, de facture ou de ticket de caisse peut maintenant être jointe à un message (bouton trombone, coller ou glisser-déposer, jusqu'à 4 images). L'assistant lit la boutique, les articles et leurs prix avec un modèle Ollama capable de lire les images, vérifie que les articles font bien le total affiché et retrouve le paiement par carte correspondant à son montant exact, colis par colis. Les listes de commandes qui n'affichent que le total de chaque commande (comme la page « Vos commandes » d'Amazon sur ordinateur) sont cherchées sur ce total. Chaque achat devient une carte avec le libellé proposé d'après les articles, modifiable sur place, et une catégorie choisie dans le sélecteur habituel. La catégorie proposée suit vos habitudes : celle déjà donnée au paiement si elle est précise, sinon celle de vos achats semblables, sinon celle que vous utilisez le plus pour cette boutique. Garder le libellé actuel garde aussi la catégorie actuelle, toujours modifiable. Une case par achat permet de l'exclure et un seul bouton, « Tout appliquer », met à jour tous les achats retenus et joint la capture quand les justificatifs sont activés. Quand plusieurs paiements correspondent, la carte laisse choisir le bon ; rien ne change avant le clic, et « Annuler » remet tous les paiements comme avant en une fois. Le libellé de la banque est gardé pour les rapprochements

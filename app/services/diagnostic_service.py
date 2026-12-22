@@ -26,6 +26,32 @@ BANK_SYNC_BUFFER: deque = deque(maxlen=200)
 BANK_SYNC_LOGGERS = ("app.services.bank_sync", "app.routers.bank_sync", "woob")
 
 
+def _current_profile_id():
+    from app.request_profile import current_profile_id
+    return current_profile_id()
+
+
+def _visible_entries(buffer) -> List[Dict[str, Any]]:
+    """Lignes du journal que le profil de la requête peut lire. Le journal est commun au serveur : les lignes des
+    autres profils sont retirées ; celles sans profil (démarrage, tâches de fond) perdent leur texte dès qu'un
+    autre profil a un PIN, puisqu'elles peuvent parler de lui."""
+    from app.profile_manager import get_active_profile, other_protected_profiles
+    active_id = get_active_profile()["id"]
+    hide_unowned = bool(other_protected_profiles())
+    visible = []
+    for entry in list(buffer):
+        owner = entry.get("profile_id")
+        if owner is not None and owner != active_id:
+            continue
+        clean = {k: v for k, v in entry.items() if k != "profile_id"}
+        if owner is None and hide_unowned:
+            for field in ("message", "context", "traceback"):
+                if clean.get(field):
+                    clean[field] = "[masqué : un autre profil est protégé par un code PIN]"
+        visible.append(clean)
+    return visible
+
+
 class DiagnosticLogHandler(logging.Handler):
     """Logging handler that captures WARNING, ERROR, and critical logs into memory."""
     def emit(self, record: logging.LogRecord):
@@ -39,7 +65,8 @@ class DiagnosticLogHandler(logging.Handler):
                 "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                 "level": record.levelname,
                 "logger": record.name,
-                "message": raw_msg
+                "message": raw_msg,
+                "profile_id": _current_profile_id(),
             }
             LOG_BUFFER.append(entry)
             if record.name.startswith(BANK_SYNC_LOGGERS):
@@ -57,6 +84,7 @@ def sanitize_text(text: str) -> str:
     - Masks IBANs with [IBAN_ANONYMIZED]
     - Masks passwords/tokens with ***
     - Masks potential numeric currency amounts with [AMOUNT]
+    - Masks quoted values (bank labels, account and envelope names) and long digit runs (account numbers)
     """
     if not text or not isinstance(text, str):
         return ""
@@ -80,7 +108,8 @@ def sanitize_text(text: str) -> str:
     sanitized = re.sub(r'\b(?:\d{1,3}\.){3}\d{1,3}\b', r'[IP]', sanitized)
 
     # 4. Mask IBANs
-    sanitized = re.sub(r'\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b', r'[IBAN_ANONYMIZED]', sanitized)
+    sanitized = re.sub(r'\b[A-Z]{2}\d{2}(?:[ \u00a0]?[A-Z0-9]{4}){2,7}(?:[ \u00a0]?[A-Z0-9]{1,4})?\b', r'[IBAN_ANONYMIZED]', sanitized)
+    sanitized = re.sub(r'(?<![\w.])\d{8,}(?![\w.])', r'[NUMBER]', sanitized)
 
     # Amounts in euros (simulator, statement logs): "4321.09 €", "-1 250,75 €", "12.50 EUR"
     sanitized = re.sub(r'-?\d(?:[\d \u00a0\u202f]*\d)?(?:[.,]\d+)?[ \u00a0\u202f]?(?:€|EUR\b)', r'[AMOUNT]', sanitized)
@@ -89,10 +118,18 @@ def sanitize_text(text: str) -> str:
     sanitized = re.sub(r'(?i)(password|master_password|secret|token|api_key|auth)=[^&\s]+', r'\1=***', sanitized)
     sanitized = re.sub(r'(?i)"(password|master_password|secret|token|api_key|auth)"\s*:\s*"[^"]+"', r'"\1": "***"', sanitized)
 
-    return sanitized
+    # 6. Mask quoted values. The code lines of a traceback (File "...", indented source) hold no data: kept as is
+    return "\n".join(
+        line if line.startswith("  ") else _QUOTED_VALUE_RX.sub(lambda m: m.group(0)[0] + "***" + m.group(0)[-1], line)
+        for line in sanitized.split("\n")
+    )
 
 
-def record_backend_exception(exc: Exception, context: str = ""):
+# From the first quote to the last one: a label can hold an apostrophe (« L'ATELIER »)
+_QUOTED_VALUE_RX = re.compile(r"(?<!\w)'[^\n]+'(?!\w)|«[^\n]+»")
+
+
+def record_backend_exception(exc: Exception, context: str = "", profile_id: str = None):
     """Stores an uncaught exception in the in-memory buffer."""
     try:
         tb_str = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
@@ -101,7 +138,8 @@ def record_backend_exception(exc: Exception, context: str = ""):
             "type": exc.__class__.__name__,
             "message": sanitize_text(str(exc)),
             "context": sanitize_text(context),
-            "traceback": sanitize_text(tb_str)
+            "traceback": sanitize_text(tb_str),
+            "profile_id": profile_id or _current_profile_id(),
         }
         EXCEPTION_BUFFER.append(entry)
     except Exception:
@@ -265,7 +303,7 @@ def get_diagnostic_report(db_session=None) -> Dict[str, Any]:
     
     # Sanitize logs before returning
     sanitized_logs: List[Dict[str, Any]] = []
-    for log in list(LOG_BUFFER):
+    for log in _visible_entries(LOG_BUFFER):
         sanitized_logs.append({
             "timestamp": log.get("timestamp"),
             "level": log.get("level"),
@@ -275,12 +313,12 @@ def get_diagnostic_report(db_session=None) -> Dict[str, Any]:
 
     bank_sync_logs = [
         {**log, "message": sanitize_text(log.get("message", ""))}
-        for log in list(BANK_SYNC_BUFFER)
+        for log in _visible_entries(BANK_SYNC_BUFFER)
     ]
 
     # Sanitize exceptions before returning
     sanitized_exceptions: List[Dict[str, Any]] = []
-    for exc in list(EXCEPTION_BUFFER):
+    for exc in _visible_entries(EXCEPTION_BUFFER):
         sanitized_exceptions.append({
             "timestamp": exc.get("timestamp"),
             "type": exc.get("type"),
@@ -301,7 +339,10 @@ def get_diagnostic_report(db_session=None) -> Dict[str, Any]:
 
 
 def clear_diagnostic_buffers():
-    """Clears in-memory log and exception buffers."""
-    LOG_BUFFER.clear()
-    EXCEPTION_BUFFER.clear()
-    BANK_SYNC_BUFFER.clear()
+    """Clears the log and exception entries of the current profile (and those without a profile)."""
+    from app.profile_manager import get_active_profile
+    active_id = get_active_profile()["id"]
+    for buffer in (LOG_BUFFER, EXCEPTION_BUFFER, BANK_SYNC_BUFFER):
+        kept = [e for e in list(buffer) if e.get("profile_id") not in (None, active_id)]
+        buffer.clear()
+        buffer.extend(kept)

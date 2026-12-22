@@ -228,7 +228,7 @@ async def import_csv_ai(
         try:
             parsed_txs = json.loads(res)
         except json.JSONDecodeError as je:
-            logger.error("[AI Import] Réponse Ollama non-JSON (%d chars) : %s", len(res), res[:500])
+            logger.error("[AI Import] Réponse Ollama non-JSON (%d caractères)", len(res))
             raise HTTPException(
                 status_code=500,
                 detail=f"L'IA n'a pas renvoyé un JSON valide. Réessayez ou utilisez l'Analyse Directe."

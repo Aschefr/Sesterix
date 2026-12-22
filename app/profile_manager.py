@@ -2,8 +2,11 @@
 app/profile_manager.py — Gestionnaire central de profils maîtres.
 Gère profiles.json, la création/suppression de profils, le switch et les codes PIN.
 """
+import functools
 import os
 import json
+import re
+import threading
 import uuid
 import secrets
 import hashlib
@@ -13,12 +16,57 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 
 from app.database import DATA_DIR
-from app.app_paths import DB_FILE, default_db_file
+from app.app_paths import DB_FILE, LEGACY_DB_FILE, default_db_file
 
 logger = logging.getLogger(__name__)
 
 PROFILES_FILE = os.path.join(DATA_DIR, "profiles.json")
 PROFILES_DIR = os.path.join(DATA_DIR, "profiles")
+
+# Un identifiant sert de nom de dossier : jamais « .. », de séparateur ni de majuscule (Windows les confond)
+_PROFILE_ID_RX = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+_LOCK = threading.RLock()
+
+
+class ProfileNotFoundError(LookupError):
+    """Le profil demandé n'existe pas (ou plus)."""
+    def __init__(self, profile_id):
+        super().__init__(f"Profil introuvable: {profile_id}")
+        self.profile_id = profile_id
+
+
+def _locked(fn):
+    """Lecture-modification-écriture de profiles.json par un seul thread à la fois."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        with _LOCK:
+            return fn(*args, **kwargs)
+    return run
+
+
+def is_valid_profile_id(profile_id) -> bool:
+    return isinstance(profile_id, str) and bool(_PROFILE_ID_RX.fullmatch(profile_id))
+
+
+def profile_paths(profile: dict) -> tuple:
+    """(base, pièces jointes), relatifs à DATA_DIR. Déduits de l'identifiant : les chemins écrits dans
+    profiles.json (sauvegarde restaurée) ne doivent jamais désigner les fichiers d'un autre profil."""
+    pid = profile.get("id")
+    if not is_valid_profile_id(pid):
+        raise ProfileNotFoundError(pid)
+    own = f"profiles/{pid}/"
+
+    def folder_of(stored) -> tuple:
+        folder, _, name = (stored or "").replace("\\", "/").rpartition("/")
+        if pid != "default":
+            return own, name
+        # Le profil d'origine est à la racine, ou dans son propre dossier sur certaines installations
+        return (own if folder + "/" == own else ""), name
+
+    db_folder, name = folder_of(profile.get("db_path"))
+    if name not in (DB_FILE, LEGACY_DB_FILE):
+        name = default_db_file(os.path.join(DATA_DIR, db_folder))
+    return db_folder + name, folder_of(profile.get("uploads_dir"))[0] + "uploads"
 
 DEFAULT_PROFILE = {
     "id": "default",
@@ -41,6 +89,7 @@ def default_profile() -> dict:
     return {**DEFAULT_PROFILE, "db_path": default_db_file(DATA_DIR)}
 
 
+@_locked
 def ensure_profiles_initialized() -> dict:
     """Initialise profiles.json s'il n'existe pas déjà (migration transparente)."""
     os.makedirs(PROFILES_DIR, exist_ok=True)
@@ -61,46 +110,47 @@ def ensure_profiles_initialized() -> dict:
     return data
 
 
+@_locked
 def load_profiles_data() -> dict:
     """Lit profiles.json (avec fallback si fichier corrompu)."""
     if not os.path.isfile(PROFILES_FILE):
         return ensure_profiles_initialized()
     try:
-        # Quelques essais : une lecture pendant une écriture concurrente ne doit pas
-        # déclencher la réinitialisation (qui effacerait notamment les PIN).
-        import time
-        for attempt in range(4):
-            try:
-                with open(PROFILES_FILE, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                break
-            except (ValueError, OSError):
-                if attempt == 3:
-                    raise
-                time.sleep(0.05)
-        if "active_profile_id" not in data or "profiles" not in data:
-            raise ValueError("Format invalide de profiles.json")
-
-        # Ensure defaults for existing profiles
-        modified = False
-        for p in data.get("profiles", []):
-            if "icon" not in p: p["icon"] = "👤"; modified = True
-            if "currency" not in p: p["currency"] = "EUR"; modified = True
-            if "pay_cycle_day" not in p: p["pay_cycle_day"] = 28; modified = True
-            if "date_format" not in p: p["date_format"] = "DD/MM/YYYY"; modified = True
-
-        if modified:
-            _save_profiles_data(data)
-
-        return data
-    except Exception as e:
-        logger.error(f"[ProfileManager] Erreur de lecture de profiles.json: {e}. Restauration du profil par défaut.")
-        data = {
-            "active_profile_id": "default",
-            "profiles": [default_profile()]
-        }
+        data = _read_profiles_file(PROFILES_FILE)
+    except (ValueError, OSError) as e:
+        # Jamais de profil par défaut à la place : il n'aurait plus les PIN
+        logger.error(f"[ProfileManager] Erreur de lecture de profiles.json: {e}. Reprise de la copie de secours.")
+        data = _read_profiles_file(f"{PROFILES_FILE}.bak")
         _save_profiles_data(data)
-        return data
+
+    # Ensure defaults for existing profiles
+    modified = False
+    for p in data.get("profiles", []):
+        if "icon" not in p: p["icon"] = "👤"; modified = True
+        if "currency" not in p: p["currency"] = "EUR"; modified = True
+        if "pay_cycle_day" not in p: p["pay_cycle_day"] = 28; modified = True
+        if "date_format" not in p: p["date_format"] = "DD/MM/YYYY"; modified = True
+
+    if modified:
+        _save_profiles_data(data)
+
+    return data
+
+
+def _read_profiles_file(path: str) -> dict:
+    import time
+    for attempt in range(4):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            break
+        except (ValueError, OSError):
+            if attempt == 3:
+                raise
+            time.sleep(0.05)
+    if not isinstance(data, dict) or "active_profile_id" not in data or not data.get("profiles"):
+        raise ValueError("Format invalide de profiles.json")
+    return data
 
 
 def sync_profile_metadata_from_db(db_session=None) -> dict:
@@ -158,46 +208,58 @@ def sync_profile_metadata_from_db(db_session=None) -> dict:
     return active
 
 
+@_locked
 def _save_profiles_data(data: dict):
-    """Écrit profiles.json de manière atomique."""
+    """Écrit profiles.json de manière atomique, puis sa copie de secours."""
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    _write_atomic(PROFILES_FILE, text)
+    try:
+        _write_atomic(f"{PROFILES_FILE}.bak", text)
+    except OSError as e:
+        logger.warning(f"[ProfileManager] Copie de secours de profiles.json impossible: {e}")
+
+
+def _write_atomic(path: str, text: str):
     import time
-    tmp_path = f"{PROFILES_FILE}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    
-    for attempt in range(5):
-        try:
-            os.replace(tmp_path, PROFILES_FILE)
-            return
-        except (PermissionError, OSError):
-            if attempt == 4:
-                with open(PROFILES_FILE, "w", encoding="utf-8") as f:
-                    json.dump(data, f, ensure_ascii=False, indent=2)
-                try:
-                    if os.path.exists(tmp_path):
-                        os.remove(tmp_path)
-                except Exception:
-                    pass
+    tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write(text)
+        for attempt in range(10):
+            try:
+                os.replace(tmp_path, path)
                 return
-            time.sleep(0.05)
+            except OSError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
 
 def get_active_profile() -> dict:
     """Retourne le profil de la requête ou de la tâche en cours (app.request_profile),
-    sinon le profil par défaut du serveur."""
+    sinon le profil par défaut du serveur. Un profil nommé mais supprimé entre-temps est une erreur :
+    se replier sur le profil par défaut contournerait son PIN."""
     from app.request_profile import current_profile_id
     data = load_profiles_data()
     scoped_id = current_profile_id()
     if scoped_id:
         scoped = next((p for p in data.get("profiles", []) if p["id"] == scoped_id), None)
-        if scoped:
-            return scoped
+        if not scoped:
+            raise ProfileNotFoundError(scoped_id)
+        return scoped
     return _default_profile(data)
 
 
 def get_default_profile() -> dict:
     """Profil par défaut du serveur (profiles.json) : celui des clients qui ne nomment pas le leur."""
     return _default_profile(load_profiles_data())
+
+
+def get_profile(profile_id: str) -> Optional[dict]:
+    return next((p for p in load_profiles_data().get("profiles", []) if p["id"] == profile_id), None)
 
 
 def profile_exists(profile_id: str) -> bool:
@@ -215,6 +277,7 @@ def _default_profile(data: dict) -> dict:
     return default_profile()
 
 
+@_locked
 def set_active_profile(profile_id: str) -> dict:
     """Définit le profil actif par son ID."""
     data = load_profiles_data()
@@ -241,7 +304,6 @@ def create_profile(
     date_format: str = "DD/MM/YYYY"
 ) -> dict:
     """Crée un nouveau profil avec son propre dossier de données."""
-    data = load_profiles_data()
     profile_id = f"p_{uuid.uuid4().hex[:8]}"
     
     profile_rel_dir = os.path.join("profiles", profile_id)
@@ -267,8 +329,10 @@ def create_profile(
         "pin_salt": None,
     }
 
-    data["profiles"].append(new_profile)
-    _save_profiles_data(data)
+    with _LOCK:
+        data = load_profiles_data()
+        data["profiles"].append(new_profile)
+        _save_profiles_data(data)
 
     # Initialisation de la DB SQLite du nouveau profil
     from app.database import get_engine
@@ -280,6 +344,7 @@ def create_profile(
     return new_profile
 
 
+@_locked
 def update_profile(
     profile_id: str,
     name: Optional[str] = None,
@@ -317,10 +382,13 @@ def update_profile(
     return target
 
 
+@_locked
 def delete_profile(profile_id: str) -> str:
     """Supprime un profil et toutes ses données physiques (DB et uploads). Retourne l'ID du profil actif réaffecté."""
     if profile_id == "default":
         raise ValueError("Impossible de supprimer le profil par défaut.")
+    if not is_valid_profile_id(profile_id):
+        raise ValueError(f"Identifiant de profil invalide: {profile_id}")
 
     data = load_profiles_data()
     target_idx = None
@@ -369,30 +437,31 @@ def delete_profile(profile_id: str) -> str:
     return fallback_id
 
 
+def _profile_or_active(profile_id: Optional[str]) -> dict:
+    if not profile_id:
+        return get_active_profile()
+    found = get_profile(profile_id)
+    if not found:
+        raise ProfileNotFoundError(profile_id)
+    return found
+
+
+def _contained(rel_path: str) -> str:
+    from app.database import stays_in_data_dir
+    full_path = os.path.normpath(os.path.join(DATA_DIR, rel_path))
+    if not stays_in_data_dir(full_path, DATA_DIR):
+        raise PermissionError(f"Le dossier partagé contient un lien vers un autre dossier : {rel_path}")
+    return full_path
+
+
 def get_profile_db_path(profile_id: Optional[str] = None) -> str:
     """Retourne le chemin absolu du fichier SQLite pour un profil."""
-    if not profile_id:
-        active = get_active_profile()
-        rel_path = active.get("db_path") or default_db_file(DATA_DIR)
-    else:
-        data = load_profiles_data()
-        found = next((p for p in data.get("profiles", []) if p["id"] == profile_id), None)
-        rel_path = (found.get("db_path") if found else None) or default_db_file(DATA_DIR)
-
-    return os.path.normpath(os.path.join(DATA_DIR, rel_path))
+    return _contained(profile_paths(_profile_or_active(profile_id))[0])
 
 
 def get_profile_uploads_dir(profile_id: Optional[str] = None) -> str:
     """Retourne le chemin absolu du dossier d'uploads pour un profil."""
-    if not profile_id:
-        active = get_active_profile()
-        rel_path = active.get("uploads_dir", "uploads")
-    else:
-        data = load_profiles_data()
-        found = next((p for p in data.get("profiles", []) if p["id"] == profile_id), None)
-        rel_path = found.get("uploads_dir", "uploads") if found else "uploads"
-
-    full_path = os.path.normpath(os.path.join(DATA_DIR, rel_path))
+    full_path = _contained(profile_paths(_profile_or_active(profile_id))[1])
     os.makedirs(full_path, exist_ok=True)
     return full_path
 
@@ -419,11 +488,16 @@ def has_pin(profile: Optional[dict]) -> bool:
     return bool(profile and profile.get("pin_hash"))
 
 
-def ensure_no_other_protected_profile():
-    """Anciennes archives globales (tout en clair) : téléchargement refusé si un autre profil a un PIN."""
-    from fastapi import HTTPException
+def other_protected_profiles() -> List[dict]:
+    """Profils à PIN autres que celui de la requête (dont le PIN n'a donc pas été vérifié)."""
     active_id = get_active_profile()["id"]
-    others = [p["name"] for p in load_profiles_data().get("profiles", []) if p["id"] != active_id and has_pin(p)]
+    return [p for p in load_profiles_data().get("profiles", []) if p["id"] != active_id and has_pin(p)]
+
+
+def ensure_no_other_protected_profile(only_ids=None):
+    """Archives globales en clair : téléchargement refusé si un autre profil (parmi only_ids) a un PIN."""
+    from fastapi import HTTPException
+    others = [p["name"] for p in other_protected_profiles() if only_ids is None or p["id"] in only_ids]
     if others:
         raise HTTPException(
             status_code=403,
@@ -440,18 +514,32 @@ def get_backup_key_entry(profile: Optional[dict]) -> Optional[dict]:
     return next((k for k in profile.get("backup_keys") or [] if k["id"] == key_id), None)
 
 
+def _renew_backup_key(target: dict, old_secret: Optional[str], pin: str, code: str):
+    """Nouvelle clé pour les prochaines sauvegardes : qui connaissait l'ancien PIN ou l'ancien code ne les lira pas.
+    Les clés précédentes sont ré-emballées avec les nouveaux secrets, pour relire les anciennes sauvegardes."""
+    from app.services import backup_crypto
+    keys = target.setdefault("backup_keys", [])
+    if old_secret:
+        for key in keys:
+            raw = backup_crypto.unwrap_entry(key, old_secret)
+            if raw:
+                backup_crypto.rewrap_entry(key, raw, pin=pin, recovery_code=code)
+    entry = backup_crypto.new_key_entry(pin, code)
+    keys.append(entry)
+    target["backup_key_id"] = entry["id"]
+
+
 def _set_recovery_hash(target: dict, code: str):
     salt_hex = secrets.token_hex(16)
     target["recovery_salt"] = salt_hex
     target["recovery_hash"] = _hash_pin(_normalize_recovery_code(code), salt_hex)
 
 
+@_locked
 def regenerate_recovery_code(profile_id: str, current_pin: Optional[str] = None) -> str:
     """Génère un nouveau code de récupération (remplace l'ancien) et le retourne en clair.
 
-    Avec le PIN courant, la clé des sauvegardes est aussi ré-emballée pour ce nouveau code
-    (et créée si le profil n'en avait pas encore)."""
-    from app.services import backup_crypto
+    Avec le PIN courant, la clé des sauvegardes est aussi renouvelée (voir _renew_backup_key)."""
     data = load_profiles_data()
     target = next((p for p in data["profiles"] if p["id"] == profile_id), None)
     if not target:
@@ -460,19 +548,12 @@ def regenerate_recovery_code(profile_id: str, current_pin: Optional[str] = None)
     code = _generate_recovery_code()
     _set_recovery_hash(target, code)
     if current_pin:
-        entry = get_backup_key_entry(target)
-        raw = backup_crypto.unwrap_entry(entry, current_pin) if entry else None
-        if raw:
-            # PIN ré-emballé aussi : une clé ancienne devient ainsi hybride (post-quantique)
-            backup_crypto.rewrap_entry(entry, raw, pin=current_pin, recovery_code=code)
-        else:
-            entry = backup_crypto.new_key_entry(current_pin, code)
-            target.setdefault("backup_keys", []).append(entry)
-            target["backup_key_id"] = entry["id"]
+        _renew_backup_key(target, current_pin, current_pin, code)
     _save_profiles_data(data)
     return code
 
 
+@_locked
 def ensure_backup_key(profile_id: str, pin: str):
     """Migration : crée la clé des sauvegardes d'un profil protégé avant cette fonctionnalité.
     Appelé après un déverrouillage réussi (seul moment où le PIN est connu)."""
@@ -497,13 +578,12 @@ def verify_recovery_code(profile_id: str, code: str) -> bool:
     return secrets.compare_digest(input_hash, target["recovery_hash"])
 
 
+@_locked
 def set_pin(profile_id: str, pin: str, unlock_secret: Optional[str] = None) -> str:
     """Définit ou modifie le code PIN d'un profil. Retourne un nouveau code de récupération.
 
-    unlock_secret (ancien PIN ou code de récupération) permet de conserver la clé des
-    sauvegardes : les anciennes sauvegardes restent lisibles avec le nouveau PIN.
-    Sans lui, une nouvelle clé est créée (les anciennes restent attachées aux anciens secrets)."""
-    from app.services import backup_crypto
+    unlock_secret (ancien PIN ou code de récupération) garde les anciennes sauvegardes lisibles avec
+    le nouveau PIN. Sans lui, elles restent attachées aux anciens secrets."""
     if not pin or len(pin) < 4:
         raise ValueError("Le code PIN doit comporter au moins 4 caractères.")
 
@@ -512,24 +592,13 @@ def set_pin(profile_id: str, pin: str, unlock_secret: Optional[str] = None) -> s
     if not target:
         raise ValueError(f"Profil introuvable: {profile_id}")
 
-    # Recherche par identifiant même si le profil n'est pas (encore) protégé : cas d'une
-    # restauration qui rattache la clé de l'archive avant de définir le nouveau PIN.
-    key_id = target.get("backup_key_id")
-    entry = next((k for k in target.get("backup_keys") or [] if k["id"] == key_id), None)
-    raw = backup_crypto.unwrap_entry(entry, unlock_secret) if (entry and unlock_secret) else None
-
     salt_hex = secrets.token_hex(16)
     target["pin_salt"] = salt_hex
     target["pin_hash"] = _hash_pin(pin, salt_hex)
 
     code = _generate_recovery_code()
     _set_recovery_hash(target, code)
-    if raw:
-        backup_crypto.rewrap_entry(entry, raw, pin=pin, recovery_code=code)
-    else:
-        entry = backup_crypto.new_key_entry(pin, code)
-        target.setdefault("backup_keys", []).append(entry)
-        target["backup_key_id"] = entry["id"]
+    _renew_backup_key(target, unlock_secret, pin, code)
 
     _save_profiles_data(data)
     logger.info(f"[ProfileManager] Code PIN mis à jour pour le profil {profile_id}.")
@@ -550,6 +619,7 @@ def verify_pin(profile_id: str, pin: str) -> bool:
     return secrets.compare_digest(input_hash, target["pin_hash"])
 
 
+@_locked
 def clear_pin(profile_id: str):
     """Supprime la protection PIN d'un profil."""
     data = load_profiles_data()

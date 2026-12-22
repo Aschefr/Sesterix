@@ -196,7 +196,8 @@ def test_auto_sync_failure_records_diagnostic_exception():
         assert len(EXCEPTION_BUFFER) >= 1
         last_exc = EXCEPTION_BUFFER[-1]
         assert "BankScheduler" in last_exc["context"]
-        assert "Test CA Failure Diag" in last_exc["context"]
+        assert "Test CA Failure Diag" not in last_exc["context"]  # nom de la connexion masqué
+        assert "cragr" in last_exc["context"]
 
         # Check that connection recorded the cleaned error
         db.refresh(test_conn)

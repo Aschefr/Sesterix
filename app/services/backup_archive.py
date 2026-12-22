@@ -19,11 +19,11 @@ import zipfile
 from datetime import datetime
 from typing import Dict, List, Optional
 
-from app.app_paths import default_db_file
-from app.database import DATA_DIR, get_engine, dispose_engine
+from app.database import DATA_DIR, get_engine, dispose_engine, stays_in_data_dir
 from app.profile_manager import (
     load_profiles_data, _save_profiles_data, ensure_profiles_initialized,
     has_pin, get_backup_key_entry, verify_pin, verify_recovery_code, set_pin,
+    is_valid_profile_id, other_protected_profiles, profile_paths,
 )
 from app.services import attempt_limiter, backup_crypto, pin_session
 
@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 MANIFEST = "sesterix_backup.json"
 LEGACY_MANIFEST = "omnibank_backup.json"
 FORMAT_VERSION = 2
+PROFILE_FIELDS = ("id", "name", "color", "icon", "currency", "pay_cycle_day", "date_format", "created_at")
 PROTECTION_FIELDS = ("pin_hash", "pin_salt", "recovery_hash", "recovery_salt", "backup_keys", "backup_key_id")
 
 
@@ -50,6 +51,8 @@ def _profile_files(profile: dict) -> List[tuple]:
     files, seen = [], set()
 
     def add_file(abs_path):
+        if not stays_in_data_dir(abs_path, DATA_DIR):
+            return
         rel = os.path.relpath(abs_path, DATA_DIR).replace("\\", "/")
         if rel not in seen and not abs_path.endswith(("-wal", "-shm")):
             seen.add(rel)
@@ -61,7 +64,7 @@ def _profile_files(profile: dict) -> List[tuple]:
                 for name in names:
                     add_file(os.path.join(root, name))
 
-    db_rel = profile.get("db_path") or default_db_file(DATA_DIR)
+    db_rel, uploads_rel = profile_paths(profile)
     db_dir = os.path.dirname(db_rel)
     if db_dir:
         add_tree(os.path.join(DATA_DIR, db_dir))
@@ -69,7 +72,7 @@ def _profile_files(profile: dict) -> List[tuple]:
         db_abs = os.path.join(DATA_DIR, db_rel)
         if os.path.isfile(db_abs):
             add_file(db_abs)
-    add_tree(os.path.join(DATA_DIR, profile.get("uploads_dir", "uploads")))
+    add_tree(os.path.join(DATA_DIR, uploads_rel))
     return files
 
 
@@ -141,6 +144,14 @@ def is_v2_archive(zip_path: str) -> bool:
         return False
 
 
+def clear_protected_profile_ids(zip_path: str) -> set:
+    """Autres profils aujourd'hui protégés par un PIN dont l'archive contient les fichiers en clair
+    (archive faite avant leur PIN)."""
+    with zipfile.ZipFile(zip_path) as z:
+        names = z.namelist()
+    return {p["id"] for p in other_protected_profiles() if any(_belongs_to(n, [p]) for n in names)}
+
+
 # ── Restauration ─────────────────────────────────────────────────────
 
 def _check_paths(names: List[str]):
@@ -149,6 +160,16 @@ def _check_paths(names: List[str]):
         member_path = os.path.realpath(os.path.join(DATA_DIR, member))
         if not member_path.startswith(abs_data_dir + os.sep) and member_path != abs_data_dir:
             raise RestoreError(400, f"Archive ZIP suspecte : chemin interdit détecté ({member})")
+
+
+def _clean_archived_profile(archived) -> dict:
+    """Entrée de profil lue dans une archive, donc écrite par n'importe qui : identifiant vérifié, champs connus
+    seulement, chemins recalculés (jamais ceux de l'archive, qui pourraient viser un autre profil)."""
+    if not isinstance(archived, dict) or not is_valid_profile_id(archived.get("id")):
+        raise RestoreError(400, "Archive ZIP suspecte : identifiant de profil invalide.")
+    clean = {k: archived[k] for k in PROFILE_FIELDS + PROTECTION_FIELDS if k in archived}
+    clean["db_path"], clean["uploads_dir"] = profile_paths(archived)
+    return clean
 
 
 def _unlock_archive_key(blob: bytes, secret: str, local: Optional[dict], archived: dict) -> Optional[bytes]:
@@ -196,7 +217,7 @@ def restore_global_archive(zip_path: str, provided: Optional[Dict[str, dict]]) -
 
         local_data = load_profiles_data()
         local_by_id = {p["id"]: p for p in local_data.get("profiles", [])}
-        archived_by_id = {p["id"]: p for p in archive_data.get("profiles", [])}
+        archived_by_id = {p["id"]: p for p in map(_clean_archived_profile, archive_data.get("profiles", []))}
 
         # 1. Profils exigeant un secret
         needs = []
@@ -255,12 +276,15 @@ def restore_global_archive(zip_path: str, provided: Optional[Dict[str, dict]]) -
         for member in names:
             if member in (MANIFEST, LEGACY_MANIFEST, "profiles.json") or member.startswith("encrypted/"):
                 continue
-            if _belongs_to(member, [archived_by_id[pid] for pid, m in plan.items() if m == "plain"]) \
-                    or not _belongs_to(member, list(archived_by_id.values())):
+            # Un fichier qui n'appartient à aucun profil restauré est ignoré : il viserait un profil
+            # absent de la liste (dont le PIN n'a pas été demandé) ou un fichier du serveur
+            if _belongs_to(member, [archived_by_id[pid] for pid, m in plan.items() if m == "plain"]):
                 zip_ref.extract(member, DATA_DIR)
         for pid, info in decrypted.items():
             with zipfile.ZipFile(io.BytesIO(info["inner"])) as inner_zip:
-                inner_zip.extractall(DATA_DIR)
+                for member in inner_zip.namelist():
+                    if _belongs_to(member, [archived_by_id[pid]]):
+                        inner_zip.extract(member, DATA_DIR)
 
     # 4. profiles.json fusionné
     result_profiles, new_codes = [], {}
@@ -286,7 +310,7 @@ def restore_global_archive(zip_path: str, provided: Optional[Dict[str, dict]]) -
     active = archive_data.get("active_profile_id")
     if active not in ids:
         active = local_data.get("active_profile_id") if local_data.get("active_profile_id") in ids else "default"
-    _save_profiles_data({**archive_data, "profiles": result_profiles, "active_profile_id": active})
+    _save_profiles_data({**local_data, "profiles": result_profiles, "active_profile_id": active})
 
     # Profils chiffrés restaurés sur une machine où ils n'avaient pas de PIN : nouveau PIN,
     # en conservant la clé de l'archive (les anciennes sauvegardes restent lisibles).
@@ -307,12 +331,11 @@ def restore_global_archive(zip_path: str, provided: Optional[Dict[str, dict]]) -
 
 def _belongs_to(member: str, profiles: List[dict]) -> bool:
     """Le chemin d'archive appartient-il aux fichiers de l'un de ces profils ?"""
+    if ".." in member.split("/") or "\\" in member:
+        return False
     for p in profiles:
-        db_rel = p.get("db_path") or default_db_file(DATA_DIR)
+        db_rel, uploads_rel = profile_paths(p)
         db_dir = os.path.dirname(db_rel)
-        roots = [p.get("uploads_dir", "uploads").rstrip("/") + "/"]
-        if db_dir:
-            roots.append(db_dir.rstrip("/") + "/")
-        if member == db_rel or any(member.startswith(r) for r in roots):
+        if member == db_rel or member.startswith(uploads_rel + "/") or (db_dir and member.startswith(db_dir + "/")):
             return True
     return False

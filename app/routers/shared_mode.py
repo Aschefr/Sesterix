@@ -48,6 +48,18 @@ def _get_shared_status() -> dict:
     return {"active": False, "mode": "local", "path": _appdata_dir()}
 
 
+def _refuse_with_other_protected_profiles():
+    """Le mode partagé déplace les données de tous les profils : seul le PIN du profil courant a été vérifié."""
+    from app.profile_manager import other_protected_profiles
+    names = ", ".join(p["name"] for p in other_protected_profiles())
+    if names:
+        raise HTTPException(
+            status_code=403,
+            detail=f"D'autres profils sont protégés par un code PIN ({names}). "
+                   "Retirez leur PIN le temps de changer le mode partagé.",
+        )
+
+
 class SharedModeRequest(BaseModel):
     mode: str  # 'programdata' or 'custom'
     custom_path: Optional[str] = None
@@ -68,6 +80,7 @@ def enable_shared_mode(req: SharedModeRequest, db: Session = Depends(get_db)):
     from app.services import license_service
     if not license_service.is_license_active(db):
         raise HTTPException(status_code=403, detail="Le mode partagé nécessite une licence valable.")
+    _refuse_with_other_protected_profiles()
     source_dir = _current_data_dir()
     db_name = default_db_file(source_dir)  # sesterix.db, ou l'ancien nom d'une installation existante
     source_db = os.path.join(source_dir, db_name)
@@ -77,6 +90,9 @@ def enable_shared_mode(req: SharedModeRequest, db: Session = Depends(get_db)):
         if not req.custom_path:
             raise HTTPException(status_code=400, detail="custom_path requis pour le mode personnalisé")
         target_dir = req.custom_path.strip()
+        real_target, real_source = os.path.realpath(target_dir), os.path.realpath(source_dir)
+        if not os.path.isabs(target_dir) or real_target.startswith(real_source + os.sep):
+            raise HTTPException(status_code=400, detail="Choisissez un dossier complet, en dehors du dossier de données actuel.")
     else:
         target_dir = pd
 
@@ -141,6 +157,7 @@ def enable_shared_mode(req: SharedModeRequest, db: Session = Depends(get_db)):
 @router.delete("/shared-mode")
 def disable_shared_mode():
     """Disable shared mode: remove markers. Data stays in shared folder."""
+    _refuse_with_other_protected_profiles()
     pd = _programdata_dir()
     for name in ['.shared', '.shared_path']:
         f = os.path.join(pd, name)

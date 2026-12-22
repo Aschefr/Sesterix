@@ -60,6 +60,22 @@ def get_data_dir() -> str:
 
 
 DATA_DIR = get_data_dir()
+
+# Dossier désigné par un repère de %PROGRAMDATA% : n'importe quel compte Windows du PC a pu l'écrire
+DATA_DIR_FROM_MARKER = (
+    getattr(sys, 'frozen', False) and not env('DATA_DIR')
+    and os.path.normcase(os.path.abspath(DATA_DIR)) != os.path.normcase(os.path.abspath(app_dir(os.environ.get('APPDATA', '.'))))
+)
+
+
+def stays_in_data_dir(path: str, data_dir: str) -> bool:
+    """Faux si un lien du dossier partagé mène ailleurs : posé par un autre compte Windows, il ferait
+    lire (et sauvegarder en clair) les données privées de la personne qui ouvre l'application."""
+    if not DATA_DIR_FROM_MARKER:
+        return True
+    base = os.path.normcase(os.path.realpath(data_dir))
+    real = os.path.normcase(os.path.realpath(path))
+    return real == base or real.startswith(base.rstrip(os.sep) + os.sep)
 Base = declarative_base()
 
 _engines: Dict[str, Engine] = {}
@@ -158,7 +174,8 @@ def get_engine(profile_id: str = None) -> Engine:
 
         url = f"sqlite:///{db_path}"
         eng = create_engine(
-            url, connect_args={"check_same_thread": False, "timeout": 30}
+            url, connect_args={"check_same_thread": False, "timeout": 30},
+            hide_parameters=True,  # une erreur SQL dans le journal ne montre ni libellés ni montants
         )
         _configure_sqlite_pragmas(eng)
         _engines[profile_id] = eng

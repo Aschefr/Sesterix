@@ -169,7 +169,7 @@ async def fill_announced_actions(
             if complete and not reason:
                 found.append((name, params))
             elif reason:
-                logger.info(f"[Chat] Action annoncée {name} écartée : {reason} ({params})")
+                logger.info(f"[Chat] Action annoncée {name} écartée : {reason}")
             else:
-                logger.info(f"[Chat] Action annoncée {name} : valeurs incomplètes en JSON, pas de carte ({params})")
+                logger.info(f"[Chat] Action annoncée {name} : valeurs incomplètes en JSON, pas de carte")
     return found

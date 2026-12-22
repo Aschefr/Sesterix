@@ -830,7 +830,7 @@ def store_financial_fact_tool(db: Session, key: str, value: str, private_to_sess
         return {"success": False, "ok": False,
                 "error": f"key (1-{MAX_FACT_KEY} characters) and value (1-{MAX_FACT_VALUE} characters) are required."}
     try:
-        logger.info(f"[store_financial_fact_tool] key={key}, value={value}, private={private_to_session}, session_id={session_id}, user_name={user_name}, valid_until={valid_until}")
+        logger.info(f"[store_financial_fact_tool] private={private_to_session}, session_id={session_id}, valid_until={valid_until}")
         fact = upsert_fact(db, key, value, user_name=user_name, session_id=session_id,
                            private_to_session=private_to_session, valid_until=valid_until)
         logger.info(f"[store_financial_fact_tool] Fact '{key}' successfully saved.")

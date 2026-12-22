@@ -299,8 +299,12 @@ def _get_local_hostname():
     except Exception:
         return ""
 
+# Nom ou adresse, port facultatif : « x? » ou « x/ » dans Host déplacerait le chemin lu dans request.url
+_HOST_HEADER_RX = _re.compile(r"(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:\d{1,5})?")
+
+
 def _is_allowed_host(host_header: str) -> bool:
-    if not host_header:
+    if not host_header or not _HOST_HEADER_RX.fullmatch(host_header):
         return False
     if host_header.startswith("[") and "]" in host_header:
         host = host_header[1:host_header.index("]")].strip().lower()
@@ -368,7 +372,8 @@ class DNSRebindingMiddleware:
 
         await self.app(scope, receive, send)
 
-# Restrict CORS to known origins and local/Tailscale networks (SEC-05)
+# Origines des applications (téléphone, Windows). L'interface web n'en a pas besoin : elle est servie par ce serveur.
+# Jamais de motif « tout le réseau local » ou « *.ts.net » : n'importe quel site publié là lirait les données (SEC-05).
 _CORS_ORIGINS = [
     "http://127.0.0.1:8434",
     "http://localhost:8434",
@@ -380,7 +385,6 @@ _CORS_ORIGINS = [
     "tauri://localhost",
     "https://tauri.localhost",
 ]
-_CORS_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|100\.\d{1,3}\.\d{1,3}\.\d{1,3}|.*\.ts\.net|.*\.local)(:\d+)?$"
 
 # Écritures venues d'un autre site (CSRF) : une page web visitée peut envoyer un formulaire ou un fichier
 # vers 127.0.0.1 ou vers le serveur du réseau local sans que CORS l'en empêche (CORS ne bloque que la
@@ -391,7 +395,6 @@ _CORS_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\
 from urllib.parse import urlsplit as _urlsplit
 
 _WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-_CORS_ORIGIN_RX = _re.compile(_CORS_ORIGIN_REGEX)
 
 
 def _hostname(value: str) -> str:
@@ -403,7 +406,7 @@ def _hostname(value: str) -> str:
 
 
 def _is_allowed_write_origin(origin: str, headers) -> bool:
-    if origin in _CORS_ORIGINS or _CORS_ORIGIN_RX.match(origin):
+    if origin in _CORS_ORIGINS:
         return True
     origin_host = (_urlsplit(origin).hostname or "").lower()  # "null" (fichier local, iframe isolée) -> ""
     if not origin_host:
@@ -455,7 +458,7 @@ _PIN_PUBLIC_ROUTES = [
 @app.middleware("http")
 async def pin_session_guard(request, call_next):
     """Fixe le profil de la requête (app.request_profile), puis exige la session PIN de ce profil."""
-    path = request.url.path
+    path = request.scope["path"]  # celui du routeur ; request.url dépend de l'en-tête Host, choisi par le client
     if request.method == "OPTIONS" or not path.startswith(_PIN_PROTECTED_PREFIXES):
         return await call_next(request)
     is_public = any(request.method == m and rx.match(path) for m, rx in _PIN_PUBLIC_ROUTES)
@@ -498,7 +501,6 @@ async def client_platform_scope(request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_CORS_ORIGINS,
-    allow_origin_regex=_CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
@@ -514,7 +516,7 @@ app.add_middleware(PhoneAccessGuard)
 @app.middleware("http")
 async def no_cache_api_responses(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+    if request.scope["path"].startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
     return response
@@ -546,7 +548,7 @@ _CSP_EXEMPT = ("/docs", "/redoc", "/openapi.json")
 @app.middleware("http")
 async def content_security_policy(request, call_next):
     response = await call_next(request)
-    if not request.url.path.startswith(_CSP_EXEMPT):
+    if not request.scope["path"].startswith(_CSP_EXEMPT):
         response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
     return response
 
@@ -590,7 +592,10 @@ async def serve_upload(file_path: str):
     if not (resolved_full == resolved_uploads or resolved_full.startswith(resolved_uploads + os.sep)):
         raise HTTPException(status_code=400, detail="Chemin d'accès invalide.")
     if not os.path.isfile(full_path):
-        # Fallback pour rétrocompatibilité : dossier global uploads/
+        # Fallback pour rétrocompatibilité : dossier global uploads/ (celui du profil d'origine, sauf s'il a un PIN)
+        from app.profile_manager import get_active_profile, get_profile, has_pin
+        if get_active_profile()["id"] != "default" and has_pin(get_profile("default")):
+            raise HTTPException(status_code=404, detail="Fichier introuvable.")
         fallback_dir = os.path.join(DATA_DIR, "uploads")
         fallback_path = os.path.join(fallback_dir, file_path)
         resolved_fallback = os.path.realpath(fallback_dir)
@@ -701,13 +706,24 @@ from starlette.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi import Request
+from app.profile_manager import ProfileNotFoundError
+
+@app.exception_handler(ProfileNotFoundError)
+async def profile_not_found_handler(request: Request, exc: ProfileNotFoundError):
+    """Profil supprimé pendant la requête : jamais de repli sur un autre profil."""
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "Ce profil n'existe plus.", "code": "profile_unknown", "profile_id": exc.profile_id},
+    )
+
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     if isinstance(exc, (StarletteHTTPException, RequestValidationError)):
         raise exc
-    logger.error(f"Uncaught exception on {request.method} {request.url.path}: {exc}", exc_info=True)
-    record_backend_exception(exc, context=f"{request.method} {request.url.path}")
+    logger.error(f"Uncaught exception on {request.method} {request.scope['path']}: {exc}", exc_info=True)
+    from app.request_profile import requested_profile_id
+    record_backend_exception(exc, context=f"{request.method} {request.scope['path']}", profile_id=requested_profile_id(request))
     return JSONResponse(
         status_code=500,
         content={"detail": "Erreur interne du serveur."}

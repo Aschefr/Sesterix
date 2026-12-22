@@ -170,7 +170,7 @@ def create_cross_profile_transfer(req: CrossProfileTransferRequest, db: Session 
         db.refresh(source_tx)
         source_tx.action_id = action_id
 
-        logger.info(f"[CrossProfile] Virement créé: {active_prof['name']} -> {target_prof['name']} ({req.amount} EUR, link_id={link_id})")
+        logger.info(f"[CrossProfile] Virement créé (link_id={link_id})")
         return source_tx
     except Exception as e:
         db.rollback()

@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse
 from app.database import DATA_DIR, SessionLocal
 from app.models import GlobalConfig
 from app.profile_manager import ensure_no_other_protected_profile
-from app.services.backup_archive import build_global_archive, is_v2_archive
+from app.services.backup_archive import build_global_archive, clear_protected_profile_ids, is_v2_archive
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +244,9 @@ def download_auto_backup(filename: str):
     # Anciennes archives (avant chiffrement des profils protégés) : tout y est en clair.
     if not is_v2_archive(filepath):
         ensure_no_other_protected_profile()
+    else:
+        # Archive faite avant qu'un profil ait un PIN : ses fichiers y sont en clair
+        ensure_no_other_protected_profile(clear_protected_profile_ids(filepath))
 
     return FileResponse(
         path=filepath,

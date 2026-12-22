@@ -1032,7 +1032,7 @@ async def _run_generation_task(
                             except UnknownTool:
                                 tool_result = {"error": f"Tool '{fn_name}' is not supported or defined."}
                         except Exception as tool_err:
-                            logger.error(f"[Chat] Échec de l'outil '{fn_name}' ({fn_args}) : {tool_err}", exc_info=True)
+                            logger.error(f"[Chat] Échec de l'outil {fn_name} : {tool_err}", exc_info=True)
                             db.rollback()
                             tool_result = {
                                 "error": "tool_failed",

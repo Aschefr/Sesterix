@@ -649,7 +649,7 @@ def run_simulation(
             db, variable_window_start, current_month_start, treasury_ids, target_acc_ids, outlier_sens, org_mode, first_activity
         )
         for t in excluded_outlier_txs:
-            logger.info(f"[Simulateur] Outlier exclu de la projection variable : {t.description} — {abs(t.amount):.2f} € (sensibilité={outlier_sens})")
+            logger.info(f"[Simulateur] Outlier exclu de la projection variable : opération #{t.id} (sensibilité={outlier_sens})")
 
         # Regrouper par mois (après filtrage outliers)
         var_by_month = {}
