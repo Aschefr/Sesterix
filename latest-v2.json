@@ -1,11 +1,11 @@
 {
     "platforms":  {
                       "windows-x86_64":  {
-                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RDBlTGdmTnFPK0ZOUzh2bWFRcDBjQXBvMnhrYlk5WGRhMkVKVFFPSGVxYVFFZCtIdEl3VS9lSDQ3Mk1DTEM2cXRJODVtYnZsZFZ3MWtHV1J1aExtdUFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTMzMzkzCWZpbGU6U2VzdGVyaXhfMS4yMy4wX3g2NF9mci1GUi5tc2kKaTZnOXUrdmF4SFBHUVRQbFBQeVlWeHFEa1RXTndsTGFaSUFWRlllUnlWOGVWUHdWdk14NVczQmNMdWRnQ0htTzJxNUVRRDNlbVNEMjEwNU9ObEtzQXc9PQo=",
-                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.23.0/Sesterix_1.23.0_x64_fr-FR.msi"
+                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RHlzMnE0STlOdGIyVXhMVmlLUzBXQWF0NlFabTR5MnJVK0RHeEVqU0J0OUUzSWlrTDlZOHVDZVoxYkFNOXNlRzNabjFCY0RBNUNxVkJIc3ora1ZkWHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTQxOTYzCWZpbGU6U2VzdGVyaXhfMS4yMy4xX3g2NF9mci1GUi5tc2kKNS9kNWZIVFYrOVZxVVF6bnRrMGJhdDlzaVdiOHJoT3Z5RHFJMkQwVkV2d2hKeXhJN0hjSVFuZGk2clZaazFzK2h3ZjZGb3NkeUI0ZmFHNkVuZjB0QUE9PQo=",
+                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.23.1/Sesterix_1.23.1_x64_fr-FR.msi"
                                          }
                   },
-    "pub_date":  "2026-12-22T09:56:33Z",
-    "version":  "1.23.0",
-    "notes":  "Sesterix 1.23.0: purchases from screenshots and photos, Journal grouping, bank statement fixes, English texts"
+    "pub_date":  "2026-12-22T12:19:23Z",
+    "version":  "1.23.1",
+    "notes":  "Sesterix 1.23.1: security release, PIN and profile separation reinforced, updating is recommended"
 }

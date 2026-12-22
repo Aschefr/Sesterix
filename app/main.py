@@ -257,7 +257,7 @@ API REST locale pour **Sesterix**, application financière personnelle et d'asso
 app = FastAPI(
     title="Sesterix - REST API",
     description=APP_DESCRIPTION,
-    version="1.23.0",
+    version="1.23.1",
     openapi_tags=OPENAPI_TAGS,
     docs_url=None,
     redoc_url=None,
