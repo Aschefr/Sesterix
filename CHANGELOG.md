@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.23.3] - 2026-12-22
 
 - Security: second part of the review. Text that comes from outside (bank labels, statement files, receipts, assistant replies) can no longer block the server, load an image from another site or imitate a card of the assistant. Another website open in the browser can no longer start a bank statement
 - Bank connections: deleting a connection, resetting the vault or deleting a profile also erases the bank session and the copy of the last statement. Locking the vault locks it for every device of the profile. The bank previews kept by the browser are erased when a profile with a PIN is locked

@@ -2,7 +2,7 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
-## [Non publié]
+## [1.23.3] - 2026-12-22
 
 - Sécurité : deuxième partie de la relecture. Un texte venu de l'extérieur (libellé bancaire, fichier de relevé, ticket, réponse de l'assistant) ne peut plus bloquer le serveur, charger une image d'un autre site ni imiter une carte de l'assistant. Un autre site ouvert dans le navigateur ne peut plus lancer un relevé bancaire
 - Connexions bancaires : supprimer une connexion, réinitialiser le coffre ou supprimer un profil efface aussi la session de la banque et la copie du dernier relevé. Verrouiller le coffre le verrouille pour tous les appareils du profil. Les aperçus bancaires gardés par le navigateur sont effacés au verrouillage d'un profil protégé par un code PIN
