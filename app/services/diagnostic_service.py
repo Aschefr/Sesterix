@@ -19,6 +19,7 @@ from typing import Dict, Any, List
 logger = logging.getLogger(__name__)
 
 # In-memory circular buffer for backend logs (keeps last 50 entries in RAM)
+MAX_LOG_CHARS = 8000
 LOG_BUFFER: deque = deque(maxlen=50)
 EXCEPTION_BUFFER: deque = deque(maxlen=20)
 # Lignes de la synchro bancaire (OmniBank et woob), gardées à part : le reste de l'appli ne les chasse pas
@@ -61,6 +62,8 @@ class DiagnosticLogHandler(logging.Handler):
                 record.exc_text = self.formatException(record.exc_info)
             if record.exc_text:
                 raw_msg += f"\n{record.exc_text}"
+            if len(raw_msg) > MAX_LOG_CHARS:
+                raw_msg = raw_msg[:MAX_LOG_CHARS] + " […]"
             entry = {
                 "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
                 "level": record.levelname,
@@ -100,6 +103,9 @@ def sanitize_text(text: str) -> str:
     sanitized = re.sub(r'/(?:home|Users)/[^/]+/', r'~/app/', sanitized)
     # Normalize backslashes inside ~/app/ paths
     sanitized = re.sub(r'(~/app/[^\s\n\'"<>()]+)', lambda m: m.group(1).replace('\\', '/'), sanitized)
+
+    # Web addresses: keep the site only, the path and the parameters can carry a session or an account
+    sanitized = re.sub(r'\b(https?://[^\s/?#\'"<>]+)[/?#][^\s\'"<>)]*', r'\1/[…]', sanitized)
 
     # 2. Mask Emails
     sanitized = re.sub(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', r'[EMAIL]', sanitized)

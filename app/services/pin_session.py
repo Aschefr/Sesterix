@@ -117,6 +117,10 @@ def retry_after_seconds(profile_id: str) -> int:
     return _limiter.retry_after_seconds(profile_id)
 
 
+def one_at_a_time(profile_id: str):
+    return _limiter.one_at_a_time(profile_id)
+
+
 def record_failure(profile_id: str):
     _limiter.record_failure(profile_id)
 

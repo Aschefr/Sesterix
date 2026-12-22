@@ -1,6 +1,7 @@
 import {LineIcon} from '../layout/LineIcon';
 import {EntityMarkup} from './EntityInteractions';
 import {ChatSpinner} from './ChatSpinner';
+import {onReplyClickCapture} from './replyLinks';
 import type {SyncState} from './actionControls';
 import {useEffect,useLayoutEffect,useReducer,useState} from 'react';
 import {flushSync} from 'react-dom';
@@ -110,7 +111,7 @@ export function FormattedReply({msg,actions,t}:{msg:Message;actions:ReplyActions
                     event.preventDefault();
                     setThinkingOpen(open => !open);
                 }
-            }}><span>{reply.think.title}</span></summary><div className="ai-think-content" dangerouslySetInnerHTML={{__html:reply.think.html}}/></details>}
+            }}><span>{reply.think.title}</span></summary><div className="ai-think-content" onClickCapture={onReplyClickCapture} dangerouslySetInnerHTML={{__html:reply.think.html}}/></details>}
         {reply.error!==undefined ? <div className="ai-error-box" style={{padding:'12px 16px',background:'color-mix(in srgb, var(--danger) 8%, transparent)',border:'1px solid color-mix(in srgb, var(--danger) 30%, transparent)',borderRadius:8,color:'var(--danger)',display:'flex',alignItems:'start',gap:10}}>
             <span style={{fontSize:18,lineHeight:1}}><LineIcon name="warning"/></span><div style={{flex:1}}><div style={{fontWeight:600,fontSize:13,marginBottom:4}} data-i18n="chat_request_failed">{t('chat_request_failed')}</div>
             <div style={{fontSize:12,opacity:0.9}}>{reply.error}</div></div></div> : reply.text!==undefined ? <>{!!reply.captures?.length && <CaptureThumbs paths={reply.captures} t={t}/>}{reply.text}</> : <EntityMarkup html={reply.html} badges={reply.badges}/>}

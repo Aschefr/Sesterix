@@ -86,6 +86,12 @@ def _apply_hotfixes(w: Woob, backend_name: str, backend: Any = None):
     return default_apply_hotfixes(w, backend_name, backend=backend)
 
 
+def module_params(credentials: Dict[str, Any]) -> Dict[str, Any]:
+    """Réglages remis au module bancaire : sans valeur vide, et sans les réglages internes de woob (« _… »), qui
+    pourraient détourner la connexion à la banque ou en écrire le contenu dans un fichier."""
+    return {k: v for k, v in credentials.items() if v is not None and v != "" and not str(k).startswith("_")}
+
+
 def _safe_unload_backend(w: Any, instance_name: str):
     """Décharge proprement une instance backend dans Woob et sauvegarde l'état sur disque."""
     instances = getattr(w, "backend_instances", None)
@@ -292,7 +298,7 @@ class BankSyncService:
         _apply_hotfixes(w, backend_name)
 
         # Nettoyage des credentials : suppression des valeurs vides
-        clean_creds = {k: v for k, v in credentials.items() if v is not None and v != ""}
+        clean_creds = module_params(credentials)
         if session_id:
             clean_creds["request_information"] = {}
 
@@ -484,7 +490,7 @@ class BankSyncService:
 
         _apply_hotfixes(w, backend_name)
 
-        clean_creds = {k: v for k, v in creds.items() if v is not None and v != ""}
+        clean_creds = module_params(creds)
         if session_id:
             clean_creds["request_information"] = {}
 

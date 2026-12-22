@@ -3,6 +3,7 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 import os
+import sqlite3
 import zipfile
 import tempfile
 import shutil
@@ -64,6 +65,21 @@ async def download_backup(db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"Backup failed: {str(e)}")
 
 
+def _check_database(path: str) -> None:
+    """Refuse une base illisible ou qui n'est pas celle de Sesterix, avant de toucher à celle du profil."""
+    try:
+        con = sqlite3.connect(path)
+        try:
+            tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            valid = {"accounts", "transactions"} <= tables and con.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        finally:
+            con.close()
+    except sqlite3.DatabaseError:
+        valid = False
+    if not valid:
+        raise HTTPException(status_code=400, detail="La base de cette archive est illisible : rien n'a été remplacé.")
+
+
 @router.post("/upload")
 async def upload_backup(file: UploadFile = File(...)):
     """Restaure une sauvegarde dans le profil actif courant."""
@@ -82,7 +98,6 @@ async def upload_backup(file: UploadFile = File(...)):
             raise HTTPException(status_code=400, detail="Archive ZIP invalide.")
 
         active = get_active_profile()
-        dispose_engine(active["id"])
 
         db_path = get_current_db_path()
         target_dir = os.path.dirname(db_path)
@@ -101,15 +116,6 @@ async def upload_backup(file: UploadFile = File(...)):
                            "Utilisez le bouton 'Restaurer tous les profils' à la place."
                 )
 
-            # Supprimer les fichiers WAL et SHM existants avant extraction
-            for ext in ("-wal", "-shm"):
-                f_path = f"{db_path}{ext}"
-                if os.path.exists(f_path):
-                    try:
-                        os.remove(f_path)
-                    except Exception:
-                        pass
-
             # Validation anti-path-traversal (Zip Slip protection)
             abs_target_dir = os.path.realpath(target_dir)
             for member in zip_ref.namelist():
@@ -120,9 +126,21 @@ async def upload_backup(file: UploadFile = File(...)):
                         detail=f"Archive ZIP suspecte : chemin interdit détecté ({member})"
                     )
 
-            # Base (ancien ou nouveau nom dans l'archive) vers la base du profil, puis les pièces jointes
-            with zip_ref.open(db_name) as src, open(db_path, "wb") as dst:
-                shutil.copyfileobj(src, dst)
+            # La base de l'archive (ancien ou nouveau nom) est contrôlée à côté : un fichier abîmé ne remplace rien
+            incoming = f"{db_path}.restauration"
+            try:
+                with zip_ref.open(db_name) as src, open(incoming, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                _check_database(incoming)
+                dispose_engine(active["id"])
+                for ext in ("-wal", "-shm"):
+                    if os.path.exists(db_path + ext):
+                        os.remove(db_path + ext)
+                shutil.copyfile(incoming, db_path)
+            finally:
+                for path in (incoming, incoming + "-wal", incoming + "-shm", incoming + "-journal"):
+                    if os.path.exists(path):
+                        os.remove(path)
             for member in zip_ref.namelist():
                 if member.startswith("uploads/"):
                     zip_ref.extract(member, target_dir)

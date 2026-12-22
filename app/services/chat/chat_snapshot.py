@@ -42,6 +42,10 @@ def _phrase_regex(words: list) -> str:
     return r"(?<![^\W_])" + gap.join(re.escape(w) for w in words) + r"(?![^\W_])"
 
 
+MAX_NAME_CHARS = 300
+MAX_NAME_WORDS = 16
+
+
 def _find_mentions(text: str, entities: list) -> list:
     """Passages du texte qui désignent un élément : (début, fin, type, nom, objet).
 
@@ -54,15 +58,17 @@ def _find_mentions(text: str, entities: list) -> list:
     """
     folded = _fold(text)
     found = []
+    # Un libellé démesuré (relevé piégé) ferait exploser le nombre de passages à chercher
+    entities = [e for e in entities if len(e[1]) <= MAX_NAME_CHARS]
     phrase_owners = {}
     for kind, name, obj in entities:
-        words = _tokens(name)
+        words = _tokens(name)[:MAX_NAME_WORDS]
         for n in range(2, len(words) + 1):
             for i in range(len(words) - n + 1):
                 # Un même nom en récurrence et en opération reste un seul élément (la priorité choisit)
                 phrase_owners.setdefault(tuple(words[i:i + n]), set()).add(_fold(name.strip()))
     for kind, name, obj in entities:
-        words = _tokens(name)
+        words = _tokens(name)[:MAX_NAME_WORDS]
         if len(re.findall(r"[^\W_]+", name)) <= 1:
             for m in re.finditer(r"(?<![^\W_])" + re.escape(name.strip()) + r"(?![^\W_])", text):
                 found.append((m.start(), m.end(), kind, name, obj))
@@ -187,7 +193,7 @@ def _snapshot_budget(db: Session, budget_data: dict, year: int, month: int) -> O
                     Transaction.date_operation >= start_date,
                     Transaction.date_operation <= end_date,
                     (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-                    (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+                    Transaction.counted_cross_profile()
                 )
                 if b_cats:
                     query = query.filter((Transaction.budget_id == budget_id) | (Transaction.category.in_(b_cats)))

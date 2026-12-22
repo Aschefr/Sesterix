@@ -2,6 +2,16 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
+## [Non publié]
+
+- Sécurité : deuxième partie de la relecture. Un texte venu de l'extérieur (libellé bancaire, fichier de relevé, ticket, réponse de l'assistant) ne peut plus bloquer le serveur, charger une image d'un autre site ni imiter une carte de l'assistant. Un autre site ouvert dans le navigateur ne peut plus lancer un relevé bancaire
+- Connexions bancaires : supprimer une connexion, réinitialiser le coffre ou supprimer un profil efface aussi la session de la banque et la copie du dernier relevé. Verrouiller le coffre le verrouille pour tous les appareils du profil. Les aperçus bancaires gardés par le navigateur sont effacés au verrouillage d'un profil protégé par un code PIN
+- Soldes : un virement entre profils refusé ne compte plus dans le solde du compte qui devait le recevoir
+- Assistant : quand il désigne une opération qui n'existe pas, une correction ou une suppression validée n'est faite que si une seule opération a exactement ce montant et ce libellé
+- Sauvegardes : une sauvegarde abîmée est refusée avant de remplacer quoi que ce soit. « Vider la base de données » et la suppression d'un profil effacent aussi les copies de relevés et les points de restauration
+- Les fichiers importés sont limités à 25 Mo
+- Android : les données de l'application ne partent plus dans les sauvegardes Google. La fenêtre du serveur garde `https://` sur un port personnalisé, et changer de serveur redemande le code PIN
+
 ## [1.23.2] - 2026-12-22
 
 - Windows : l'import d'un fichier de relevé (CSV, Excel…) et l'export CSV fonctionnent de nouveau. Un composant dont ils ont besoin manquait dans l'installateur, et ils se terminaient par une erreur ; l'installateur est maintenant vérifié avec un vrai import et un vrai export avant chaque version. La version Docker n'était pas touchée

@@ -135,7 +135,7 @@ async def get_ollama_models(url: Optional[str] = None, db: Session = Depends(get
             response = await client.get(f"{url}/api/tags", timeout=5.0)
         if response.status_code != 200:
             return {"models": [], "reachable": False, "error": f"Ollama answered HTTP {response.status_code}"}
-        return {**response.json(), "reachable": True}
+        return {"models": response.json().get("models") or [], "reachable": True}
     except Exception as e:
         return {"models": [], "reachable": False, "error": str(e) or type(e).__name__}
 

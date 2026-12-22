@@ -1,4 +1,4 @@
-from sqlalchemy import UniqueConstraint, Column, Integer, String, Float, Boolean, Date, ForeignKey, DateTime, Text, Index, CheckConstraint
+from sqlalchemy import UniqueConstraint, Column, Integer, String, Float, Boolean, Date, ForeignKey, DateTime, Text, Index, CheckConstraint, and_, or_
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from app.database import Base
@@ -26,6 +26,15 @@ class Account(Base):
 
 class Transaction(Base):
     __tablename__ = "transactions"
+
+    @classmethod
+    def counted_cross_profile(cls):
+        """Filtre des virements entre profils : ni ceux qui attendent une réponse, ni ceux que ce profil a refusés
+        (reçus, donc sans compte de départ). L'émetteur, lui, garde son opération."""
+        status = cls.cross_profile_status
+        return or_(status.is_(None), status == "accepted",
+                   and_(status != "pending", cls.from_account_id.isnot(None)))
+
     __table_args__ = (
         Index('ix_transactions_category_date', 'category', 'date_operation'),
     )

@@ -2,6 +2,8 @@ from datetime import timedelta, date
 import hashlib
 from app.models import Transaction
 
+MAX_LABEL_CHARS = 500  # un libellé de banque tient en 140 caractères
+
 def heuristic_parse(df):
     """
     Attempts to find date, description, and amount columns in a generic DataFrame.
@@ -503,15 +505,15 @@ def extract_all_sections_parsed(
         import re
         for row in sec_rows[:max(0, header_idx)]:
             for cell in row:
-                cell_str = str(cell).strip()
+                cell_str = str(cell)[:200].strip()
                 if 'solde' in cell_str.lower():
                     # Check regex in cell_str itself (e.g. "Solde au 24/08/2026 : 1 250,50 €")
-                    matches = re.findall(r'[-+]?\d[\d\s\u202f\xa0]*[,\.]\d{2}', cell_str)
+                    matches = re.findall(r'[-+]?\d[\d\s\u202f\xa0]{0,30}[,\.]\d{2}', cell_str)
                     if matches:
                         try:
                             clean_m = matches[-1].replace('\u202f', '').replace('\xa0', '').replace(' ', '').replace(',', '.')
                             pot_amt = float(clean_m)
-                            if not math.isnan(pot_amt):
+                            if math.isfinite(pot_amt):
                                 file_balance = pot_amt
                                 break
                         except (ValueError, TypeError):
@@ -522,7 +524,7 @@ def extract_all_sections_parsed(
                                 val_str = str(val).replace('€', '').replace('\u202f', '').replace('\xa0', '').replace(' ', '').replace(',', '.').strip()
                                 if val_str.lower() != 'nan':
                                     pot_amt = float(val_str)
-                                    if pot_amt != 0 and not math.isnan(pot_amt):
+                                    if pot_amt != 0 and math.isfinite(pot_amt):
                                         file_balance = pot_amt
                                         break
                             except (ValueError, TypeError):
@@ -660,7 +662,7 @@ def extract_all_sections_parsed(
             if pd.isna(row['_parsed_date']) and amt == 0.0:
                 continue
 
-            desc = str(row[desc_col]).strip() if desc_col and pd.notna(row[desc_col]) else "Opération importée"
+            desc = str(row[desc_col]).strip()[:MAX_LABEL_CHARS] if desc_col and pd.notna(row[desc_col]) else "Opération importée"
             
             # Filtre anti-solde : Les lignes de solde ou d'arrêté ne sont pas des opérations à importer
             if is_bank_balance_row(desc):

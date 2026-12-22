@@ -104,11 +104,12 @@ def _check_attempts_allowed(profile_id: str):
 
 def _verify_pin_or_fail(profile_id: str, pin: Optional[str], detail: str):
     """Vérifie un PIN avec limite d'essais (anti brute-force)."""
-    _check_attempts_allowed(profile_id)
-    if not pin or not verify_pin(profile_id, pin):
-        pin_session.record_failure(profile_id)
-        raise HTTPException(status_code=401, detail=detail)
-    pin_session.clear_failures(profile_id)
+    with pin_session.one_at_a_time(profile_id):
+        _check_attempts_allowed(profile_id)
+        if not pin or not verify_pin(profile_id, pin):
+            pin_session.record_failure(profile_id)
+            raise HTTPException(status_code=401, detail=detail)
+        pin_session.clear_failures(profile_id)
 
 
 from app.profile_manager import (
@@ -345,11 +346,12 @@ def api_recover_pin(profile_id: str, req: ProfilePinRecoverRequest, request: Req
     if not target.get("pin_hash"):
         raise HTTPException(status_code=400, detail="Ce profil n'est pas protégé par un code PIN.")
 
-    _check_attempts_allowed(profile_id)
-    if not verify_recovery_code(profile_id, req.recovery_code):
-        pin_session.record_failure(profile_id)
-        raise HTTPException(status_code=401, detail="Code de récupération incorrect.")
-    pin_session.clear_failures(profile_id)
+    with pin_session.one_at_a_time(profile_id):
+        _check_attempts_allowed(profile_id)
+        if not verify_recovery_code(profile_id, req.recovery_code):
+            pin_session.record_failure(profile_id)
+            raise HTTPException(status_code=401, detail="Code de récupération incorrect.")
+        pin_session.clear_failures(profile_id)
 
     new_pin = (req.new_pin or "").strip()
     try:

@@ -2,6 +2,7 @@ import {sessionHeader} from './sessionHeaderRequests';
 import {showRecoveryCodeDialog} from './RecoveryCodeDialog';
 import {controllerMethods} from '../controllerMethods';
 import {api as API} from '../common/api';
+import {forgetBankCaches} from '../common/bankCaches';
 import type {Profile} from './profiles';
 import {sessionLock} from './sessionLock';
 
@@ -138,6 +139,7 @@ export const sessionProfiles = controllerMethods<SessionHost>()({
             return;
         }
         sessionStorage.setItem('omni_is_locked','true');
+        forgetBankCaches(active.id);
         // Verrouillage réel : le serveur révoque la session, le PIN sera exigé pour toute donnée.
         const tokenToRevoke = API.getSessionToken();
         if (tokenToRevoke) {
@@ -213,6 +215,8 @@ export const sessionProfiles = controllerMethods<SessionHost>()({
             if (!res.ok) throw new Error(translate('profiles_pin_wrong','Code PIN incorrect'));
             sessionStorage.removeItem('omni_is_locked');
             if (res.session_token) API.setSessionToken(res.session_token, profileId);
+            const left = this.profiles?.find(profile => profile.id === this.activeProfileId);
+            if (left?.has_pin && left.id !== profileId) forgetBankCaches(left.id);
             // Ce navigateur passe sur ce profil ; les autres appareils gardent le leur
             API.setProfileId(profileId);
             // Purge intégrale de sessionStorage pour garantir une étanchéité absolue entre profils

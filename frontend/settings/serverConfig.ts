@@ -22,6 +22,10 @@ export const serverDialogSession = {
     },
 };
 
+function originOf(url: string) {
+    try { return new URL(url).origin; } catch { return url; }
+}
+
 export const ServerConfig = {
     isDemoMode() {
         return localStorage.getItem('omnibank_demo_mode') === 'true';
@@ -51,7 +55,8 @@ export const ServerConfig = {
         if (saved) {
             try {
                 const parsed = new URL(saved);
-                host = parsed.hostname;
+                // Sans le « https:// », un port autre que 443 repartait en clair
+                host = parsed.protocol === 'https:' && parsed.port ? `https://${parsed.hostname}` : parsed.hostname;
                 port = parsed.port || (parsed.protocol === 'https:' ? '443' : '8434');
             } catch {}
         }
@@ -100,7 +105,13 @@ export const ServerConfig = {
 
     saveConnection(url: string, cfCreds?: CfAccessCredentials) {
         localStorage.removeItem('omnibank_demo_mode');
+        const previous = API.getBaseUrl();
         API.setBaseUrl(url);
+        // Les sessions ouvertes chez l'ancien serveur ne partent pas vers le nouveau : le PIN y sera redemandé
+        if (previous && originOf(previous) !== originOf(url)) {
+            localStorage.removeItem('omni_session_tokens');
+            localStorage.removeItem('omni_session_token');
+        }
         if (cfCreds) {
             if (typeof API !== 'undefined' && API.setCfAccessCredentials) API.setCfAccessCredentials(cfCreds.clientId, cfCreds.clientSecret, url);
             else localApi.setCfAccessCredentials(cfCreds.clientId, cfCreds.clientSecret, url);

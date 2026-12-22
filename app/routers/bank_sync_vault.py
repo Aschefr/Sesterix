@@ -37,17 +37,18 @@ def check_typed_master_password(db: Session, password: str, profile_id: str,
 
     Le test porte sur la première connexion qui a des identifiants, même désactivée : sinon une connexion
     désactivée laissait ouvrir le coffre avec n'importe quel mot de passe. Sans identifiants, rien à vérifier."""
-    wait = unlock_attempts.retry_after_seconds(profile_id)
-    if wait:
-        raise HTTPException(status_code=429, detail=f"Trop d'essais incorrects. Réessayez dans {human_wait(wait)}.",
-                            headers={"Retry-After": str(wait)})
-    for conn in db.query(BankConnection).order_by(BankConnection.id).all():
-        if CredentialVault.has_credentials(db, conn.id):
-            if CredentialVault.retrieve_credentials(db, conn.id, password) is None:
-                unlock_attempts.record_failure(profile_id)
-                raise HTTPException(status_code=wrong_status, detail=wrong_detail)
-            break
-    unlock_attempts.clear(profile_id)
+    with unlock_attempts.one_at_a_time(profile_id):
+        wait = unlock_attempts.retry_after_seconds(profile_id)
+        if wait:
+            raise HTTPException(status_code=429, detail=f"Trop d'essais incorrects. Réessayez dans {human_wait(wait)}.",
+                                headers={"Retry-After": str(wait)})
+        for conn in db.query(BankConnection).order_by(BankConnection.id).all():
+            if CredentialVault.has_credentials(db, conn.id):
+                if CredentialVault.retrieve_credentials(db, conn.id, password) is None:
+                    unlock_attempts.record_failure(profile_id)
+                    raise HTTPException(status_code=wrong_status, detail=wrong_detail)
+                break
+        unlock_attempts.clear(profile_id)
 
 
 SECRETS_REFUSED_CODE = "secrets_need_the_pc"
@@ -136,7 +137,8 @@ def get_vault_status(request: Request, token: Optional[str] = Depends(_vault_tok
 def lock_vault(token: Optional[str] = Depends(_vault_token)):
     """Verrouille immédiatement le coffre-fort du profil actif (purge de la mémoire vive)."""
     active_pid = get_active_profile().get("id", "default")
-    VaultSessionManager.lock_session(token, profile_id=active_pid)
+    # Toutes les sessions du profil : celle d'un autre appareil gardait le mot de passe maître en mémoire
+    VaultSessionManager.lock_session(profile_id=active_pid)
     return {"ok": True, "message": "Coffre-fort verrouillé avec succès."}
 
 
@@ -159,6 +161,11 @@ def reset_vault(db: Session = Depends(get_db)):
         CredentialVault.delete_credentials(db, conn.id)
         clear_pending_sync_for_connection(db, conn.id)
         db.delete(conn)
+
+    from app.services.bank_sync.backend_names import forget_backend_states
+    from app.services.bank_sync.pending_store import forget_last_statement
+    forget_last_statement(db, profile_id=active_pid)
+    forget_backend_states(active_pid)
 
     # 3. Purger les clés globales résiduelles du coffre
     db.query(GlobalConfig).filter(GlobalConfig.key.like("bank_vault_%")).delete(synchronize_session=False)
@@ -239,7 +246,7 @@ def run_manual_auto_sync(request: Request, data: Optional[Dict[str, Any]] = None
 def get_bank_sync_status(profile_id: Optional[str] = None):
     """Retourne le statut d'exécution réel du relevé en arrière-plan."""
     from app.services.bank_sync_scheduler import is_background_sync_running
-    active_pid = profile_id or get_active_profile().get("id", "default")
+    active_pid = get_active_profile().get("id", "default")
     is_running = is_background_sync_running(active_pid)
     from app.services.bank_sync.auto_sync import get_background_sync_progress
     from app.services.bank_sync.label_refine import is_refining, last_refined_count

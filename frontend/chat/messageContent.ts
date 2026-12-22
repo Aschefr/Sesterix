@@ -119,21 +119,16 @@ export function extractActions(rawContent: string) {
         scanIdx = startIdx + 1;
     }
 
-    // Normalize actions list (delete_transaction vs apply_transaction_correction)
+    // Un simple { "id": … } cité par le modèle ne demande rien : une suppression doit être nommée
+    const named = actions.filter(act => act.action || Object.keys(act.updates ?? {}).length);
+    actions.splice(0, actions.length, ...named);
     for (let k = 0; k < actions.length; k++) {
         const act = actions[k];
         if (act.id !== undefined && !act.action) {
-            if (!act.updates || Object.keys(act.updates).length === 0) {
-                actions[k] = {
-                    action: 'delete_transaction',
-                    params: { transaction_id: act.id }
-                };
-            } else {
-                actions[k] = {
-                    action: 'apply_transaction_correction',
-                    params: { transaction_id: act.id, ...act.updates }
-                };
-            }
+            actions[k] = {
+                action: 'apply_transaction_correction',
+                params: { transaction_id: act.id, ...act.updates }
+            };
         } else if (act.action === 'apply_transaction_correction' && act.params) {
             const p = act.params;
             if (isRecord(p.updates)) {
@@ -257,10 +252,10 @@ export function prepareReply(this: Host, msg: Message):ReplyContent {
             result.error=cleanErr;
             displayContent='';
         } else {
-            displayContent = DOMPurify.sanitize(marked.parse(rawContent),CHAT_SANITIZE_OPTIONS);
-
-            // Wrap markdown tables for responsive scrolling & beautiful styling
-            displayContent = displayContent.replace(/<table>([\s\S]*?)<\/table>/g, '<div class="chat-table-wrapper"><table class="chat-markdown-table">$1</table></div>');
+            // Tableaux défilants. Le nettoyage passe en dernier : après lui, le HTML n'est plus modifié
+            const markup = marked.parse(rawContent)
+                .replace(/<table>([\s\S]*?)<\/table>/g, '<div class="chat-table-wrapper"><table class="chat-markdown-table">$1</table></div>');
+            displayContent = DOMPurify.sanitize(markup,CHAT_SANITIZE_OPTIONS);
 
             // Smart fallback: extract closing questions ending with '?' if no explicit suggestions block
             if (suggestions.length === 0) {
@@ -326,7 +321,7 @@ export function prepareReply(this: Host, msg: Message):ReplyContent {
                 } else if (actionObj.action !== undefined) {
                     showDiff = ['apply_transaction_correction', 'update_budget_envelope', 'update_recurrence_template', 'set_predicted_paycheck'].includes(actionObj.action);
                     // Paramètres écrits par l'IA (noms, libellés) : échappés, car les traductions qui les reçoivent contiennent du HTML
-                    const escParams = Object.fromEntries(Object.entries(actionObj.params || {}).map(([k, v]) => [k, typeof v === 'string' ? window.escapeHtml(v) : String(v)]));
+                    const escParams = Object.fromEntries(Object.entries(actionObj.params || {}).map(([k, v]) => [k, window.escapeHtml(typeof v === 'string' ? v : String(v))]));
                     desc = window.i18n.tp('chat_action_generic_propose', { action: window.escapeHtml(actionObj.action) });
                     if (actionObj.action === 'create_budget_envelope') {
                         desc = window.i18n.tp('chat_action_propose_create_budget', { name: escParams.name, amount: escParams.monthly_amount });
@@ -392,7 +387,7 @@ export function prepareReply(this: Host, msg: Message):ReplyContent {
                 } else {
                     continue;
                 }
-                result.cards.push({action:actionObj,id:actionId,applied:isApplied,description:DOMPurify.sanitize(desc),label:btnLabel,bank,showDiff});
+                result.cards.push({action:actionObj,id:actionId,applied:isApplied,description:DOMPurify.sanitize(desc,{FORBID_TAGS:CHAT_SANITIZE_OPTIONS.FORBID_TAGS}),label:btnLabel,bank,showDiff});
             }
 
             // Check if assistant promised an action in text but no action card was emitted

@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Security: second part of the review. Text that comes from outside (bank labels, statement files, receipts, assistant replies) can no longer block the server, load an image from another site or imitate a card of the assistant. Another website open in the browser can no longer start a bank statement
+- Bank connections: deleting a connection, resetting the vault or deleting a profile also erases the bank session and the copy of the last statement. Locking the vault locks it for every device of the profile. The bank previews kept by the browser are erased when a profile with a PIN is locked
+- Balances: a transfer between profiles that you refused no longer counts in the balance of the account it was meant for
+- Assistant: when it names an operation that does not exist, a confirmed correction or deletion only goes through if a single operation has exactly that amount and label
+- Backups: a damaged backup is refused before anything is replaced. « Clear the database » and the deletion of a profile also erase the copies of bank statements and the restore points
+- Imported files are limited to 25 MB
+- Android: the app's data is no longer included in Google backups. The server window keeps `https://` on a custom port, and changing server asks for the PIN again
+
 ## [1.23.2] - 2026-12-22
 
 - Windows: importing a statement file (CSV, Excel…) and exporting to CSV work again. A component they need was missing from the installer, and they ended in an error; the installer is now checked with a real import and export before each release. The Docker version was not affected

@@ -78,7 +78,7 @@ def normalize_raw_label(raw: str) -> str:
     if not raw:
         return ""
 
-    text = str(raw).strip()
+    text = str(raw)[:500].strip()
 
     # 1. Supprimer les motifs de dates
     text = _DATE_REGEX.sub(' ', text)

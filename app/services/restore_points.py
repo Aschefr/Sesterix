@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sqlite3
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 RETENTION_DAYS = 14
 # Tables qui restent celles d'aujourd'hui quand on restaure : réglages (dont le coffre-fort) et connexions bancaires
-KEPT_TABLES = ("global_config", "bank_connections")
+KEPT_TABLES = ("global_config", "bank_connections", "push_subscriptions", "notification_poll_tokens")
 _POINT_ID = re.compile(r"^rp_\d{8}_\d{6}_\d{6}$")
 
 
@@ -52,6 +53,11 @@ def _session_db_path(db) -> Optional[str]:
     if not path or path == ":memory:" or path.startswith("file:"):
         return None
     return path
+
+
+def delete_points(profile_id: str) -> None:
+    """Profil supprimé : ses copies de base partent avec lui."""
+    shutil.rmtree(points_dir(profile_id), ignore_errors=True)
 
 
 def create_point(db_path: str, profile_id: str, source: str, batch_id: Optional[str] = None,

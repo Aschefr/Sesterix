@@ -48,7 +48,7 @@ router = APIRouter(prefix="/api/bank-sync", tags=["bank-sync"])
 def get_active_sync_status(profile_id: Optional[str] = None):
     """Retourne l'état d'activité des synchronisations bancaires en cours (tâches de fond et interactives)."""
     from app.services.bank_sync_scheduler import is_background_sync_running
-    active_pid = profile_id or get_active_profile().get("id", "default")
+    active_pid = get_active_profile().get("id", "default")  # profile_id d'un ancien client : sans effet
     is_running = is_background_sync_running(profile_id=active_pid)
     return {
         "is_syncing": is_running,
@@ -154,6 +154,8 @@ def update_connection(conn_id: int, data: BankConnectionUpdate, db: Session = De
 def delete_connection(conn_id: int, db: Session = Depends(get_db)):
     """Supprime une connexion bancaire et efface définitivement ses clés chiffrées du coffre et son sas d'attente."""
     from app.services.bank_sync_scheduler import clear_pending_sync_for_connection
+    from app.services.bank_sync.backend_names import forget_backend_states
+    from app.services.bank_sync.pending_store import forget_last_statement
 
     conn = db.query(BankConnection).filter(BankConnection.id == conn_id).first()
     if not conn:
@@ -162,6 +164,9 @@ def delete_connection(conn_id: int, db: Session = Depends(get_db)):
     # Purge sécurisée du coffre et du sas d'attente
     CredentialVault.delete_credentials(db, conn.id)
     clear_pending_sync_for_connection(db, conn.id)
+    active_pid = get_active_profile().get("id", "default")
+    forget_last_statement(db, conn.id, profile_id=active_pid)
+    forget_backend_states(active_pid, conn.id)
 
     db.delete(conn)
     db.commit()

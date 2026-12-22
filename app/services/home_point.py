@@ -47,7 +47,7 @@ def _active(query):
     """Opérations qui comptent : ni sautées, ni en attente d'un autre profil."""
     return query.filter(
         or_(Transaction.is_skipped == False, Transaction.is_skipped.is_(None)),  # noqa: E712
-        or_(Transaction.cross_profile_status.is_(None), Transaction.cross_profile_status != "pending"),
+        Transaction.counted_cross_profile(),
     )
 
 

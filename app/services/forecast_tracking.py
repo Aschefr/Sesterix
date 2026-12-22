@@ -46,7 +46,7 @@ def _dated_operations(db: Session, after: date, until: date) -> list:
         Transaction.date_operation > after,
         Transaction.date_operation <= until,
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending"),
+        Transaction.counted_cross_profile(),
     ).all()
 
 

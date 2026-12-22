@@ -212,10 +212,12 @@ _EXPLAIN_RE = re.compile(
 
 # Score minimal pour injecter une fiche, et poids des messages précédents (relance de la conversation)
 KNOWLEDGE_MIN_SCORE = 3.0
+MAX_QUERY_CHARS = 2000
 HISTORY_WEIGHT = 0.6
 
 
 def _score_topics(norm_query: str) -> Dict[str, float]:
+    norm_query = norm_query[:MAX_QUERY_CHARS]  # un message démesuré bloquerait le serveur sur les motifs ci-dessous
     explains = bool(_EXPLAIN_RE.search(norm_query))
     scores: Dict[str, float] = {}
     for topic_id, meta in TOPIC_METADATA.items():

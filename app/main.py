@@ -419,21 +419,29 @@ def _is_allowed_write_origin(origin: str, headers) -> bool:
     return origin_host in extra_hosts
 
 
+# Ces lectures lancent une vraie connexion à la banque : gardées comme une écriture
+_BANK_STREAM = _re.compile(r"^/api/bank-sync/connections/[^/]+/(?:test|sync)-stream/?$")
+
+
 class CrossSiteWriteGuard:
     """Refuse les écritures envoyées par une page d'un autre site (en-tête Origin étranger)."""
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("method", "GET") not in _WRITE_METHODS:
+        starts_statement = scope["type"] == "http" and bool(_BANK_STREAM.match(scope.get("path", "")))
+        if scope["type"] != "http" or (scope.get("method", "GET") not in _WRITE_METHODS and not starts_statement):
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
         origin = headers.get("origin")
+        if starts_statement and origin is None and (
+                headers.get("sec-fetch-site") == "cross-site" or "text/event-stream" not in headers.get("accept", "")):
+            origin = "null"  # image, lien ou script d'une autre page, pas le flux ouvert par l'appli
         if origin is None or _is_allowed_write_origin(origin.strip(), headers):
             await self.app(scope, receive, send)
             return
-        logger.warning(f"[Security] Écriture refusée : requête venue d'un autre site (Origin: '{origin}', chemin {scope.get('path')})")
+        logger.warning(f"[Security] Requête refusée : elle est venue d'un autre site (Origin: '{origin}', chemin {scope.get('path')})")
         response = PlainTextResponse("Cross-site request refused", status_code=403)
         await response(scope, receive, send)
 

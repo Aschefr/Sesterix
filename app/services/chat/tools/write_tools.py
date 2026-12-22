@@ -29,12 +29,28 @@ def _normalize_name(s: str) -> str:
     return ''.join(c for c in unicodedata.normalize('NFD', str(s)) if unicodedata.category(c) != 'Mn').strip().lower()
 
 
+def _only_match(db: Session, description, amount, date_operation) -> Optional[Transaction]:
+    """La seule opération de ce montant exact dont le libellé contient tous les mots donnés (et cette date, si donnée)."""
+    words = _normalize_name(description or "").split()
+    try:
+        target = abs(float(amount))
+    except (ValueError, TypeError):
+        return None
+    if not words:
+        return None
+    found = [t for t in db.query(Transaction).filter(Transaction.amount.between(target - 0.005, target + 0.005)).all()
+             if all(w in f"{_normalize_name(t.description)} {_normalize_name(t.raw_description)}" for w in words)
+             and (not date_operation or str(t.date_operation) == str(date_operation).strip()[:10])]
+    return found[0] if len(found) == 1 else None
+
+
 def _find_transaction(
     db: Session,
     transaction_id: Optional[int] = None,
     description: Optional[str] = None,
     amount: Optional[float] = None,
-    date_operation: Optional[str] = None
+    date_operation: Optional[str] = None,
+    exact: bool = False
 ) -> Optional[Transaction]:
     """
     Recherche résiliente d'une transaction :
@@ -53,6 +69,9 @@ def _find_transaction(
                 return tx
         except (ValueError, TypeError):
             pass
+
+        if exact:  # carte validée avec un numéro faux : seule l'opération relue, reconnue sans doute possible
+            return _only_match(db, description, amount, date_operation)
 
     # 2. Fallback search
     if not description and amount is None and not date_operation:
@@ -146,7 +165,8 @@ def apply_transaction_correction_tool(
         transaction_id=transaction_id,
         description=description,
         amount=amount,
-        date_operation=date_operation
+        date_operation=date_operation,
+        exact=force_write
     )
     if not tx:
         return {"success": False, "error": "Transaction not found"}
@@ -662,7 +682,8 @@ def delete_transaction_tool(
         transaction_id=transaction_id,
         description=description,
         amount=amount,
-        date_operation=date_operation
+        date_operation=date_operation,
+        exact=force_write
     )
     if not tx:
         return {"success": False, "error": "Transaction introuvable avec ces critères"}
@@ -794,15 +815,16 @@ def generate_csv_export_link_tool(
     txs = query.all()
 
     
+    from app.utils.csv_formula import neutralize_formula
     # Build dataframe
     records = []
     for t in txs:
         records.append({
             "Date": t.date_operation.isoformat() if t.date_operation else "",
-            "Description": t.description,
+            "Description": neutralize_formula(t.description),
             "Montant": t.amount,
-            "Type": t.type,
-            "Catégorie": t.category
+            "Type": neutralize_formula(t.type),
+            "Catégorie": neutralize_formula(t.category)
         })
         
     if not records:

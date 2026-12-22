@@ -40,7 +40,7 @@ def detect_anomalies_and_subscriptions_tool(db: Session) -> dict:
         Transaction.date_operation >= six_months_ago,
         Transaction.date_operation <= today,
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     ).order_by(Transaction.date_operation.desc(), Transaction.id.desc()).all()
     
     # 1. Abonnements et charges récurrentes : prélèvements réels seulement, hausses sur un prix d'abord stable,

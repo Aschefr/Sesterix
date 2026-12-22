@@ -1224,6 +1224,8 @@ async def _run_generation_task(
             if snapshots:
                 await _emit(f"data: {json.dumps({'entity_snapshots': snapshots})}\n\n")
             clean_final_text = re.sub(r'<!--\s*TOOLS_USED:[^>]*-->\n?', '', final_text)
+            # Les blocs « purchase » et « captures » sont faits par le serveur : écrits par le modèle, ils ne valent rien
+            clean_final_text = re.sub(r'```[ \t]*(purchase|captures)\b', '```text', clean_final_text, flags=re.IGNORECASE)
             new_content = _tools_meta + clean_final_text
 
             target_msg = None

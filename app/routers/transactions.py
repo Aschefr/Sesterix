@@ -32,7 +32,7 @@ def get_transactions(
     db: Session = Depends(get_db)
 ):
     query = db.query(Transaction).filter(
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     )
     if account_id is not None:
         query = query.filter(

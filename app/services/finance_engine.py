@@ -64,7 +64,7 @@ def calculate_balances(db: Session, end_date: date = None, only_reconciled: bool
     
     query = db.query(Transaction.amount, Transaction.from_account_id, Transaction.to_account_id)
     query = query.filter((Transaction.is_skipped == False) | (Transaction.is_skipped == None))
-    query = query.filter((Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending"))
+    query = query.filter(Transaction.counted_cross_profile())
     if end_date:
         query = query.filter(Transaction.date_operation <= end_date)
     if only_reconciled:
@@ -191,7 +191,7 @@ def piggy_banks(db: Session, budgets: Optional[list] = None) -> Dict[int, dict]:
     txs_by: Dict[int, list] = {}
     for t in db.query(Transaction).filter(
             Transaction.budget_id.in_(ids),
-            (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")).all():  # noqa: E711
+            Transaction.counted_cross_profile()).all():  # noqa: E711
         txs_by.setdefault(t.budget_id, []).append(t)
     out: Dict[int, dict] = {}
     for b in budgets:
@@ -277,7 +277,7 @@ def calculate_rest_to_live(db: Session, current_date: date, next_pay_date: date,
         Transaction.from_account_id == account.id,
         Transaction.to_account_id == None, # Expense
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     ).all()
     
     future_transfers = db.query(Transaction).filter(
@@ -286,7 +286,7 @@ def calculate_rest_to_live(db: Session, current_date: date, next_pay_date: date,
         Transaction.from_account_id == account.id,
         Transaction.to_account_id != None, # Transfer out
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     ).all()
     
     expenses_sum = sum(t.amount for t in future_tx) + sum(t.amount for t in future_transfers)
@@ -387,7 +387,7 @@ def get_overdraft_warning(db: Session, account_id: int = None, current_date: dat
         Transaction.reconciliation_date == None,
         Transaction.from_account_id == account.id,
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     ).order_by(Transaction.date_operation.asc()).all()
 
     conservative_warning = None
@@ -413,7 +413,7 @@ def get_overdraft_warning(db: Session, account_id: int = None, current_date: dat
         Transaction.reconciliation_date == None,
         Transaction.to_account_id == account.id,
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     ).order_by(Transaction.date_operation.asc()).all()
 
     # Integrate upcoming paycheck if main account and not yet manually entered as unreconciled transaction

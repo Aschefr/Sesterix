@@ -38,6 +38,25 @@ def hand_over_backend_state(storage, test_name: str, connection_name: Optional[s
     return handed
 
 
+def forget_backend_states(profile_id: str, connection_id: Optional[int] = None) -> None:
+    """Oublie la session bancaire d'une connexion supprimée, ou toutes celles du profil : SQLite redonne le même
+    numéro à la connexion suivante, qui l'aurait reprise."""
+    try:
+        from app.services.bank_sync.woob_adapter import get_woob_storage
+        storage = get_woob_storage()
+        backends = getattr(getattr(storage, "config", None), "values", {}).get("backends")
+        if not isinstance(backends, dict):
+            return
+        prefix = f"{profile_id}_conn_" + (f"{connection_id}_" if connection_id is not None else "")
+        names = [name for name in backends if name.startswith(prefix)]
+        for name in names:
+            backends.pop(name)
+        if names:
+            storage.config.save()
+    except Exception as e:
+        logger.warning(f"[BankSync] Session bancaire non oubliée ({type(e).__name__})")
+
+
 def migrate_legacy_backend_states(storage) -> None:
     """Renomme les sessions « conn_<id>_<banque> » vers le nom qui porte leur profil."""
     backends = getattr(getattr(storage, "config", None), "values", {}).get("backends") or {}

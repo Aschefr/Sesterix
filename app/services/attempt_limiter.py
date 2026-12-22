@@ -41,6 +41,7 @@ class AttemptLimiter:
     def __init__(self, name: str):
         self.name = name
         self._lock = threading.Lock()
+        self._turns: dict = {}
         self._state: dict = {}  # clé -> {"count": int, "last": float, "until": float}
 
     def _current(self, key: str, now: float):
@@ -71,6 +72,11 @@ class AttemptLimiter:
                 logger.warning(f"[Security] {self.name} : {state['count']} essais incorrects pour « {key} », "
                                f"nouvel essai possible dans {human_wait(wait)}.")
             self._state[key] = state
+
+    def one_at_a_time(self, key: str):
+        """Verrou à tenir pendant « contrôle, vérification, compte » : des essais simultanés dépassaient la limite."""
+        with self._lock:
+            return self._turns.setdefault(key, threading.RLock())
 
     def clear(self, key: str):
         with self._lock:

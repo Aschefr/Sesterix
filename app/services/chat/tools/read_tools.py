@@ -89,7 +89,7 @@ def get_upcoming_expenses_tool(
         (Transaction.reconciliation_date == None),
         Transaction.type.in_(("expense_fixed", "expense_var", "transfer")),
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     )
     if account_id:
         tx_query = tx_query.filter(Transaction.from_account_id == account_id)
@@ -258,7 +258,7 @@ def search_transactions_tool(
     except (ValueError, TypeError):
         return {"error": "Invalid min_amount, max_amount or limit. Expected numeric values."}
         
-    query = db.query(Transaction)
+    query = db.query(Transaction).filter(Transaction.counted_cross_profile())
     if account_id:
         try:
             acc = int(account_id)
@@ -359,7 +359,7 @@ def get_budgets_status_tool(db: Session, year: int = None, month: int = None, pu
         Transaction.date_operation <= today,
         Transaction.type.in_(("expense_var", "expense_fixed")),
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     ).all()
     
     # Map category names to budget ids
@@ -561,7 +561,7 @@ def _period_totals(db: Session, start: date, end: date) -> dict:
         Transaction.date_operation >= start,
         Transaction.date_operation <= end,
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     ).all()
     inc = sum(t.amount for t in txs if t.type == "income")
     fix = sum(t.amount for t in txs if t.type == "expense_fixed")
@@ -1097,7 +1097,7 @@ def get_spending_trends_tool(db: Session, months: int = 3, *args, **kwargs) -> d
             Transaction.date_operation >= start,
             Transaction.date_operation <= today,
             (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-            (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+            Transaction.counted_cross_profile()
         ).all()
         # Category breakdown
         by_cat = defaultdict(float)

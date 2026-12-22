@@ -115,7 +115,7 @@ def generate_financial_briefing(db: Session, role: str = 'advisor', user_name: s
             Transaction.date_operation >= start_of_month,
             Transaction.date_operation <= today,
             (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-            (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+            Transaction.counted_cross_profile()
         ).all()
         cur_month_income = sum(t.amount for t in cur_month_txs if t.type == "income")
         cur_month_exp = sum(t.amount for t in cur_month_txs if t.type in ("expense_var", "expense_fixed"))

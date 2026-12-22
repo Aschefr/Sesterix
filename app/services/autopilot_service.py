@@ -3064,7 +3064,7 @@ def list_link_candidates(db: Session, tx_id: int, search: Optional[str] = None, 
         Transaction.id != tx.id,
         Transaction.reconciliation_date == None,
         or_(Transaction.is_skipped == False, Transaction.is_skipped == None),
-        or_(Transaction.cross_profile_status == None, Transaction.cross_profile_status != "pending"),
+        Transaction.counted_cross_profile(),
     )
     if acc_id:
         query = query.filter(or_(Transaction.from_account_id == acc_id, Transaction.to_account_id == acc_id))

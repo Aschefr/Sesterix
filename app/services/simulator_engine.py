@@ -1119,7 +1119,7 @@ def run_simulation(
             Transaction.reconciliation_date == None,
             Transaction.date_operation <= last_day,
             (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-            (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+            Transaction.counted_cross_profile()
         )
         if m_offset > 0:
             tx_query = tx_query.filter(Transaction.date_operation >= first_day)
@@ -1839,7 +1839,7 @@ def get_cockpit_forecast_summary(
         Transaction.date_operation >= today,
         Transaction.date_operation <= in_7_days,
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     )
     if account_id:
         tx_query = tx_query.filter(

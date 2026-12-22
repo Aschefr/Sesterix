@@ -17,6 +17,8 @@ from app.main import app as fastapi_app
 from app.models import BankConnection
 from app.services.credential_vault import VaultSessionManager, CredentialVault
 
+STREAM = {"Accept": "text/event-stream"}  # ce que le navigateur envoie pour un flux ; une autre page est refusée
+
 
 @pytest.fixture(autouse=True)
 def setup_db_for_stream():
@@ -64,7 +66,7 @@ def test_sync_stream_endpoint_no_unbound_local_error():
     with patch("app.services.bank_sync_service.BankSyncService.sync_connection") as mock_sync:
         mock_sync.return_value = None
         # On appelle le flux SSE
-        response = client.get(f"/api/bank-sync/connections/{conn_id}/sync-stream")
+        response = client.get(f"/api/bank-sync/connections/{conn_id}/sync-stream", headers=STREAM)
         # La requête ne doit surtout pas planter avec une erreur 500 UnboundLocalError
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
 
@@ -91,7 +93,7 @@ def test_test_stream_endpoint_no_unbound_local_error():
 
     with patch("app.services.bank_sync_service.BankSyncService.test_connection_and_list_accounts") as mock_test:
         mock_test.return_value = []
-        response = client.get(f"/api/bank-sync/connections/{conn_id}/test-stream")
+        response = client.get(f"/api/bank-sync/connections/{conn_id}/test-stream", headers=STREAM)
         assert response.status_code == 200, f"Expected 200, got {response.status_code}: {response.text}"
 
 
@@ -107,5 +109,5 @@ def test_streams_refuse_when_vault_is_locked():
 
     VaultSessionManager.lock_session(profile_id="default")
     for stream in ("sync-stream", "test-stream"):
-        response = client.get(f"/api/bank-sync/connections/{conn.id}/{stream}")
+        response = client.get(f"/api/bank-sync/connections/{conn.id}/{stream}", headers=STREAM)
         assert response.status_code == 401, stream

@@ -411,7 +411,7 @@ export const analyticsReport = controllerMethods<Host>()({
         if (balanceAccounts.length > 0) {
             const totalBalance = balanceAccounts.reduce((sum, a) => sum + (a.balance || 0), 0);
             const balanceRows = balanceAccounts.map(a => {
-                const c = a.color || '#3366ff';
+                const c = /^#[0-9a-f]{3,8}$/i.test(a.color || '') ? a.color : '#3366ff';
                 return `<tr>
                     <td style="padding:6px 12px;border-bottom:1px solid #eee;"><span style="color:${c};font-weight:600;">● ${window.escapeHtml(a.name)}</span></td>
                     <td style="padding:6px 12px;border-bottom:1px solid #eee;color:var(--text-muted);">${window.escapeHtml(a.type)}</td>

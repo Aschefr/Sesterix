@@ -161,7 +161,7 @@ def detect_candidate_recurring_expenses(
         Transaction.date_operation <= current_date,
         Transaction.reconciliation_date.isnot(None),
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-        (Transaction.cross_profile_status == None) | (Transaction.cross_profile_status != "pending")
+        Transaction.counted_cross_profile()
     ).order_by(Transaction.date_operation.asc()).all()
 
     # Filtrer les dépenses et exclure les fractionnés déjà terminés
@@ -802,7 +802,7 @@ def overdue_unpaid_echeances(
         Transaction.recurrence_id.isnot(None),
         Transaction.date_operation < today,
         or_(Transaction.is_skipped == False, Transaction.is_skipped.is_(None)),
-        or_(Transaction.cross_profile_status.is_(None), Transaction.cross_profile_status != "pending"),
+        Transaction.counted_cross_profile(),
     ).order_by(Transaction.date_operation).all()
     if not rows:
         return [], [], []

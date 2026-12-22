@@ -96,8 +96,12 @@ def _describe(db: Session, tx: Transaction) -> Dict[str, Any]:
 
 def _search(db: Session, amount: float, around: date, order_date: Optional[date], shop: str,
             excluded: Set[int], today: date) -> List[Transaction]:
-    start = min(d for d in (around, order_date) if d) - timedelta(days=DAYS_BEFORE)
-    return _candidates(db, amount, start, around + timedelta(days=DAYS_AFTER), shop, excluded, today)
+    try:
+        start = min(d for d in (around, order_date) if d) - timedelta(days=DAYS_BEFORE)
+        end = around + timedelta(days=DAYS_AFTER)
+    except OverflowError:  # date aberrante lue sur la capture
+        return []
+    return _candidates(db, amount, start, end, shop, excluded, today)
 
 
 def without_payment(card: Dict[str, Any]) -> bool:

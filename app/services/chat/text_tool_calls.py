@@ -14,6 +14,8 @@ _TAG_RE = re.compile(
     r'<tool_call\b(?P<attrs>[^>]*?)(?:/>|>(?P<body>[\s\S]*?)</tool_call>)',
     re.IGNORECASE,
 )
+_OPEN_RE = re.compile(r'<tool_call\b', re.IGNORECASE)
+MAX_TAGS = 50
 _ATTR_RE = re.compile(r'([A-Za-z_][\w-]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 
 
@@ -48,6 +50,9 @@ def extract_text_tool_calls(text: str, allowed_names: Iterable[str]) -> Tuple[Li
     au format d'Ollama ({"function": {"name", "arguments"}}), avec le texte nettoyé.
     Une balise vers un outil inconnu est retirée sans être appelée."""
     if not text or "tool_call" not in text.lower():
+        return [], text
+    # Sans fermeture après elle, une balise ouvrante ne peut pas être un appel ; en répéter des milliers bloquait le serveur
+    if len(_OPEN_RE.findall(text)) > MAX_TAGS:
         return [], text
     allowed = set(allowed_names)
     calls: List[Dict[str, Any]] = []

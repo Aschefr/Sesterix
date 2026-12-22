@@ -8,6 +8,7 @@ from app.database import get_db
 from app.models import Transaction, Account, Category, RecurrenceTemplate
 from app.services import stats_cache
 from app.utils.csv_formula import neutralize_formula, restore_formula_text
+from app.utils.uploads import read_upload
 from app.services.csv_parser import (
     detect_multi_account_sections,
     extract_all_sections_parsed
@@ -35,7 +36,7 @@ async def import_csv(file: UploadFile = File(...), db: Session = Depends(get_db)
     if not file.filename.endswith('.csv'):
         raise HTTPException(status_code=400, detail="Only CSV files are allowed")
 
-    content = await file.read()
+    content = await read_upload(file)
     try:
         # Decode considering utf-8 with or without BOM, or latin-1 fallback
         try:
@@ -311,7 +312,7 @@ def export_csv(db: Session = Depends(get_db), cols: str = Query(None, descriptio
             "Bordereau de chèque": neutralize_formula(tx.check_slip_number or ""),
             "Depuis": neutralize_formula(accounts.get(tx.from_account_id, "")),
             "Vers": neutralize_formula(accounts.get(tx.to_account_id, "")),
-            "ID": tx.csv_id or tx.id
+            "ID": neutralize_formula(tx.csv_id or tx.id)
         }
         data.append(row)
         
@@ -417,7 +418,7 @@ async def inspect_file(
     account_id: int = Form(None),
     db: Session = Depends(get_db)
 ):
-    content = await file.read()
+    content = await read_upload(file)
     raw_data = parse_file_to_raw_data(file.filename, content)
     
     account_name = ""
@@ -441,7 +442,7 @@ async def import_to_pending(
 ):
     from app.services.bank_sync_scheduler import save_pending_sync_data, CSV_IMPORT_CONN_ID
 
-    content = await file.read()
+    content = await read_upload(file)
     raw_data = parse_file_to_raw_data(file.filename, content)
 
     accounts_out = extract_all_sections_parsed(

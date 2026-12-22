@@ -110,6 +110,8 @@ def start_discovery_listener(http_port: int = DEFAULT_HTTP_PORT):
                 try:
                     data, addr = sock.recvfrom(1024)
                     msg = data.decode('utf-8', errors='ignore').strip()
+                    if msg.startswith("{"):  # réponse d'un autre serveur : y répondre ferait une boucle sans fin
+                        continue
                     if "OMNIBANK" in msg.upper() or "DISCOVER" in msg.upper() or "PING" in msg.upper():
                         hostname = socket.gethostname()
                         resp = json.dumps({

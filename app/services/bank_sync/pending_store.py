@@ -621,6 +621,25 @@ def save_last_statement_snapshot(
         logger.warning(f"[BankPendingStore] Erreur sauvegarde last_statement_snapshot: {e}")
 
 
+def forget_last_statement(db: Session, conn_id: Optional[int] = None, profile_id: Optional[str] = None) -> None:
+    """Efface la copie du dernier relevé : celle d'une connexion supprimée, ou toutes celles du profil."""
+    pid = _resolve_profile_id(profile_id)
+    key = f"bank_last_statement_cache_{pid}" if pid != "default" else "bank_last_statement_cache"
+    if conn_id is None:
+        _LAST_STATEMENT_SNAPSHOTS.pop(pid, None)
+        db.query(GlobalConfig).filter(GlobalConfig.key == key).delete(synchronize_session=False)
+        return
+    kept = {}
+    try:
+        kept = json.loads(_get_config_value(db, key, "") or "{}")
+    except ValueError:
+        pass
+    kept.pop(str(_normalize_conn_id(conn_id)), None)
+    _LAST_STATEMENT_SNAPSHOTS.get(pid, {}).pop(_normalize_conn_id(conn_id), None)
+    if db.query(GlobalConfig).filter(GlobalConfig.key == key).first():
+        _set_config_value(db, key, json.dumps(kept))
+
+
 def get_last_statement_snapshot(
     db: Session,
     conn_id: Optional[int] = None,

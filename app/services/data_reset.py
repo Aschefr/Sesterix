@@ -39,6 +39,13 @@ def clear_user_data(db: Session) -> dict:
     for model in DATA_TABLES:
         counts[model.__tablename__] = db.query(model).delete(synchronize_session=False)
     counts["settings"] = db.query(GlobalConfig).filter(GlobalConfig.key.in_(DATA_CONFIG_KEYS)).delete(synchronize_session=False)
+    # Copies des relevés : la clé porte l'identifiant du profil, et une copie reste en mémoire
+    from app.profile_manager import get_active_profile
+    from app.services.bank_sync import pending_store
+    pid = get_active_profile()["id"]
+    pending_store._PENDING_SYNC_DATA.pop(pid, None)
+    pending_store.forget_last_statement(db, profile_id=pid)
+    db.query(GlobalConfig).filter(GlobalConfig.key.like("bank_pending_sync_cache%")).delete(synchronize_session=False)
     counts["bank_connections_unlinked"] = db.query(BankConnection).update({
         BankConnection.account_mapping: None, BankConnection.last_sync_at: None, BankConnection.last_sync_status: None,
         BankConnection.last_sync_count: 0, BankConnection.last_error: None,

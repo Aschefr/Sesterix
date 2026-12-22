@@ -425,6 +425,11 @@ def delete_profile(profile_id: str) -> str:
         except Exception as e:
             logger.error(f"[ProfileManager] Erreur lors de la suppression du dossier {profile_dir}: {e}")
 
+    from app.services.bank_sync.backend_names import forget_backend_states
+    from app.services.restore_points import delete_points
+    delete_points(profile_id)
+    forget_backend_states(profile_id)
+
     data["profiles"].pop(target_idx)
     _save_profiles_data(data)
     logger.info(f"[ProfileManager] Profil {profile_id} supprimé de profiles.json. Profil actif réaffecté: {fallback_id}")

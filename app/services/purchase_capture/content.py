@@ -55,7 +55,8 @@ def reply_content(cards: List[dict], orders: int, lang: str) -> str:
              text(lang, "summary", matched=matched, other=len(cards) - matched)]
     if any(card.get("source") == "ocr" for card in cards):
         lines.append(text(lang, "ocr"))
-    block = json.dumps({"cards": cards}, ensure_ascii=False)
+    # Un accent grave lu sur le ticket ne doit pas pouvoir fermer le bloc et ajouter du texte à la réponse
+    block = json.dumps({"cards": cards}, ensure_ascii=False).replace("`", "\\u0060")
     return "\n\n".join(lines) + f"\n\n```purchase\n{block}\n```"
 
 

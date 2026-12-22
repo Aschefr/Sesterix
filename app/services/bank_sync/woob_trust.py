@@ -9,6 +9,7 @@ tests/test_woob_trust.py échoue si une version future ne s'accorde plus avec ce
 
 import logging
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -92,12 +93,20 @@ def _guarded_repositories_init(self, workdir, datadir, version):
     _original_repositories_init(self, workdir, datadir, version)
 
 
+_MODULE_NAME = re.compile(r"[A-Za-z0-9_]+")
+
+
 def _guarded_parse_index(self, fp):
     """Passage obligé de tout index, téléchargé ou relu sur disque : woob l'enregistre avant de le juger."""
     _original_parse_index(self, fp)
     if not self.signed or self.url != TRUSTED_REPOSITORY_URL:
         self.modules.clear()
         raise RepositoryUnavailable(f"Index refusé (signed={int(self.signed)}, url={self.url})")
+    # L'index n'est pas signé et ces noms deviennent des dossiers : rien qui puisse sortir du dossier des modules
+    names = {n for name, info in self.modules.items() for n in (name, info.name, *(info.dependencies or ()))}
+    if any(not _MODULE_NAME.fullmatch(str(n)) for n in names):
+        self.modules.clear()
+        raise RepositoryUnavailable("Index refusé (nom de module invalide)")
 
 
 def _is_valid_without_gpg(self, data, sigdata):

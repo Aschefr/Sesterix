@@ -183,6 +183,7 @@ def test_global_restore_locks_every_vault(setup):
     """Les identifiants bancaires restaurés sont chiffrés avec le mot de passe maître de la sauvegarde : un coffre
     resté ouvert gardait l'ancien, s'affichait déverrouillé et faisait échouer le relevé suivant."""
     from app.services.credential_vault import VaultSessionManager
+    _with_tables()
     client = TestClient(app)
     archive = _download(client)
     VaultSessionManager.create_session("mot-de-passe-invente", profile_id="default")
@@ -192,8 +193,16 @@ def test_global_restore_locks_every_vault(setup):
     assert not VaultSessionManager.is_unlocked(profile_id=setup["secret_id"])
 
 
+def _with_tables():
+    """Une archive sans base Sesterix lisible est refusée : le profil d'origine reçoit ses tables."""
+    from app.database import get_engine
+    from app.init_data import init_db
+    init_db(target_engine=get_engine("default"))
+
+
 def test_profile_restore_locks_its_vault_only(setup):
     from app.services.credential_vault import VaultSessionManager
+    _with_tables()
     client = TestClient(app)
     archive = client.get("/api/backup/download")
     assert archive.status_code == 200, archive.text
@@ -209,6 +218,7 @@ def test_profile_restore_locks_its_vault_only(setup):
 def test_fresh_install_names_and_old_backup_restores(setup, isolated_data):
     """Installation neuve : base sesterix.db, sauvegardes au nouveau nom. Une sauvegarde d'avant le
     changement de nom (omnibank.db dans l'archive) se restaure toujours dans la base du profil."""
+    _with_tables()
     client = TestClient(app)
     assert pm.get_profile_db_path("default") == os.path.join(isolated_data, "sesterix.db")
     archive = client.get("/api/backup/download")
