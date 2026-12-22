@@ -10,7 +10,7 @@
 
 # 🇫🇷 Français
 
-[![Version](https://img.shields.io/badge/version-1.22.0-blue.svg)](https://github.com/Aschefr/Sesterix/releases)
+[![Version](https://img.shields.io/badge/version-1.23.0-blue.svg)](https://github.com/Aschefr/Sesterix/releases)
 [![Publisher](https://img.shields.io/badge/éditeur-Amify_Studio-purple.svg)](https://amify-studio.fr)
 [![Tech](https://img.shields.io/badge/stack-FastAPI%20%7C%20Tauri%20%7C%20Ollama-orange.svg)](#)
 [![Site](https://img.shields.io/badge/site-sesterix.amify--studio.fr-e7b24f.svg)](https://sesterix.amify-studio.fr)
@@ -147,7 +147,7 @@ Accédez à l'interface sur `http://localhost:8434`. Le `docker-compose.yml` n'�
 
 # 🇺🇸 English
 
-[![Version](https://img.shields.io/badge/version-1.22.0-blue.svg)](https://github.com/Aschefr/Sesterix/releases)
+[![Version](https://img.shields.io/badge/version-1.23.0-blue.svg)](https://github.com/Aschefr/Sesterix/releases)
 [![Publisher](https://img.shields.io/badge/publisher-Amify_Studio-purple.svg)](https://amify-studio.fr)
 [![Tech](https://img.shields.io/badge/stack-FastAPI%20%7C%20Tauri%20%7C%20Ollama-orange.svg)](#)
 [![Website](https://img.shields.io/badge/website-sesterix.amify--studio.fr-e7b24f.svg)](https://sesterix.amify-studio.fr/en/)
