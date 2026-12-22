@@ -91,7 +91,6 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
-        # scipy n'est pas installé mais OpenBLAS est tiré par numpy — exclure
         'scipy',
         'scipy.special',
         # Pillow: exclure les codecs lourds inutilisés par l'app
@@ -112,11 +111,11 @@ a = Analysis(
     optimize=0,
 )
 
-# Filtrer les binaires inutiles après l'analyse
+# Filtrer les binaires inutiles après l'analyse.
+# Ne jamais retirer libscipy_openblas : malgré son nom, numpy en a besoin (sans lui, ni import de fichiers ni export CSV)
 a.binaries = [
     b for b in a.binaries
     if not any(pattern in b[0].lower() for pattern in [
-        'libscipy_openblas',    # OpenBLAS pour scipy (19.5 Mo) — scipy non utilisé
         '_avif',                # AVIF codec Pillow (7.5 Mo) — inutile
         '_imagingft',           # FreeType font rendering (2 Mo) — pas de rendu texte image
         'libtiff',              # TIFF support — inutile

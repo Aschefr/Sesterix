@@ -35,6 +35,25 @@ function Get-ProcessTreeIds([int]$RootId) {
     return $ids
 }
 
+# Un import et un export reels : un composant retire de l'installateur ne se voit pas au demarrage.
+# Retourne la raison de l'echec, ou une chaine vide.
+function Test-SidecarFileImport([string]$DataDir) {
+    $api = "http://127.0.0.1:8434/api/csv"
+    $csv = Join-Path $DataDir "smoke.csv"
+    [System.IO.File]::WriteAllText($csv, "Date;Libelle;Montant`n01/12/2026;SMOKE IMPORT;-12,50`n")
+    $code = & curl.exe -s -o NUL -w "%{http_code}" -m 60 -F "file=@$csv" "$api/inspect_file"
+    if ($code -ne "200") { return "lecture d'un fichier CSV : code $code" }
+    try {
+        $body = '{"transactions":[{"date_operation":"2026-12-01","description":"SMOKE IMPORT","amount":-12.5}]}'
+        $res = Invoke-RestMethod -Uri "$api/save_batch" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 60 -ErrorAction Stop
+        if ($res.imported -ne 1) { return "import : $($res.imported) operation enregistree au lieu de 1" }
+        $export = Invoke-WebRequest -Uri "$api/export" -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+        $text = if ($export.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($export.Content) } else { [string]$export.Content }
+        if ($text -notmatch "SMOKE IMPORT") { return "export CSV : operation importee absente" }
+    } catch { return "import ou export CSV : $($_.Exception.Message)" }
+    return ""
+}
+
 function Invoke-SidecarSmokeTest {
     param(
         [Parameter(Mandatory = $true)][string]$Exe,
@@ -69,7 +88,8 @@ function Invoke-SidecarSmokeTest {
                 $owner = (Get-NetTCPConnection -LocalPort 8434 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess
                 if ((Get-ProcessTreeIds $proc.Id) -notcontains [int]$owner) { $reason = "un autre processus (pid $owner) repond sur 8434"; break }
                 if (-not (Test-Path (Join-Path $dataDir "sesterix.db"))) { $reason = "le backend n'a pas utilise le dossier de donnees temporaire"; break }
-                $healthy = $true
+                $reason = Test-SidecarFileImport $dataDir
+                $healthy = -not $reason
                 break
             }
         } catch { }

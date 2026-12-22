@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.23.2] - 2026-12-22
+
+- Windows: importing a statement file (CSV, Excel…) and exporting to CSV work again. A component they need was missing from the installer, and they ended in an error; the installer is now checked with a real import and export before each release. The Docker version was not affected
+
 ## [1.23.1] - 2026-12-22
 
 - Security: a profile's PIN is now enforced in several cases where it could be bypassed, including from another profile without a PIN. Updating is recommended, especially when several people share the same Sesterix

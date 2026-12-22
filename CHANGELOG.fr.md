@@ -2,6 +2,10 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
+## [1.23.2] - 2026-12-22
+
+- Windows : l'import d'un fichier de relevé (CSV, Excel…) et l'export CSV fonctionnent de nouveau. Un composant dont ils ont besoin manquait dans l'installateur, et ils se terminaient par une erreur ; l'installateur est maintenant vérifié avec un vrai import et un vrai export avant chaque version. La version Docker n'était pas touchée
+
 ## [1.23.1] - 2026-12-22
 
 - Sécurité : le code PIN d'un profil est maintenant exigé dans plusieurs cas où il pouvait être contourné, notamment depuis un autre profil sans PIN. La mise à jour est conseillée, surtout quand plusieurs personnes partagent le même Sesterix
