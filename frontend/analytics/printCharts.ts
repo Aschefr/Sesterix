@@ -4,7 +4,7 @@
 import {balancePath, plotScale, sampledBalance, type AnalyticsAccount, type Point, type Range, type Rhythm} from './balancePlot.ts';
 import type {ExportPeriod} from './ExportDialog';
 import {analyticsTrends} from './trends.ts';
-import { percentSign } from '../locale/punctuation';
+import { percentSign } from '../locale/punctuation.ts';
 type Amounts = Record<string,number>;
 interface Category {name:string; amount:number}
 interface Slice extends Category {color:string; members?:Category[]}

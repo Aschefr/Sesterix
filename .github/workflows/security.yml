@@ -29,7 +29,9 @@ jobs:
           python-version: "3.12"
       - run: pip install pip-audit bandit
       - name: Known vulnerabilities (pip-audit)
-        run: pip-audit -r requirements.txt
+        # GHSA-rr9w-vmjp-9cg9 (Pillow ImageMath, 22/12/2026) : aucune version corrigée pour l'instant.
+        # Pillow vient de woob ; ni Sesterix ni woob n'appellent ImageMath. À retirer dès qu'un correctif sort.
+        run: pip-audit -r requirements.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - name: Risky code patterns (Bandit)
         # B324 (md5/sha1) is skipped: the three uses are a cache key, an asset hash and the
         # OpenPGP v4 fingerprint, none of them protects a secret.
