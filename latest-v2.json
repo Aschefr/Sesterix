@@ -1,11 +1,11 @@
 {
     "platforms":  {
                       "windows-x86_64":  {
-                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RDYzaTh6RWlac2h0dERCWHNsc3kvS3hlNmc4dDhoZFpTbW9aYmwyYVJrdXRxRVdoOXRjZnpRbXZNeVVkNXY2YkNtb3ZYOE41TlgxUFdxTmdpN2FDOWc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzYxNDkzCWZpbGU6U2VzdGVyaXhfMS4yMi4wX3g2NF9mci1GUi5tc2kKNUgzalVMcXp0V2JVQmJHc3cvczNXVlZyaExFVnpNaU1rUGFtYzRVLyszeGxOSWtOYThIdmVYcGFldWRiK3U3Wm9Nc05HVDloUklhODRmcDYzUklCRGc9PQo=",
-                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.22.0/Sesterix_1.22.0_x64_fr-FR.msi"
+                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RDBlTGdmTnFPK0ZOUzh2bWFRcDBjQXBvMnhrYlk5WGRhMkVKVFFPSGVxYVFFZCtIdEl3VS9lSDQ3Mk1DTEM2cXRJODVtYnZsZFZ3MWtHV1J1aExtdUFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTMzMzkzCWZpbGU6U2VzdGVyaXhfMS4yMy4wX3g2NF9mci1GUi5tc2kKaTZnOXUrdmF4SFBHUVRQbFBQeVlWeHFEa1RXTndsTGFaSUFWRlllUnlWOGVWUHdWdk14NVczQmNMdWRnQ0htTzJxNUVRRDNlbVNEMjEwNU9ObEtzQXc9PQo=",
+                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.23.0/Sesterix_1.23.0_x64_fr-FR.msi"
                                          }
                   },
-    "pub_date":  "2026-12-20T10:11:33Z",
-    "version":  "1.22.0",
-    "notes":  "Assistant : periode serree et badges contextuels"
+    "pub_date":  "2026-12-22T09:56:33Z",
+    "version":  "1.23.0",
+    "notes":  "Sesterix 1.23.0: purchases from screenshots and photos, Journal grouping, bank statement fixes, English texts"
 }
