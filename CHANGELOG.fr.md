@@ -20,6 +20,7 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Relevés bancaires : quand la banque change après coup le libellé ou la date d'une ligne déjà lue (de 3 jours au plus), Sesterix la reconnaît et ne la compte plus une seconde fois, pour une dépense comme pour un virement interne
 - Relevés bancaires : quand la banque refuse la connexion, le message ne parle plus seulement d'un mot de passe incorrect. Il rappelle que certaines banques, comme le Crédit Agricole, redemandent une authentification forte tous les 90 à 180 jours sur leur site et refusent les relevés tant qu'elle n'est pas faite. Il invite à se connecter une fois sur le site ou l'application de la banque, puis à relancer un seul relevé, car plusieurs refus d'affilée peuvent bloquer l'accès
 - Assistant : avec un modèle qui réfléchit avant chaque consultation, son raisonnement ne déborde plus dans la réponse, ni à l'écran ni dans la conversation enregistrée. Les réponses déjà enregistrées ainsi restent telles quelles. Le panneau « Phase de réflexion » montre maintenant tous les passages de réflexion, et plus seulement le premier
+- Interface en anglais : la ponctuation et les unités suivent maintenant l'usage anglais (« Total: €12 », « 43% », « €29.76/d » au lieu de « Total : 12 € », « 43 % », « /j »). Le reste à vivre du Cockpit s'appelle partout « Left to spend », et « Le point » devient « Where you stand ».
 
 ## [1.22.0] - 2026-12-20
 

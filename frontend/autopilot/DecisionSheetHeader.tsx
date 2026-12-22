@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { DecisionRowData } from './DecisionRow';
 
+import { percentSign } from '../locale/punctuation';
 type Translate = (key: string) => string;
 const icons: Record<string, string> = {
     ai_existing: 'robot',
@@ -141,7 +142,7 @@ export function DecisionSheetHeader({ row, t }: { row: DecisionRowData; t: Trans
                 {row.score !== null && (
                     <>
                         {' '}
-                        <span className="ap-mrow-score">{row.score} %</span>
+                        <span className="ap-mrow-score">{row.score}{percentSign()}</span>
                     </>
                 )}
             </div>

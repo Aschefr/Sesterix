@@ -5,6 +5,7 @@ import {createRef,useImperativeHandle,useState} from 'react';
 import {BankLoading,useBankAction} from './useBankAction';
 import type {PendingOperation} from './pendingSummary';
 
+import { colon } from '../locale/punctuation';
 interface Props {
     confirmed:number; coming?:number; fresh:number; reviewVisible:boolean;
     confirmedItems:PendingOperation[]; freshItems:PendingOperation[];
@@ -47,7 +48,7 @@ function Counts({confirmed,coming=0,fresh,disclosure,t}:Props) {
         {coming>0 && <span style={{color:'var(--accent)',fontWeight:600}}><LineIcon name="hourglass"/> <strong>{coming}</strong> {t('bank_sync_coming_in_banner')}</span>}
         {(confirmed>0 || coming>0) && fresh>0 && ' • '}
         {fresh>0 && <><strong>{fresh}</strong> {t('bank_sync_pending_new')}</>}
-        {disclosure?.difference && <>{(confirmed>0 || fresh>0) && ' • '}<LineIcon name="warning"/> {t('bank_sync_balance_diff')} : {disclosure.difference}</>}
+        {disclosure?.difference && <>{(confirmed>0 || fresh>0) && ' • '}<LineIcon name="warning"/> {t('bank_sync_balance_diff')}{colon()}{disclosure.difference}</>}
     </>;
 }
 

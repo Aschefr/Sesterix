@@ -11,6 +11,7 @@ import type {ReportData} from './report';
 import { useEffect, useState } from 'react';
 import {LineIcon} from '../layout/LineIcon';
 
+import { colon } from '../locale/punctuation';
 interface Account { id: number; name: string; color?: string }
 export type AnalyticsContent = {kind:'empty'} | {kind:'error'; message:string} | {kind:'charts';data:ReportData} | {kind:'tables';tables:TableProps[]};
 export interface AnalyticsProps {
@@ -51,7 +52,7 @@ function AnalyticsResults({content,t}:Pick<AnalyticsProps,'content'|'t'>) {
         </div>}
         {!content && <div style={{textAlign:'center',padding:40,color:'var(--text-muted)'}}>{t('loading')}</div>}
         {content?.kind==='empty' && <p style={{color:'var(--text-muted)',padding:20}}>{t('analytics_no_data')}</p>}
-        {content?.kind==='error' && <p style={{color:'var(--color-expense)',padding:20}}>{t('title_error')} : {content.message}</p>}
+        {content?.kind==='error' && <p style={{color:'var(--color-expense)',padding:20}}>{t('title_error')}{colon()}{content.message}</p>}
         {content?.kind==='tables' && <AnalyticsTables tables={content.tables}/>}
     </div>;
 }

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import {accountColors, accountGroup} from './accountFigures';
+import { colon } from '../locale/punctuation';
 export {accountColors, accountGroup} from './accountFigures';
 
 interface Values {
@@ -96,7 +97,7 @@ export function AccountDialog({ mode, account: a, suggestedAmount = 0, t, money,
                     {['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'JPY'].map(c => <option key={c}>{c}</option>)}</select></Field>
                     <Field id="accEditBalance" label={t('acc_th_initial_balance')}><input id="accEditBalance" name="accEditBalance" className="inline-input" type="number" step="0.01" value={initial} onChange={e => setInitial(e.currentTarget.value)} style={{borderColor:highlight ? 'var(--accent)' : undefined}} placeholder="0,00" /></Field></div>
                 {!newAccount && <section className="account-realign"><strong>{t('acc_realign_title')}</strong>
-                    <span>{t('acc_current_balance_lbl')} : <b className="privacy-blur">{money(balance, currency)}</b></span>
+                    <span>{t('acc_current_balance_lbl')}{colon()}<b className="privacy-blur">{money(balance, currency)}</b></span>
                     <p>{t('acc_realign_hint').split('{flow}').map((part, i) => <span key={i}>{i > 0 && <span className="privacy-blur">{money(balance - Number(a.initial_balance), currency)}</span>}{part}</span>)}</p>
                     <div className="account-dialog-grid"><input ref={target} id="accEditTargetBal" name="accEditTargetBal" className="inline-input" type="number" step="0.01" placeholder={t('acc_realign_ph')} aria-label={t('acc_realign_ph')} />
                         <button type="button" className="btn btn-secondary" onClick={alignBalance}>{t('acc_realign_btn')}</button></div></section>}

@@ -5,6 +5,7 @@ import type {LedgerTransaction} from '../transactions/TransactionRow';
 import type {CockpitStats, cockpitFinances} from './cockpitFinances';
 import type {ForecastMonth} from './cockpitTiles';
 
+import { perDay } from '../locale/punctuation';
 export interface SheetChart { title: string; periods: ChartPeriodProps['periods'] | null; config: ChartConfiguration }
 interface CurvePoint {date: string; with_income: number; without_income: number}
 export interface ChartStats extends CockpitStats {
@@ -406,7 +407,7 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
 
         if (tileKey === 'cadence') {
             chartType = 'bar';
-            chartTitle = `⏱️ ${t('cockpit_chart_title_cadence', 'Rythme des dépenses')} (€/j)`;
+            chartTitle = `⏱️ ${t('cockpit_chart_title_cadence', 'Rythme des dépenses')} (€${perDay()})`;
             const dailyRef = this._cockpitGaugeContext?.dailyRef || this._stats?.daily_ref || 50;
 
             datasets = [

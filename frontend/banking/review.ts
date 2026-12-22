@@ -7,6 +7,7 @@ import {errorMessage} from './vault';
 import type {bankSync} from './controller';
 import type {PendingData, PendingAccount, PendingOperation} from './pendingSummary';
 
+import { colon } from '../locale/punctuation';
 interface Alerts {all_duplicate?:boolean; is_old_file?:boolean; latest_import_date?:string;latest_db_date?:string;has_gap?:boolean}
 export interface ReviewOperation extends Omit<PendingOperation,'matched_db_id' | 'db_description'> {
     csv_id:string; date_operation:string; description:string; amount:number|string; raw_amount?:number;
@@ -1185,7 +1186,7 @@ export const bankReview = controllerMethods<Host & Cache>()({
                     kind:isResolvedBySync ? 'resolved' : isExplainedByComing ? 'coming' : 'difference',
                     title:isResolvedBySync ? t('bank_sync_delta_resolved_by_sync_tip') : isExplainedByComing ?
                         window.i18n.tp('bank_sync_delta_explained_by_coming',{count:accComing}) : t('bank_sync_balance_tooltip_diff'),
-                    text:`${t('bank_sync_balance_diff')} : ${diffFormatted} (${t('bank_review_bank')} : ${formatCurrency(bank)} • ${t('bank_sync_reconciled_word')} : ${formatCurrency(local)})${explanationText}`,
+                    text:`${t('bank_sync_balance_diff')}${colon()}${diffFormatted} (${t('bank_review_bank')}${colon()}${formatCurrency(bank)} • ${t('bank_sync_reconciled_word')}${colon()}${formatCurrency(local)})${explanationText}`,
                     adjust:!isResolvedBySync && !isExplainedByComing ? ()=>this.openBalanceAdjustModal(currentAcc.account_id ?? null,currentAcc.account_name || t('th_account'),bank,local,delta) : undefined,
                     adjustLabel:t('bank_sync_balance_adjust_btn'),adjustTitle:t('bank_sync_balance_adjust_tooltip'),
                     bank,local,delta,note,

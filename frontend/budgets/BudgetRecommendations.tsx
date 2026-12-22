@@ -3,6 +3,7 @@ import type {ReactNode} from 'react';
 import {renderBudgetOutlet} from './BudgetOutlet';
 import type {Notice,suggestionImpact} from './autopilot';
 
+import { colon } from '../locale/punctuation';
 type Impact=ReturnType<typeof suggestionImpact>;
 export type BudgetStrip=
     | {kind:'analysis';deterministic:boolean;step:string;percent:number}
@@ -73,7 +74,7 @@ function RecommendationStrip(props:Props) {
             <span className="budget-strip-title"><strong>{t(count===1 ? 'budget_strip_suggestion_one' : 'budget_strip_suggestion_many',{n:count})}</strong>{' '}
                 <span className="budget-strip-sub">({[r && adjusts,c && creations].filter(Boolean).join(', ')}){lastRun}</span></span>
             <div className="autopilot-tooltip-wrapper budget-strip-tooltip-wrapper"><span className={'budget-strip-impact-pill '+signClass(net)} tabIndex={0} role="button" aria-label={t('autopilot_budget_summary_total_impact')}>
-                <span>{t('budget_strip_net')} : <span className="privacy-blur">{signed(net)}{units}</span></span><span className="autopilot-info-icon"><LineIcon name="info"/></span></span>
+                <span>{t('budget_strip_net')}{colon()}<span className="privacy-blur">{signed(net)}{units}</span></span><span className="autopilot-info-icon"><LineIcon name="info"/></span></span>
                 <div className="autopilot-tooltip-popover autopilot-summary-popover"><div className="autopilot-tooltip-title"><span><LineIcon name="chart-bar"/> {t('autopilot_budget_summary_title')}</span></div>
                     <div className="autopilot-tooltip-content">{c>0 && impactRow('✨ '+creations,<strong className="privacy-blur">+{money(impact.creationsTotal)}{units}</strong>)}
                         {r>0 && impactRow('📊 '+adjusts,<><span className="privacy-blur" style={{textDecoration:'line-through',opacity:0.7}}>{money(impact.recalibOldTotal)}</span> → <strong className="privacy-blur">{money(impact.recalibNewTotal)}</strong>{' '}

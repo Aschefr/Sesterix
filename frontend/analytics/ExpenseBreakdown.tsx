@@ -4,6 +4,7 @@ import {formatCurrency} from '../common/format';
 import {analyticsCharts as charts} from './charts';
 import type {ReportData} from './report';
 
+import { percentSign } from '../locale/punctuation';
 type Breakdown = ReturnType<typeof charts._expenseBreakdown>;
 type Slices = ReturnType<typeof charts._expenseSlices>;
 const translate = charts._t;
@@ -85,7 +86,7 @@ export function ExpenseBreakdown({data}: {data: ReportData}) {
     const [style, setStyle] = useState(charts._style);
     const breakdown = useMemo(() => charts._expenseBreakdown(data.by_type || {}), [data]);
     const slices = useMemo(() => charts._expenseSlices(breakdown), [breakdown]);
-    const percent = (amount: number) => (amount/breakdown.total*100).toLocaleString(charts._lang(),{minimumFractionDigits:1, maximumFractionDigits:1})+' %';
+    const percent = (amount: number) => (amount/breakdown.total*100).toLocaleString(charts._lang(),{minimumFractionDigits:1, maximumFractionDigits:1})+percentSign();
     return <section className="an-chart-card an-card-break" aria-labelledby="anBreakTitle">
         <header className="an-chart-head an-chart-head-stack"><div className="an-chart-head-row">
             <h3 id="anBreakTitle" className="an-chart-title">{translate('analytics_chart_breakdown','Répartition des dépenses')}</h3>

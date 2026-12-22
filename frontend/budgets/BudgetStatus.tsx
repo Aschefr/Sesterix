@@ -9,6 +9,7 @@ import { envelopeTotals } from './envelopeTotals';
 import type { Envelope } from './render';
 import { t, tp } from './labels';
 
+import { colon } from '../locale/punctuation';
 export interface TotalGroup { period: string; key: string; list: Envelope[]; withoutFixed: boolean }
 export interface BudgetSection { period: string; key: string; label: string; accountKey?: string; list: Envelope[] }
 interface Props {
@@ -128,7 +129,7 @@ export function BudgetStatus(props: Props) {
 }
 export function renderBudgetFeedback(host:HTMLElement,error?:string) {
     renderBudgetOutlet(host,error!==undefined
-        ? <p role="alert" style={{color:'var(--danger)'}}>{t('title_error')} : {error}</p>
+        ? <p role="alert" style={{color:'var(--danger)'}}>{t('title_error')}{colon()}{error}</p>
         : <div role="status" style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',
             padding:'60px 20px',gap:16,color:'var(--text-muted)'}}>
             <div aria-hidden="true" style={{width:40,height:40,border:'3px solid rgba(var(--accent-rgb), .15)',borderTopColor:'var(--accent)',borderRadius:'50%',animation:'importSpin .8s linear infinite'}}/>

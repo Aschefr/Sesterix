@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 - Bank statements: when the bank later changes the label or the date (by up to 3 days) of a line already read, Sesterix recognises it and no longer counts it a second time, for an expense as well as for an internal transfer
 - Bank statements: when the bank refuses the login, the message no longer only mentions a wrong password. It points out that some banks, such as Crédit Agricole, ask for strong authentication again every 90 to 180 days on their site and refuse statements until it is done. It suggests logging in once on the bank's site or app, then starting a single statement, as several refusals in a row can block access
 - Assistant: with a model that thinks before each lookup, its reasoning no longer spills into the answer, on screen or in the saved conversation. Answers already saved this way stay as they are. The « Thinking phase » panel now shows every thinking passage, not only the first one
+- English interface: punctuation and units now follow English usage ("Total: €12", "43%", "€29.76/d" instead of "Total : 12 €", "43 %", "/j"). The Cockpit's money left until payday is now called "Left to spend" everywhere, and "The point" is now "Where you stand".
 
 ## [1.22.0] - 2026-12-20
 

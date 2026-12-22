@@ -94,9 +94,9 @@ def _capacity(f: dict, lang: str, cur: str) -> str:
                 f"{money(od.get('projected_balance'), lang, cur)}.")
     if r["amount"] < 0:
         return (f"Le reste à vivre est négatif : {money(r['amount'], lang, cur)} {_pay_end(f, lang)}." if fr else
-                f"The money left to live on is negative: {money(r['amount'], lang, cur)} {_pay_end(f, lang)}.")
+                f"The money left to spend is negative: {money(r['amount'], lang, cur)} {_pay_end(f, lang)}.")
     label = ("Trésorerie disponible" if fr else "Available cash") if f.get("org_mode") else (
-        "Reste à vivre" if fr else "Money left to live on")
+        "Reste à vivre" if fr else "Left to spend")
     text = (f"{label} : {money(r['amount'], lang, cur)} {_pay_end(f, lang)}" if fr else
             f"{label}: {money(r['amount'], lang, cur)} {_pay_end(f, lang)}")
     # Un montant par jour parle d'un budget personnel ; pour la trésorerie d'une association, il ne veut rien dire
@@ -297,7 +297,7 @@ def details(f: dict, lang: str = "fr") -> list:
     out = []
     r = f["rav"]
     rav_label = ("Trésorerie disponible" if fr else "Available cash") if f.get("org_mode") else (
-        "Reste à vivre" if fr else "Money left to live on")
+        "Reste à vivre" if fr else "Left to spend")
     out.append(_line("rav", f"{rav_label} {_pay_end(f, lang)}", m(r["amount"]), "danger" if r["amount"] < 0 else "",
                      "" if f.get("org_mode") or r["per_day"] <= 0 else (f"{m(r['per_day'])} par jour" if fr else f"{m(r['per_day'])} a day")))
     fx = f.get("fixed") or {}

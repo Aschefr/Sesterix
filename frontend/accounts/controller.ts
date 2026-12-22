@@ -2,6 +2,7 @@ import {accountMapping} from './accountMapping';
 import {accountColors, accountGroup, type AccountDialogProps} from './AccountDialog';
 import type {AccountsProps} from './AccountsScreen';
 import {mountAccounts} from '../main';
+import { percentSign } from '../locale/punctuation';
 function field(form:FormData,key:string):string {
     return String(form.get(key) ?? '');
 }
@@ -160,7 +161,7 @@ export const accountsController = {
 
     _formatRate(rate: number) {
         const locale = window.i18n && window.i18n.currentLang === 'en' ? 'en-US' : 'fr-FR';
-        return `${Number(rate).toLocaleString(locale, { maximumFractionDigits: 3 })} %`;
+        return `${Number(rate).toLocaleString(locale, { maximumFractionDigits: 3 })}${percentSign()}`;
     },
 
     /** Interest estimated until Dec 31 for a savings account (same formula as before). */

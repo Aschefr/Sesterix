@@ -8,6 +8,7 @@ import { ConnectionList, SyncButton, type ConnectionsProps } from '../banking/Ba
 import {LineIcon} from '../layout/LineIcon';
 import {SplitAmount} from '../overview/GaugeCards';
 
+import { colon } from '../locale/punctuation';
 export interface AccountItem {
     id: number; name: string; type: string; color?: string; is_closed: boolean;
     initial_balance: number; currency?: string; interest_rate?: number; monthly_payment?: number;
@@ -50,7 +51,7 @@ function AccountRow({ account: a, screen, expanded, toggle }: { account: Account
     const parts: ReactNode[] = [a.type];
     if (currency !== screen.base) parts.push(currency);
     if (a.group === 'savings' && a.interest_rate && a.interest_rate > 0) {
-        parts.push(rate(a.interest_rate), <>{t('acc_estimated_interest')} : <b className="acc-pos privacy-blur">+{money(a.estimatedInterest, currency)}</b></>);
+        parts.push(rate(a.interest_rate), <>{t('acc_estimated_interest')}{colon()}<b className="acc-pos privacy-blur">+{money(a.estimatedInterest, currency)}</b></>);
     }
     if (a.group === 'loans') {
         const payment = a.monthly_payment || 0;

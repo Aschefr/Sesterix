@@ -201,7 +201,7 @@ def test_summary_end_of_period_talks_about_next_one():
 def test_summary_english_and_quiet_period():
     f = _facts(fixed={"total": 1000.0, "passed": 0, "upcoming": 1000.0, "upcoming_count": 3, "previous_total": 1000.0,
                       "delta": 0.0})
-    assert T.summary(f, "en") == ("Money left to live on: €612 until payday on Jan 1, €21.10 a day. "
+    assert T.summary(f, "en") == ("Left to spend: €612 until payday on Jan 1, €21.10 a day. "
                                   "Nothing changes from last period.")
 
 

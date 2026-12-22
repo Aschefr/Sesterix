@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { percentSign } from '../locale/punctuation';
 type Translate = (key: string) => string;
 interface GatewayMatch {
     ref_description?: string;
@@ -264,7 +265,7 @@ export function DecisionDetails({ d, lang, changes, events, score, t }: AuditDet
             {score !== null && (
                 <div className="apl-score-detail">
                     <dt>{t('autopilot_col_score')}</dt>
-                    <dd>{score} %</dd>
+                    <dd>{score}{percentSign()}</dd>
                 </div>
             )}
         </dl>

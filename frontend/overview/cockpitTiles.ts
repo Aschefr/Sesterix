@@ -7,6 +7,7 @@ import type {cockpitFinances, CockpitStats, MonthlyAverages} from './cockpitFina
 import {mountGaugeCards,type GaugeNote,type InstallmentLink} from './GaugeCards';
 import type {LedgerTransaction} from '../transactions/TransactionRow';
 
+import { perDay } from '../locale/punctuation';
 interface Installment {id: number; template_id: number; date: string}
 interface Installments {items?: Installment[]; count: number; total: number}
 interface Stats extends CockpitStats {
@@ -665,7 +666,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 planned:showComingArc?expensesComingPercent:null,variant:'planned-purple',plannedTitle:expensesTooltip,note:expensesComingSub,
                 figure:{id:'cockpit:expenses:'+seenScope,value:expensesAmount}},
             cadence:{color:cadenceColorClass,label:cadenceLabel,tooltip:cadenceTooltip,angle:needleAngle,labels:analogLabels,
-                amount:cadenceCenterAmount,unit:isOrgMode?t('cockpit_org_runway_unit','m'):'/j',center:cadenceCenterSub,
+                amount:cadenceCenterAmount,unit:isOrgMode?t('cockpit_org_runway_unit','m'):perDay(),center:cadenceCenterSub,
                 status:cadenceStatusText,statusClass:cadenceStatusClass,detail:cadenceSubText,
                 cycle:cadenceCycleText,privateCycle:!isOrgMode && !!stats.next_pay_date,provisional:cadenceProvisional},
             open:key=>this.showCockpitTileInfo(key),installments:group=>this.openOverdueEcheances(group),
@@ -898,15 +899,15 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 cadence: {
                     icon: '⏱️',
                     title: t('cockpit_cadence_label', 'Cadence'),
-                    value: `${formatCurrency(dailySpent)}/j`,
+                    value: `${formatCurrency(dailySpent)}${perDay()}`,
                     valueClass: 'text-main',
                     badge: cadenceStatusText,
                     badgeClass: cadenceStatusClass,
                     subtitle: `${cadenceSubText} • ${cadenceDetailText}`,
                     rows: [
                         { label: t('cockpit_sheet_pace_status', 'Statut du rythme'), value: cadenceStatusText },
-                        { label: t('cockpit_sheet_daily_spent', 'Dépenses journalières constatées'), value: `${formatCurrency(dailySpent)}/j` },
-                        { label: t('cockpit_sheet_daily_ref', 'Moyenne propre de référence'), value: `${formatCurrency(dailyRef)}/j` },
+                        { label: t('cockpit_sheet_daily_spent', 'Dépenses journalières constatées'), value: `${formatCurrency(dailySpent)}${perDay()}` },
+                        { label: t('cockpit_sheet_daily_ref', 'Moyenne propre de référence'), value: `${formatCurrency(dailyRef)}${perDay()}` },
                         { label: t('cockpit_sheet_everyday_cumulated', 'Dépenses courantes cumulées'), value: formatCurrency(stats.next_pay_date ? cycleSpentVarExpenses : cycleSpentExpenses) },
                         { label: t('cockpit_sheet_cycle_progress', 'Avancement du cycle'), value: tp('cockpit_sheet_cycle_progress_value', { current: elapsedDays, total: totalCycleDays }, `${elapsedDays} / ${totalCycleDays} jours`) }
                     ],
@@ -1138,7 +1139,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     { label: t('cockpit_forecast_sheet_base_var', 'Base moyenne (hors saisonnalité)'), value: formatCurrency(baseVarVal) },
                     { label: t('cockpit_forecast_sheet_season_impact', 'Impact saisonnier estimé'), value: `${seasonDiff > 0 ? '+' : ''}${formatCurrency(seasonDiff)} (${seasonalPct > 0 ? '+' : ''}${seasonalPct}%)`, valueClass: seasonalPct > 0 ? 'text-orange' : 'text-green' }
                 ] : []),
-                { label: t('cockpit_forecast_sheet_daily_budget', 'Cadence journalière équivalente'), value: `~${formatCurrency(varVal / 30)}/j` }
+                { label: t('cockpit_forecast_sheet_daily_budget', 'Cadence journalière équivalente'), value: `~${formatCurrency(varVal / 30)}${perDay()}` }
             ],
             text: isOrgMode
                 ? t('cockpit_org_forecast_variable_tooltip', 'Estimation des dépenses courantes de fonctionnement et projets selon le rythme moyen et la saisonnalité.')

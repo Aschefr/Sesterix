@@ -4,6 +4,7 @@ import type {WidgetDecision, WidgetStatus} from './cockpitAutopilot';
 import {LineIcon} from '../layout/LineIcon';
 import {budgetProposalKind} from '../autopilot/decisionRowModel';
 
+import { percentSign } from '../locale/punctuation';
 type Translate=(key:string)=>string;
 interface Props {t:Translate; money(value:number):string; toggle():Promise<void>; refresh():Promise<void>; expire():void; navigate():void}
 export const overviewPilot=createRef<{update(status:WidgetStatus,decisions:WidgetDecision[]):void;open():void;close():void}>();
@@ -223,7 +224,7 @@ export function OverviewPilot({t,money,toggle,expire,refresh,navigate}:Props) {
                         {!status.vault_unlocked && <span style={{fontSize:9.5,color:'var(--warning)',display:'block',marginTop:2}} title={t('overview_autopilot_next_exec_vault_locked')}><LineIcon name="lock-simple" size={11}/> {t('autopilot_vault_locked')}</span>}</>
                         :<span style={muted}>{t(enabled?'overview_autopilot_next_exec_ondemand':'overview_autopilot_btn_inactive')}</span>}</div></div>
                     <div className="ov-ap-timing-card"><div className="ov-ap-timing-label"><LineIcon name="target" size={15}/><span>{t('overview_autopilot_tolerance')}</span></div>
-                    <div className="ov-ap-timing-value">{Math.round(status?.threshold || 85)} %</div></div></div>
+                    <div className="ov-ap-timing-value">{Math.round(status?.threshold || 85)}{percentSign()}</div></div></div>
             </div>
             <div className="ov-ap-popover-body"><div className="ov-ap-section-title"><span>{t('overview_autopilot_recent_actions')}</span>
                 {model.decisions.length>0 && <span className="ov-ap-actions-count">{model.decisions.length}</span>}</div>

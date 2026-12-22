@@ -4,6 +4,7 @@
 import {balancePath, plotScale, sampledBalance, type AnalyticsAccount, type Point, type Range, type Rhythm} from './balancePlot.ts';
 import type {ExportPeriod} from './ExportDialog';
 import {analyticsTrends} from './trends.ts';
+import { percentSign } from '../locale/punctuation';
 type Amounts = Record<string,number>;
 interface Category {name:string; amount:number}
 interface Slice extends Category {color:string; members?:Category[]}
@@ -26,7 +27,7 @@ export const analyticsPrintCharts = {
     },
     _esc(s:string) { return window.escapeHtml ? window.escapeHtml(String(s)) : String(s); },
     _lang() { return (window.i18n && window.i18n.currentLang === 'en') ? 'en-US' : 'fr-FR'; },
-    _pct(v:number, total:number) { return (v / total * 100).toLocaleString(this._lang(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %'; },
+    _pct(v:number, total:number) { return (v / total * 100).toLocaleString(this._lang(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + percentSign(); },
     _month(mk:string) {
         const [y, m] = mk.split('-').map(Number);
         return new Date(y, m - 1, 1).toLocaleDateString(this._lang(), { month: 'short', year: '2-digit' });

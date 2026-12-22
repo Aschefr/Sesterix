@@ -3,6 +3,7 @@ import { renderContainer } from '../containerRoot';
 import { AnalogGauge, useGaugeAnimation, type GaugeLabels } from './GaugeGraphics';
 import { SeenBadge, shownPercent, useSeenFigure } from '../common/seenFigure';
 
+import { percentSign } from '../locale/punctuation';
 export interface GaugeNote { text: string; title: string }
 export interface InstallmentLink extends GaugeNote { group: 'late' | 'skip' }
 /** Montant suivi par « dernier chiffre vu » : son identifiant (période comprise) et sa valeur */
@@ -58,7 +59,7 @@ function Hero({ model, open }: { model: Ring; open: Props['open'] }) {
         <div className="sx-bar sx-hero-bar" title={model.plannedTitle || undefined}>
             {planned != null && <span className="sx-bar-planned" style={{ width: planned + '%' }} />}
             <span className="sx-bar-fill" style={{ width: percent + '%' }} /></div>
-        <div className="sx-hero-foot"><span className={detailClass(model.privateDetail)}>{model.percent} % {model.until ? model.detail : ''}</span>
+        <div className="sx-hero-foot"><span className={detailClass(model.privateDetail)}>{model.percent}{percentSign()} {model.until ? model.detail : ''}</span>
             {model.day && <span>{model.day}</span>}</div>
         {model.note && <div className="sx-tile-sub privacy-blur" title={model.note.title}>{model.note.text}</div>}
         <Provisional note={model.provisional} />

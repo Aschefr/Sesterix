@@ -5,6 +5,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {TypeData} from './report';
 
+import { colon } from '../locale/punctuation';
 export interface TableProps {
     type:string; data:TypeData; months:string[]; years:string[]; title:string; emoji:string; sign:string; defaultColor:string;
     savedColor:string|null; initialGradient:number; width:number; fit:{fontPx:number;catW:number;widths:number[]}|null;
@@ -124,7 +125,7 @@ export function AnalyticsTable(props:TableProps & {liveWidth?:number;setLiveWidt
     return <div data-type={type} style={{border,borderRadius:8,...(fit ? {display:'block',pageBreakInside:'auto',breakInside:'auto',marginBottom:20,'--print-table-size':fit.fontPx+'px'} : {display:'flex',flexDirection:'column'})} as CSSProperties}>
         <div className="analytics-card-header" style={{background:bg,borderBottom:border}}>
             <div className="analytics-card-header-top"><span className="analytics-card-title"><EmojiIcon emoji={props.emoji}/> {props.title}</span>
-                <div className="analytics-card-stats"><span className="privacy-blur analytics-card-total">{t('analytics_total_period')} : {data.signed ? valueText(data.grand_total) : props.sign+props.money(data.grand_total)}</span>
+                <div className="analytics-card-stats"><span className="privacy-blur analytics-card-total">{t('analytics_total_period')}{colon()}{data.signed ? valueText(data.grand_total) : props.sign+props.money(data.grand_total)}</span>
                     {!!inactive.length && !fit && <button data-inactive-btn={type} className="btn btn-secondary print-hide analytics-inactive-btn"
                         aria-expanded={expanded} title={t('analytics_inactive_cats_tooltip')} onClick={()=>setExpanded(!expanded)} style={expanded ? {opacity:1,borderStyle:'solid'} : undefined}>
                         <IconText text={expanded ? '🙈' : '👁'}/> {inactive.length} {t('analytics_inactive_cats')}</button>}</div></div>

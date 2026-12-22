@@ -5,6 +5,7 @@ import {BankLoading,useBankAction} from './useBankAction';
 import {GhostOperation,type GhostActions} from './GhostOperation';
 import {PendingControls} from './PendingControls';
 
+import { colon } from '../locale/punctuation';
 export interface PendingBalance {
     name:string; color:string; bankBal:number; localBal:number; delta:number;
     isSynced:boolean; isResolvedBySync:boolean; isExplainedByComing:boolean; accComingCount?:number;
@@ -30,7 +31,7 @@ function BalanceStatus({balance:b,t,tp}:{balance:PendingBalance;t:Props['t'];tp:
         title={tp('bank_sync_delta_explained_by_coming',{count:b.accComingCount ?? 0})}><LineIcon name="hourglass"/> {t('bank_sync_balance_explained_coming')}</span>;
     return <button type="button" className="badge" onClick={b.adjust} title={t('bank_sync_balance_adjust_tooltip')}
         style={{...base,background:'color-mix(in srgb, var(--danger) 12%, transparent)',color:'var(--danger)',border:'1px solid color-mix(in srgb, var(--danger) 35%, transparent)',fontWeight:700,gap:6,cursor:'pointer',transition:'all 0.15s ease'}}>
-        <span><LineIcon name="warning"/> {t('bank_sync_balance_diff')} : {b.delta>0 ? '+' : ''}{b.delta.toFixed(2)} €</span>
+        <span><LineIcon name="warning"/> {t('bank_sync_balance_diff')}{colon()}{b.delta>0 ? '+' : ''}{b.delta.toFixed(2)} €</span>
         <span style={{background:'color-mix(in srgb, var(--danger) 20%, transparent)',padding:'2px 6px',borderRadius:4,fontSize:12}}>{t('bank_sync_balance_adjust_btn')}</span>
     </button>;
 }
@@ -50,9 +51,9 @@ export function PendingOperations({header,balances,rows,actions,t,tp}:Props) {
             {balances.map((b,i)=><div key={i} className="ghost-balance-bar" style={{...align,background:'var(--bg-card)',border:'1px solid var(--border-color)',borderRadius:8,padding:'6px 12px',marginBottom:10,justifyContent:'space-between',gap:8,fontSize:12}}>
                 <div style={{...align,gap:10}}>
                     {b.name && <span style={{display:'inline-flex',alignItems:'center',gap:6}}><span style={{display:'inline-block',width:7,height:7,borderRadius:'50%',background:b.color,flexShrink:0}}/><strong style={{color:'var(--text-main)',fontWeight:700}}>{b.name} :</strong></span>}
-                    <span><LineIcon name="bank"/> {t('bank_sync_balance_bank')} : <strong style={{color:'var(--text-main)'}}>{b.bankBal.toFixed(2)} €</strong></span>
+                    <span><LineIcon name="bank"/> {t('bank_sync_balance_bank')}{colon()}<strong style={{color:'var(--text-main)'}}>{b.bankBal.toFixed(2)} €</strong></span>
                     <span style={{color:'var(--text-muted)',opacity:0.5}}>•</span>
-                    <span>💻 {t('bank_sync_balance_local')} : <strong style={{color:'var(--text-main)'}}>{b.localBal.toFixed(2)} €</strong></span>
+                    <span>💻 {t('bank_sync_balance_local')}{colon()}<strong style={{color:'var(--text-main)'}}>{b.localBal.toFixed(2)} €</strong></span>
                 </div><div><BalanceStatus balance={b} t={t} tp={tp}/></div>
             </div>)}
             {!hasRows && header.confirmed>0 && <div style={{...align,padding:'10px 14px',background:'color-mix(in srgb, var(--success) 8%, transparent)',border:'1px solid color-mix(in srgb, var(--success) 25%, transparent)',borderRadius:8,fontSize:12.5,color:'var(--text-main)',justifyContent:'space-between',gap:10}}>

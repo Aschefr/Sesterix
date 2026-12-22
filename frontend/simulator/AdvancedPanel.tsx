@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {CommittedInput} from '../common/CommittedInput';
 
+import { percentSign } from '../locale/punctuation';
 export interface AdvancedData {
     simulated_final_balance: number; other_income_avg?: number; other_income_full_avg?: number; usual_income_share?: number; excluded_outliers_count: number; excluded_outliers_total: number;
     monthly_data: { month: string; simulated_end_balance: number }[];
@@ -94,7 +95,7 @@ export function AdvancedPanel(p: AdvancedProps) {
                     {p.income === 'custom' && <NumberSetting id="simCustomIncomeInput" label={t('sim_adv_income_custom')} step={50} value={p.customIncome} commit={p.setAmount} />}</label>
                 {!org && p.income === 'auto' && <label className="sim-adv-field">{t('sim_adv_usual_share_label')}
                     <select id="simUsualShareSelect" value={p.usualShare} onChange={e => p.setUsualShare(e.target.value)}>
-                        {[0, 0.25, 0.5, 0.75, 1].map(v => <option key={v} value={v}>{Math.round(v * 100) + ' %' + (v === 0.5 ? ' ' + t('sim_adv_usual_share_default') : '')}</option>)}</select>
+                        {[0, 0.25, 0.5, 0.75, 1].map(v => <option key={v} value={v}>{Math.round(v * 100) + percentSign() + (v === 0.5 ? ' ' + t('sim_adv_usual_share_default') : '')}</option>)}</select>
                     <span className="sim-adv-field-hint">{t('sim_adv_usual_share_hint')}</span></label>}
                 <label className="sim-adv-field">{t('sim_adv_rhythm_label')}<select id="simSeasonalitySelect" value={p.seasonality} onChange={e => p.setSeasonality(e.target.value)}>
                     <option value="disabled">{t('sim_adv_rhythm_smooth')}</option><option value="historical">{t('sim_adv_rhythm_last_year')}</option></select></label>

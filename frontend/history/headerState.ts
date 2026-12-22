@@ -1,5 +1,6 @@
 import type {formatHistoryLabel} from '../common/format';
 
+import { colon } from '../locale/punctuation';
 export const historyActions = ['undo', 'redo'] as const;
 export type HistoryAction = typeof historyActions[number];
 type Label = Parameters<typeof formatHistoryLabel>[0];
@@ -27,7 +28,7 @@ export class HeaderHistoryState {
         const button = (action: HistoryAction) => ({
             enabled: status[`can_${action}`],
             title: status[`can_${action}`] && status[action]
-                ? `${translate(`history_${action}_prefix`)} : ${format(status[action])}`
+                ? `${translate(`history_${action}_prefix`)}${colon()}${format(status[action])}`
                 : translate(`history_nothing_to_${action}`),
         });
         this.buttons = {undo: button('undo'), redo: button('redo')};

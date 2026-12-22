@@ -1,6 +1,7 @@
 import {LineIcon} from '../layout/LineIcon';
 import { decimals, signed } from './amounts';
 
+import { colon } from '../locale/punctuation';
 export interface ForecastMonth {
     month: string; start_balance_simulated: number; simulated_end_balance: number; baseline_end_balance: number;
     baseline_income: number; baseline_fixed: number; baseline_variable: number; simulated_events_impact: number;
@@ -36,10 +37,10 @@ function ForecastRow({ m, labels }: { m: ForecastMonth; labels: MonthlyTableProp
     const variable = signed(m.baseline_variable || 0, '-') + ' €';
     const net = signed(m.simulated_net) + ' €';
     const tooltip = [
-        '💼 ' + t('sim_th_income') + ' : ' + income, '🏠 ' + t('sim_th_fixed') + ' : ' + fixed,
-        '🛒 ' + t('sim_th_variable') + ' : ' + variable + details,
-        ...(m.simulated_events_impact ? ['🎯 ' + t('sim_th_sim_impact') + ' : ' + signed(m.simulated_events_impact) + ' €'] : []),
-        '─────────────────────', '➜ ' + t('sim_th_net') + ' : ' + net,
+        '💼 ' + t('sim_th_income') + colon() + income, '🏠 ' + t('sim_th_fixed') + colon() + fixed,
+        '🛒 ' + t('sim_th_variable') + colon() + variable + details,
+        ...(m.simulated_events_impact ? ['🎯 ' + t('sim_th_sim_impact') + colon() + signed(m.simulated_events_impact) + ' €'] : []),
+        '─────────────────────', '➜ ' + t('sim_th_net') + colon() + net,
     ].join('\n');
     return <tr className={m.simulated_end_balance < 0 ? 'sim-negative-month' : ''}>
         <td>{monthLabel(m.month)}{' '}

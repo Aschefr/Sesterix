@@ -4,6 +4,7 @@ import {containerRoot} from '../containerRoot';
 import {EnvelopeGauge} from '../budgets/EnvelopeCards';
 import {savingsAfterOverflow, type SavingsOverflow} from '../budgets/envelopeTotals';
 
+import { percentSign } from '../locale/punctuation';
 interface Subtotal {target?:number; expenses?:number; reconciled_expenses?:number; accent_color?:string; account_names?:string[]}
 export interface SidebarBudgetStats {
     savings_overflow?:SavingsOverflow & {fully_consumed?:boolean};
@@ -68,7 +69,7 @@ function BudgetRow({row,money}:{row:Row;money:Actions['money']}) {
             {row.sub && <span className="sb-env-sub">{row.sub}</span>}</span>
         <EnvelopeGauge pct={pct} plannedPct={row.limit>0 ? row.planned/row.limit*100 : 0}/>
         <span className="sb-env-foot"><span className="privacy-blur"><strong>{money(row.spent)}</strong> / {money(row.limit)}</span>
-            <span className="sb-env-pct">{Math.round(pct)} %</span></span>
+            <span className="sb-env-pct">{Math.round(pct)}{percentSign()}</span></span>
     </button>;
 }
 
@@ -93,7 +94,7 @@ export function SidebarBudgets({stats,rows,actions}:{stats:SidebarBudgetStats;ro
                         <span className="bv-env-fill" style={{width:pct+'%'}}/></span>
                     <span className="sb-env-foot"><span className="privacy-blur"><strong>{money(effective)}</strong> / {money(goal)}</span>
                         {withdrawn>0 ? <span className="sb-env-pct sb-env-withdrawn privacy-blur" title={t('savings_temp_withdrawn','Provisoirement retiré')}>−{money(withdrawn)}</span>
-                            : <span className="sb-env-pct">{Math.round(pct)} %</span>}</span></button>;
+                            : <span className="sb-env-pct">{Math.round(pct)}{percentSign()}</span>}</span></button>;
             })}</div>}
     </>;
 }

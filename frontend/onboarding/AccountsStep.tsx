@@ -2,6 +2,7 @@ import {LineIcon} from '../layout/LineIcon';
 import {useRef,useState} from 'react';
 import {WizardIcon} from './WizardSteps';
 
+import { colon } from '../locale/punctuation';
 export type EntryMode = 'manual' | 'sync' | 'import' | 'demo';
 export interface AccountDraft {name:string;type:string;currency:string;initial_balance:number}
 interface Account extends Omit<AccountDraft,'currency'> {id:number;currency?:string}
@@ -39,7 +40,7 @@ function EntryNotice({mode,bankLoaded,banks,linked,t,connect,map}:Props) {
                     {done ? <WizardIcon name="check-circle" size={15}/> : <span aria-hidden="true">○</span>}<span>{t('wizard_bank_step'+(i+1))}</span></li>)}
             </ol>
             {banks.map(b => <div key={b.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,padding:'8px 10px',marginTop:8,background:'var(--bg-card)',border:'1px solid var(--border-color)',borderRadius:10,flexWrap:'wrap'}}>
-                <span style={{fontSize:13}}><WizardIcon name="bank" size={14}/> <strong>{b.name}</strong> · {t('wizard_bank_linked_count')} : {b.count}</span>
+                <span style={{fontSize:13}}><WizardIcon name="bank" size={14}/> <strong>{b.name}</strong> · {t('wizard_bank_linked_count')}{colon()}{b.count}</span>
                 <button className="wizard-btn-secondary" style={{padding:'6px 12px',fontSize:12}} onClick={() => map(b.id)}>{t(b.count ? 'wizard_bank_edit_mapping' : 'wizard_bank_map_btn')}</button>
             </div>)}
             <button className={banks.length ? 'wizard-btn-ghost' : 'wizard-btn-primary'} style={{marginTop:banks.length ? 10 : 12}} onClick={connect}>

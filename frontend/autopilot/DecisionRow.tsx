@@ -4,6 +4,7 @@ import { DecisionDetails, type AuditDetailsProps, type AuditDecision } from './D
 import { DecisionActions, phoneDecisionActions, type DecisionCommand, type decisionButtons } from './DecisionActions';
 import { useRef, useState } from 'react';
 
+import { colon, percentSign } from '../locale/punctuation';
 export function decisionAmount(d: AuditDecision, format: (value: number) => string) {
     const details = d.details ?? {};
     const type = d.decision_type;
@@ -137,7 +138,7 @@ export function DecisionRow({
             {d.status}
         </>
     );
-    const score = d.score === null ? '' : d.score + ' %';
+    const score = d.score === null ? '' : d.score + percentSign();
     return (
         <>
             <div className={'ap-mrow' + (d.undone ? ' is-undone' : '')} onClick={showSheet}>
@@ -176,7 +177,7 @@ export function DecisionRow({
                 tabIndex={0}
                 aria-expanded={open}
                 aria-controls={'apl_det_' + d.id}
-                aria-label={t('autopilot_ledger_show_detail') + ' : ' + d.label}
+                aria-label={t('autopilot_ledger_show_detail') + colon() + d.label}
                 onClick={() => setOpen(!open)}
                 onKeyDown={(event) => {
                     if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) {

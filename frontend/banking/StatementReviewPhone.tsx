@@ -7,6 +7,7 @@ import {ReviewSheet} from './ReviewSheet';
 import {byDay, dayTitle, filterVisible, phoneStatus, reviewFilters, signedAmount} from './reviewPhone';
 import {formatCurrency} from '../common/format';
 
+import { percentSign } from '../locale/punctuation';
 /** Revue du relevé sur téléphone : une page plein écran, rangée comme le Journal. */
 export function StatementReviewPhone({view, bank, aiEnabled}:{view:StatementReviewState; bank:BankActions; aiEnabled:boolean}) {
     const t=(key:string)=>window.i18n.t(key);
@@ -100,7 +101,7 @@ export function StatementReviewPhone({view, bank, aiEnabled}:{view:StatementRevi
                             onClick={() => props.actions.toggleTxCheck(props.index, tx.csv_id, !!tx._excluded)}>{!tx._excluded && <LineIcon name="check-plain"/>}</button>}
                         <button type="button" className="sxr-op-main" onClick={() => setSheetId(tx.csv_id)}>
                             <span className="sxr-mid"><span className="sxr-n">{tx.description || tx.raw_description}</span>
-                                <span className={'sxr-c'+(pick ? ' is-pick' : '')}>{detail}{view.scores && tx.is_reconciled && (tx.match_score ?? 0)>0 && <> · <span className="num">{tx.match_score} %</span></>}</span></span>
+                                <span className={'sxr-c'+(pick ? ' is-pick' : '')}>{detail}{view.scores && tx.is_reconciled && (tx.match_score ?? 0)>0 && <> · <span className="num">{tx.match_score}{percentSign()}</span></>}</span></span>
                             <span className="sxr-right"><span className={'sxr-amt num'+(debit ? '' : ' is-in')}>{debit ? '−' : '+'}{money(amount)}</span>
                                 <span className={'sxr-st is-'+status.tone}>{status.icon && <LineIcon name={status.icon}/>}{status.label}</span></span>
                         </button>

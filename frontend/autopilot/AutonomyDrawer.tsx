@@ -3,6 +3,7 @@ import { AutoSyncSchedule, useAutoSyncConnected } from '../banking/AutoSyncSched
 import { useEffect, useRef, useState } from 'react';
 import { automationCount, AutomationSettings, Icon, type AutomationProps } from './AutomationSettings';
 
+import { colon } from '../locale/punctuation';
 type Preset = 'balanced' | 'full';
 type Impact = { becoming_reliable_count: number; becoming_review_count: number };
 export interface DrawerActions {
@@ -74,7 +75,7 @@ function Threshold({ value, preview, save, apply, t }: Pick<Props, 'preview' | '
             <div className="ap-range-labels">{(['permissive', 'balanced', 'strict'] as const).map((key, i) =>
                 <span key={key}>{[70,85,99][i]}% ({t('autopilot_threshold_' + key)})</span>)}</div></div>
         <div id="thresholdLiveImpact" className="ap-threshold-impact-box"><div id="thresholdLiveImpactText" className="ap-threshold-impact-text">
-            <Icon name="chart-bar" size={15}/><span>{t('autopilot_threshold_preview_help')} : <strong id="previewStatsText" aria-live="polite">{result ?? t('autopilot_threshold_preview_initial')}</strong></span></div>
+            <Icon name="chart-bar" size={15}/><span>{t('autopilot_threshold_preview_help')}{colon()}<strong id="previewStatsText" aria-live="polite">{result ?? t('autopilot_threshold_preview_initial')}</strong></span></div>
             {currentImpact && <button id="btnApplyThresholdToExisting" className="btn btn-secondary btn-sm ap-threshold-apply-btn" disabled={applying}
                 onClick={applyExisting}>{t('autopilot_threshold_apply_button')}</button>}</div>
     </section>;

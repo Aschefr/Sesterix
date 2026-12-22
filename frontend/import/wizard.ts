@@ -4,6 +4,7 @@ import {importDialogState} from './importDialogState';
 import {categoryPicker} from '../categories/categoryPicker';
 import {errorMessage} from '../banking/vault';
 
+import { colon } from '../locale/punctuation';
 export interface ImportRow {
     csv_id?: string;
     date_operation?: string;
@@ -343,7 +344,7 @@ export const importWizard = {
             } else {
                 this._setImportBtnState('idle');
                 if (this._aiDismissed) {
-                    showToast(window.i18n.t('msg_ai_error_title') + ' : ' + (result.detail || ''), 'error', 6000);
+                    showToast(window.i18n.t('msg_ai_error_title') + colon() + (result.detail || ''), 'error', 6000);
                 } else {
                     this.showImportError('ai', result.detail);
                 }

@@ -2,6 +2,7 @@ import {LineIcon} from '../layout/LineIcon';
 import {useState} from 'react';
 import { decimals } from './amounts';
 
+import { colon } from '../locale/punctuation';
 export interface SourceData {
     projection_profile: string; conservative_weight?: number; other_income_avg?: number; usual_income_share?: number; scenario?: { level?: number };
     historical_real_income_avg?: number; predicted_salary?: number; historical_real_fixed_avg?: number; historical_real_net_avg?: number;
@@ -45,7 +46,7 @@ export function ForecastSources({ data, open: initialOpen, toggle, t, scenarioLa
         <div id="simSourcesBody" style={{ maxHeight: open ? 500 : 0, opacity: open ? 1 : 0, marginTop: open ? 6 : 0 }}>
             <div className="sim-sources-list">
                 <Profile data={d} t={t} scenarioLabel={scenarioLabel} />
-                {d.avg_variable_expense > 0 ? <span><LineIcon name="chart-bar"/> {t('sim_transparency_var_avg')} : <strong>{decimals.format(d.avg_variable_expense)} €/mois</strong> ({d.variable_expense_history_months} mois)</span>
+                {d.avg_variable_expense > 0 ? <span><LineIcon name="chart-bar"/> {t('sim_transparency_var_avg')}{colon()}<strong>{decimals.format(d.avg_variable_expense)} €/mois</strong> ({d.variable_expense_history_months} mois)</span>
                     : <span><LineIcon name="chart-bar"/> {t('sim_transparency_no_var_data')}</span>}
                 {d.seasonality_mode === 'historical'
                     ? <span className="sim-season-source">🍂 <strong>{t('sim_seasonality_mode_historical')} :</strong> {d.seasonal_history_months || 0} mois analysés ({intensity}%)</span>
