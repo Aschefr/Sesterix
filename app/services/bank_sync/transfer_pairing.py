@@ -198,6 +198,30 @@ def _keeps_its_match(tx: dict) -> bool:
     return (tx.get("matched_db_id") is not None or tx.get("suggested_forecast_id") is not None) and score >= 60.0
 
 
+def release_weak_matches(db: Session, accounts: list) -> int:
+    """Lignes arrivées avec une correspondance trop faible pour être appliquée (score < 60) : le PayPal de 9,99 €
+    face à un abonnement de 2,67 € payé par PayPal. Elle les laissait en attente sans rien montrer dans « À vérifier ». On l'oublie avant le cycle, qui les traite comme les autres : la prévision redevient un simple
+    candidat et l'opération est créée à vérifier. Deux prévisions à égalité attendent toujours un choix. Une ligne déjà
+    portée en base ou ignorée par l'utilisateur ne change pas. Renvoie le nombre de lignes libérées."""
+    from app.services.bank_sync.pending_store import get_dismissed_transactions
+    unsure = [tx for acc in accounts or [] for tx in acc.get("transactions") or []
+              if tx.get("is_reconciled") and not tx.get("already_reconciled") and tx.get("csv_id")
+              and float(tx.get("match_score") or 0) < 60.0 and not tx.get("collision_detected")]
+    if not unsure:
+        return 0
+    kept = Transaction.carried_lines(db, Transaction.carries_line(*[tx["csv_id"] for tx in unsure])) | set(get_dismissed_transactions(db))
+    released = [tx for tx in unsure if tx["csv_id"] not in kept]
+    for tx in released:
+        tx.update(_WEAK_MATCH_KEYS)
+        tx.update(category=None, db_description=None, db_category=None)  # venaient de la prévision
+    return len(released)
+
+
+def is_unsure_match(tx: dict) -> bool:
+    """Correspondance que l'Auto-Pilote n'applique pas seul."""
+    return float(tx.get("match_score") or 0) < 60.0 or bool(tx.get("collision_detected"))
+
+
 def release_weak_matches_for_batch_mirrors(db: Session, accounts: list) -> int:
     """Les deux côtés d'un virement interne sont dans ce relevé, mais l'un n'a trouvé en base qu'une correspondance
     faible (score < 60) : le revenu prévu « Aide de Camille » de 150 € dans 9 jours pour la sortie de 150 € du Livret A,

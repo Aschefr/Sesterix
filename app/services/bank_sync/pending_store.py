@@ -263,6 +263,7 @@ def get_all_pending_sync(db: Session, profile_id: Optional[str] = None) -> Dict[
     global _PENDING_SYNC_DATA
     from app.services.reconciliation_engine import match_statement_lines, matched_line_category
     from app.services.bank_sync.match_refusals import load_refusals
+    from app.services.bank_sync.transfer_pairing import is_unsure_match
     from datetime import date, timedelta
     total_matches = 0
     total_confirmed_matches = 0
@@ -462,6 +463,10 @@ def get_all_pending_sync(db: Session, profile_id: Optional[str] = None) -> Dict[
                 result_list.append(tx_copy)
                 if tx_copy.get("is_reconciled") and not tx_copy.get("already_reconciled") and tx_copy.get("matched_db_id"):
                     total_matches += 1
+                    # Correspondance douteuse ou montant différent : à trancher dans la revue, jamais pointée en un clic
+                    tx_copy["match_unsure"] = not is_coming_flag and (is_unsure_match(tx_copy) or tx_copy["is_amount_deviant"])
+                    if tx_copy["match_unsure"]:
+                        continue
                     if tx_copy.get("is_coming"):
                         total_coming_matches += 1
                     else:

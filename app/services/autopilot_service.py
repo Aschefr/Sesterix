@@ -376,6 +376,11 @@ def process_incoming_batch(
         db, (acc.get("account_id") for acc in preview_data.get("accounts", []))
     ) | first_statement_accounts(db, preview_data.get("accounts", []))
 
+    # Une correspondance trop faible ne retient pas sa ligne en attente : le cycle la traite comme une ligne nouvelle
+    if cfg_auto_reconcile and cfg_auto_commit:
+        from app.services.bank_sync.transfer_pairing import release_weak_matches
+        release_weak_matches(db, preview_data.get("accounts", []))
+
     # 2. Enrichissement Smart Labels si non déjà appliqué
     try:
         unresolved_labels = []

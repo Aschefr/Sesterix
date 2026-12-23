@@ -7,7 +7,7 @@ export interface PendingOperation {
     csv_id?: string; matched_db_id?: number; account_id?: number; account_name?: string;
     date_operation?: string; description?: string; raw_description?: string; db_description?: string; category?: string | null;
     raw_amount?: number | string; amount?: number | string; type?: string;
-    is_reconciled?: boolean; already_reconciled?: boolean; is_coming?: boolean;
+    is_reconciled?: boolean; already_reconciled?: boolean; is_coming?: boolean; match_unsure?: boolean;
     is_dismissed?: boolean; is_auto_dismissed?: boolean; _excluded?: boolean; _resolves_diff?: boolean;
     smart_suggested?: boolean; smart_source?: string; smart_confidence?: number; smart_is_manual?: boolean;
     smart_is_multi_category?: boolean; smart_is_fallback?: boolean;
@@ -63,7 +63,7 @@ export const pendingSummary = controllerMethods<PendingHost>()({
             pendingData.accounts.forEach(acc => {
                 const accName = accountName(acc.account_id, acc.account_name || acc.name, 'Compte #' + acc.account_id);
                 (acc.transactions || []).forEach(tx => {
-                    if (tx.is_reconciled && !tx.already_reconciled && !tx.is_coming && tx.matched_db_id) {
+                    if (tx.is_reconciled && !tx.already_reconciled && !tx.is_coming && !tx.match_unsure && tx.matched_db_id) {
                         if (seenIds.has(tx.matched_db_id)) return;
                         seenIds.add(tx.matched_db_id);
                         list.push(summaryRow(tx, accName, true));
