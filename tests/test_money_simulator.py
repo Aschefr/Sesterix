@@ -200,7 +200,7 @@ def test_a_new_operation_never_takes_the_number_of_a_deleted_one():
     assert _plan(w, amount=12.5, to_account_id=2, type="income", description="Autre").id > last
 
 
-@pytest.mark.parametrize("seed", range(20000, 20008))
+@pytest.mark.parametrize("seed", [*range(20000, 20008), 43031])
 def test_every_bank_line_counts_once_with_several_sources(seed):
     play(seed)
 

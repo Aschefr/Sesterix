@@ -522,13 +522,11 @@ class AutopilotOverrideRequest(BaseModel):
     new_to_account_id: Optional[int] = None
     new_date_operation: Optional[date] = None
     new_reconciliation_date: Optional[date] = None
-    learn_rule: bool = True
 
 
 class AutopilotDecisionLinkRequest(BaseModel):
     target_forecast_id: int
     adjust_amount: bool = True
-    learn_rule: bool = True
     description: Optional[str] = None
     category: Optional[str] = None
     amount: Optional[float] = None
@@ -568,13 +566,11 @@ class AutopilotReviewUpdateRequest(BaseModel):
     category: Optional[str] = None
     amount: Optional[float] = None
     target_forecast_id: Optional[int] = None
-    learn_rule: bool = True
 
 
 class AutopilotReviewLinkRequest(BaseModel):
     target_forecast_id: int
     adjust_amount: bool = True
-    learn_rule: bool = True
     description: Optional[str] = None
     category: Optional[str] = None
     amount: Optional[float] = None

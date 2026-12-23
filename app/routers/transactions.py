@@ -11,6 +11,7 @@ from app.services.history_service import record_action, snapshot_entity, grouped
 from app.services.recurrence_links import follow_amount
 import logging
 from app.services import stats_cache
+from app.services.smart_label.operation_names import mark_corrected
 
 logger = logging.getLogger(__name__)
 
@@ -310,7 +311,9 @@ def update_transaction(tx_id: int, tx_update: TransactionUpdate, propagate: bool
     for key, value in update_data.items():
         if key != "is_skipped": # Handled specifically above
             setattr(db_tx, key, value)
-        
+    if changed_keys & {'description', 'category'}:
+        mark_corrected(db_tx)
+
     # Ensure bidirectional transactions are always typed as transfer
     if db_tx.from_account_id and db_tx.to_account_id:
         db_tx.type = "transfer"

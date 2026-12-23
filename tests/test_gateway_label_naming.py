@@ -15,7 +15,8 @@ from app.models import Account, BankConnection, BankLabelMapping, Category, Glob
 from app.services import stats_cache
 from app.services.autopilot_service import process_incoming_batch
 from app.services.bank_sync.pending_store import clear_all_pending_sync
-from app.services.smart_label import learn_label_mapping, resolve_smart_labels_batch
+from app.services.smart_label import resolve_smart_labels_batch
+from tests.operation_helpers import named_operation
 from app.services.smart_label.gateway import gateway_of_label, name_gateway_lines, suggest_gateway_name
 
 PAYPAL = "PayPal Europe S.a.r.l. et Cie S.C.A"
@@ -107,9 +108,12 @@ def test_name_given_by_hand_in_review_queue_is_kept(db):
     assert line["description"] == "Livre de cuisine"
 
 
-def test_learning_skips_gateway_label_but_not_named_gateway(db):
-    assert learn_label_mapping(db, PAYPAL, "Autre chose", "Loisir") is None
-    assert learn_label_mapping(db, "PAYPAL *STREAMINGCO", "Streaming", "Loisir") is not None
+def test_operations_name_a_named_gateway_but_not_the_gateway_itself(db):
+    named_operation(db, PAYPAL, "Autre chose", "Loisir")
+    named_operation(db, "PAYPAL *STREAMINGCO", "Streaming", "Loisir")
+    res = resolve_smart_labels_batch(db, [PAYPAL, "PAYPAL *STREAMINGCO"])
+    assert res[PAYPAL]["description"] == PAYPAL
+    assert res["PAYPAL *STREAMINGCO"]["description"] == "Streaming"
 
 
 def _statement(day, amount, csv):

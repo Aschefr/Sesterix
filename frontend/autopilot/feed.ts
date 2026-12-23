@@ -6,7 +6,6 @@ import {decisionRow} from './decisionRowModel';
 import {activeFeedQuery,decisionParams,type DecisionFeedProps} from './DecisionFeed';
 import type {RestorePoint} from './RestoreOptions';
 import type {ReviewItem} from './ReviewQueue';
-import type {LearnedRule} from './RulesWorkshop';
 import {restorePrompt} from './RestoreOptions';
 
 export type Decision = Parameters<typeof decisionRow>[0] & {
@@ -96,8 +95,7 @@ export const pilotFeed = controllerMethods<Host>()({
     async linkReviewItem(txId:number, targetForecastId:number) {
         try {
             const res = await API.post<MutationResult>(`/api/autopilot/review/${txId}/link`, {
-                target_forecast_id: targetForecastId,
-                learn_rule: true
+                target_forecast_id: targetForecastId
             });
             this.closeOverrideModal();
             showToast(res.message || (window.i18n ? window.i18n.t('autopilot_toast_link_success') : 'Opération liée à la prévision avec succès'), 'success');
@@ -298,17 +296,6 @@ export const pilotFeed = controllerMethods<Host>()({
             window.location.reload();
         } catch (e) {
             showToast(window.i18n.t('autopilot_restore_error'), 'error');
-        }
-    },
-
-    async loadLearnedRules() {
-        const screen = window.app.mountedScreen;
-        if (!screen?.updateRules) return;
-        try {
-            const rules = await API.get<LearnedRule[]>('/api/smart-labels/mappings');
-            if (window.app.mountedScreen === screen) screen.updateRules(rules || []);
-        } catch (e) {
-            if (window.app.mountedScreen === screen) screen.updateRules([], true);
         }
     },
 

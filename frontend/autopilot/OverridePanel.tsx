@@ -10,7 +10,6 @@ export interface OverrideValues {
     description:string|null;
     category:string|null;
     amount:number|null;
-    learnRule:boolean;
     forecastId:number|null;
 }
 
@@ -69,9 +68,7 @@ function OverridePanel({session,close,t}:{session:OverrideSession;close():void;t
     const [category,setCategory] = useState(session.category);
     const [amount,setAmount] = useState(String(Math.abs(session.amount || 0)));
     const [forecastId,setForecastId] = useState<number|null>(null);
-    const [learnRule,setLearnRule] = useState(true);
-    const [gateway,setGateway] = useState<boolean|null>(session.rawLabel?.trim() ? null : false);
-    const [generalist,setGeneralist] = useState(false);
+    const [gateway,setGateway] = useState(false);
     const [classifying,setClassifying] = useState(false);
     const [saving,setSaving] = useState(false);
     const descriptionRef = useRef<HTMLInputElement>(null);
@@ -117,15 +114,7 @@ function OverridePanel({session,close,t}:{session:OverrideSession;close():void;t
     useEffect(() => {
         if (!session.rawLabel?.trim()) return;
         let current = true;
-        void gatewayHint.labelKind(session.rawLabel).then(result => {
-            if (!current) return;
-            setGateway(result.gateway);
-            // Enseigne généraliste : la règle n'est créée que si l'utilisateur coche la case
-            if (!result.gateway && result.generalist) {
-                setGeneralist(true);
-                setLearnRule(false);
-            }
-        });
+        void gatewayHint.isGateway(session.rawLabel).then(result => { if (current) setGateway(result); });
         return () => { current = false; };
     }, [session.rawLabel]);
 
@@ -176,7 +165,7 @@ function OverridePanel({session,close,t}:{session:OverrideSession;close():void;t
     }
 
     async function submit() {
-        if (requests.current.submit || gateway === null) return;
+        if (requests.current.submit) return;
         requests.current.submit = true;
         setSaving(true);
         try {
@@ -184,7 +173,6 @@ function OverridePanel({session,close,t}:{session:OverrideSession;close():void;t
                 description:description.trim() || null,
                 category:category.trim() || null,
                 amount:parseAmount(amount),
-                learnRule:!gateway && learnRule,
                 forecastId,
             }) && live.current) close();
         } finally {
@@ -258,28 +246,17 @@ function OverridePanel({session,close,t}:{session:OverrideSession;close():void;t
                         <span className="ap-override-input-icon" style={{fontWeight:700}}>€</span>
                     </div>
                 </div>
-                {gateway ? <div id="overrideGatewayNote" className="gw-note">
+                {gateway && <div id="overrideGatewayNote" className="gw-note">
                     <Icon name="info" size={15}/><div>
                         <div className="gw-note-title">{t('gateway_learn_title')}</div>
                         <div className="gw-note-text">{t('gateway_learn_text')}</div>
                     </div>
-                </div> : <>{generalist && <div id="overrideGeneralistNote" className="gw-note gw-note-warn">
-                    <Icon name="warning-circle" size={15}/><div>
-                        <div className="gw-note-title">{t('generalist_learn_title')}</div>
-                        <div className="gw-note-text">{t('generalist_learn_text')}</div>
-                    </div>
-                </div>}<label className="ap-override-rule-card" id="overrideLearnCard" htmlFor="overrideLearnRule">
-                    <input type="checkbox" id="overrideLearnRule" checked={learnRule} onChange={event => setLearnRule(event.target.checked)}/>
-                    <div>
-                        <span className="ap-override-rule-title">{t('autopilot_override_learn_rule')}</span>
-                        <span className="ap-override-rule-desc">{t('autopilot_override_learn_rule_desc')}</span>
-                    </div>
-                </label></>}
+                </div>}
             </div>
             <div className="ap-override-footer">
                 <button type="button" className="btn btn-secondary" onClick={close}>{t('btn_cancel')}</button>
                 <button type="button" id="btnSubmitOverride" className={saving ? 'btn btn-primary is-loading' : 'btn btn-primary'}
-                    disabled={saving || gateway === null} onClick={() => void submit()} style={{display:'inline-flex',alignItems:'center',gap:6}}>
+                    disabled={saving} onClick={() => void submit()} style={{display:'inline-flex',alignItems:'center',gap:6}}>
                     <Icon name="floppy-disk" size={14}/><span>{t('btn_save')}</span>
                 </button>
             </div>

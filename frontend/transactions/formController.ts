@@ -63,7 +63,7 @@ const editorServices: EditorServices = {
     money: (amount, currency) => formatCurrency(amount, currency),
     savePreference: (key, enabled) => ProfileStorage.set(key, String(enabled)),
     baseCurrency: () => window.appBaseCurrency || 'EUR',
-    labelKind: label => gatewayHint.labelKind(label),
+    isGateway: label => gatewayHint.isGateway(label),
 };
 
 export const operationForm = controllerMethods<FormState>()({
@@ -776,7 +776,6 @@ export const operationForm = controllerMethods<FormState>()({
 
                 const apCtx = editorFields?.read().reviewContext;
                 if (apCtx) {
-                    const learnRule = editorFields?.read().learnRule ?? true;
 
                     if (apCtx.isReview && apCtx.txId) {
                         const targetForecastId = apCtx.targetForecastId || null;
@@ -784,8 +783,7 @@ export const operationForm = controllerMethods<FormState>()({
                             description: this.pendingSaveData.description,
                             category: this.pendingSaveData.category,
                             amount: this.pendingSaveData.amount,
-                            target_forecast_id: targetForecastId,
-                            learn_rule: learnRule
+                            target_forecast_id: targetForecastId
                         });
                         showToast(window.i18n ? (window.i18n.t('autopilot_review_updated') || 'Opération corrigée avec succès') : 'Opération corrigée avec succès', 'success');
                     } else if (apCtx.decisionId) {
@@ -796,24 +794,12 @@ export const operationForm = controllerMethods<FormState>()({
                             new_from_account_id: this.pendingSaveData.from_account_id,
                             new_to_account_id: this.pendingSaveData.to_account_id,
                             new_date_operation: this.pendingSaveData.date_operation,
-                            new_reconciliation_date: this.pendingSaveData.reconciliation_date,
-                            learn_rule: learnRule
+                            new_reconciliation_date: this.pendingSaveData.reconciliation_date
                         });
-                        showToast(window.i18n ? (window.i18n.t('autopilot_override_success') || 'Opération mise à jour et règle apprise') : 'Opération mise à jour et règle apprise', 'success');
+                        showToast(window.i18n ? (window.i18n.t('autopilot_override_success') || 'Opération mise à jour') : 'Opération mise à jour', 'success');
                     } else if (this.currentTxId) {
                         await API.put(`/api/transactions/${this.currentTxId}`, this.pendingSaveData);
-                        if (learnRule && this.pendingSaveData.description && this.pendingSaveData.category) {
-                            try {
-                                const rawDesc = this.currentTxBase?.raw_description || this.pendingSaveData.description;
-                                await API.post('/api/config/smart-labels', {
-                                    raw_pattern: rawDesc,
-                                    clean_description: this.pendingSaveData.description,
-                                    category: this.pendingSaveData.category,
-                                    is_manual: true
-                                });
-                            } catch(e) {}
-                        }
-                        showToast(window.i18n ? (window.i18n.t('autopilot_override_success') || 'Opération mise à jour et règle apprise') : 'Opération mise à jour et règle apprise', 'success');
+                        showToast(window.i18n ? (window.i18n.t('autopilot_override_success') || 'Opération mise à jour') : 'Opération mise à jour', 'success');
                     }
                     if (newSeries && this.currentTxId) {
                         await API.post(`/api/transactions/${this.currentTxId}/new-series`, {});
@@ -1088,7 +1074,6 @@ export const operationForm = controllerMethods<FormState>()({
     },
 
     async submitLink(targetId:number,forecastAmount:number,adjustAmount:boolean) {
-        const learnRule = editorFields?.read().learnRule ?? true;
         const currentAmt = parseFloat(editorFields?.read().amount ?? '');
 
         try {
@@ -1098,7 +1083,7 @@ export const operationForm = controllerMethods<FormState>()({
             if(!decision && !review) throw new Error('Opération source introuvable.');
             const path=decision ? '/api/autopilot/decisions/'+decision : '/api/autopilot/review/'+review;
             const res=await API.post<Saved>(path+'/link',{
-                target_forecast_id:targetId, adjust_amount:adjustAmount, learn_rule:learnRule,
+                target_forecast_id:targetId, adjust_amount:adjustAmount,
                 amount:adjustAmount ? (isNaN(currentAmt)?null:currentAmt) : forecastAmount,
             });
 

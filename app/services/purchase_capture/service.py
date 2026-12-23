@@ -17,6 +17,7 @@ from app.services.purchase_capture import content
 from app.services.purchase_capture.categories import suggest_categories
 from app.services.purchase_capture.creation import mark_created, prepare_creation
 from app.services.purchase_capture.matcher import match_orders, purchase_label
+from app.services.smart_label.operation_names import mark_corrected
 from app.services.purchase_capture.reader import (MAX_IMAGE_BYTES, CaptureError, is_supported_image,
                                                   model_reads_images, read_capture, read_text_capture)
 
@@ -163,6 +164,8 @@ def _apply_one(db: Session, message_id: int, cards: List[dict], choice: Dict[str
         tx.description = new_label
     if choice.get("category") is not None:
         _set_category(db, tx, choice["category"])
+    if (tx.description, tx.category) != (before.get("description"), before.get("category")):
+        mark_corrected(tx)
     if attach and card.get("capture"):
         existing = [p for p in (tx.attachments or "").split(",") if p]
         if card["capture"] not in existing:

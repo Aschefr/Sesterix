@@ -1862,8 +1862,7 @@ body.compact-mode.theme-sx .cockpit-forecast-kpi-card { padding: 9px 12px; }
 /* La colonne de droite se fond dans la grille pour pouvoir glisser la performance avant « Rôle et philosophie » */
 .theme-sx #apCockpitLayout { grid-template-columns: minmax(0, 1fr) !important; }
 .theme-sx #apCockpitLayout .ap-right-column { display: contents !important; }
-.theme-sx #apCockpitLayout .ap-right-column > *,
-.theme-sx #apCockpitLayout #apWorkshopMount > * { order: 3; min-width: 0; }
+.theme-sx #apCockpitLayout .ap-right-column > * { order: 3; min-width: 0; }
 .theme-sx #apCockpitLayout #apReviewSection { order: 1; }
 .theme-sx #apCockpitLayout #apDecisionCard { order: 2; }
 .theme-sx #apCockpitLayout .ap-left-column { order: 4; }

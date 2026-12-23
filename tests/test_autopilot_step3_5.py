@@ -11,7 +11,7 @@ Pack de Test 3.5 pour l'Auto-Pilote OmniBank Local :
 - T3.5.7 : Proximité lexicale >= 80% (Alimentations vs Alimentation) -> Fusion sur catégorie existante, pas de doublon.
 - T3.5.8 : Auto-commit Auto-Pilote sur lot mixte sans supervision -> pending = 0, toutes insérées en Transaction.
 - T3.5.9 : Validation manuelle Sas -> ensure_category_exists persiste les catégories en base avec le bon type.
-- T3.5.10 : Protection de l'apprentissage -> learn_label_mapping n'enregistre pas de règle auto sur catégorie fourre-tout.
+- T3.5.10 : Une catégorie fourre-tout mise d'office ne se propage pas aux opérations suivantes.
 """
 import json
 from datetime import date
@@ -42,12 +42,12 @@ from app.services.chat.ollama_client import (
 from app.services.smart_label_service import (
     ensure_category_exists,
     is_fallback_category,
-    learn_label_mapping,
     normalize_raw_label,
     resolve_fallback_category,
     resolve_smart_labels_batch,
 )
 from tests.autopilot_helpers import autopilot_on
+from tests.operation_helpers import named_operation
 
 
 @pytest.fixture
@@ -441,44 +441,13 @@ def test_t3_5_9_manual_sas_commit_ensures_category_exists(test_db):
 # =====================================================================
 # T3.5.10 : Protection de l'apprentissage sur les catégories fourre-tout
 # =====================================================================
-def test_t3_5_10_anti_pollution_learning_protection(test_db):
-    """
-    learn_label_mapping ne doit JAMAIS mémoriser de règle automatique
-    associant un marchand à 'Dépenses diverses' ou 'Revenus divers'.
-    """
-    # 1. Apprentissage automatique (is_manual=False)
-    rule_auto = learn_label_mapping(
-        test_db,
-        raw_label="CB FLEURISTE DU COIN",
-        clean_description="Fleuriste Du Coin",
-        category="Dépenses diverses",
-        is_manual=False,
-    )
-    # L'apprentissage automatique sur catégorie fourre-tout est ignoré (retourne None)
-    # ou enregistre avec category = None pour ne pas cimenter la fausse catégorie
-    if rule_auto is not None:
-        assert rule_auto.category is None or rule_auto.category == ""
-
-    pat = normalize_raw_label("CB FLEURISTE DU COIN")
-    rule_in_db = (
-        test_db.query(BankLabelMapping)
-        .filter(BankLabelMapping.raw_pattern == pat)
-        .first()
-    )
-    if rule_in_db is not None:
-        assert rule_in_db.category is None or rule_in_db.category == ""
-
-    # 2. Apprentissage manuel explicite par l'utilisateur (is_manual=True)
-    rule_manual = learn_label_mapping(
-        test_db,
-        raw_label="CB MARCHAND PARTICULIER",
-        clean_description="Marchand Particulier",
-        category="Dépenses diverses",
-        is_manual=True,
-    )
-    assert rule_manual is not None
-    assert rule_manual.category == "Dépenses diverses"
-    assert rule_manual.is_manual is True
+def test_t3_5_10_fallback_category_spreads_only_when_chosen(test_db):
+    """« Dépenses diverses » mise faute de mieux ne se propage pas ; choisie par l'utilisateur, elle est reprise."""
+    named_operation(test_db, "CB FLEURISTE DU COIN", "Fleuriste", "Dépenses diverses", confirmed=False)
+    named_operation(test_db, "CB MARCHAND PARTICULIER", "Marchand", "Dépenses diverses")
+    res = resolve_smart_labels_batch(test_db, ["CB FLEURISTE DU COIN", "CB MARCHAND PARTICULIER"])
+    assert res["CB FLEURISTE DU COIN"]["category"] != "Dépenses diverses"
+    assert res["CB MARCHAND PARTICULIER"]["category"] == "Dépenses diverses"
 
 
 # =====================================================================

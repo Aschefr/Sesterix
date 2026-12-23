@@ -662,7 +662,6 @@ autopilot	Roll back a decision batch	frontend/autopilot/BatchCard.tsx	verified	f
 autopilot	Open mobile batch actions	frontend/autopilot/BatchCard.tsx	verified	frontend/autopilot/DecisionFeed.stories.tsx#MobileActions	usePhoneSheet removes its document keydown listener when the portaled menu closes.
 autopilot	Select a restore point	frontend/autopilot/RestoreOptions.tsx	verified	frontend/autopilot/RestoreOptions.stories.tsx#ConfirmOrLeave	RestorePromptHost cancels on route teardown. RestoreNotice consumes the session message after a successful restore reload and clears its timer on unmount; RestoreNotice.stories.tsx#ReloadNotice.
 autopilot	Toggle replay after restoration	frontend/autopilot/RestoreOptions.tsx	verified	frontend/autopilot/RestoreOptions.stories.tsx#ChoixDuPoint	
-autopilot	Expand the rules workshop using pointer or keyboard	frontend/autopilot/RulesWorkshop.tsx	verified	frontend/autopilot/RulesWorkshop.stories.tsx#Atelier	
 autopilot	Set the automation threshold	frontend/autopilot/AutonomyDrawer.tsx	verified	frontend/autopilot/AutonomyDrawer.stories.tsx#Confidence	
 autopilot	Apply the threshold to existing items	frontend/autopilot/AutonomyDrawer.tsx	verified	frontend/autopilot/AutonomyDrawer.stories.tsx#Confidence	
 autopilot	Dismiss the autonomy drawer	frontend/autopilot/AutonomyDrawer.tsx	verified	frontend/autopilot/AutonomyDrawer.stories.tsx#Profiles	
@@ -763,19 +762,11 @@ chat	Start deleting a session group	frontend/chat/ChatSidebar.tsx	verified	front
 chat	Confirm deleting a session group	frontend/chat/ChatSidebar.tsx	verified	frontend/chat/ChatScreen.stories.tsx#ConfirmGroupDeletion	
 chat	Cancel deleting a session group	frontend/chat/ChatSidebar.tsx	verified	frontend/chat/ChatScreen.stories.tsx#ConfirmGroupDeletion	
 chat	Expand or collapse assistant reasoning	frontend/chat/FormattedReply.tsx	verified	frontend/chat/FormattedReply.stories.tsx#ReasoningDisclosure	
-config	Open a mapping by double-clicking its label	frontend/settings/SmartLabelRows.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#SearchAndEdit	
-config	Promote or demote a manual smart-label rule	frontend/settings/SmartLabelRows.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#CreateAndActOnRules	
-config	Toggle multi-category mapping	frontend/settings/SmartLabelRows.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#CreateAndActOnRules	
-config	Switch a mapping between associated and ignored	frontend/settings/SmartLabelRows.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#CreateAndActOnRules	
-config	Delete a smart-label mapping	frontend/settings/SmartLabelRows.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#CreateAndActOnRules	
-config	Test a raw label in the sandbox	frontend/settings/SmartLabelSandbox.tsx	verified	frontend/settings/SmartLabelSandbox.stories.tsx#SimulateDismissAndSave	
-config	Close a sandbox result	frontend/settings/SmartLabelSandbox.tsx	verified	frontend/settings/SmartLabelSandbox.stories.tsx#SimulateDismissAndSave	
-config	Save the sandbox result as a rule	frontend/settings/SmartLabelSandbox.tsx	verified	frontend/settings/SmartLabelSandbox.stories.tsx#SimulateDismissAndSave	
-config	Add a smart-label mapping	frontend/settings/AddSmartLabel.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#CreateAndActOnRules	
-config	Search saved smart labels	frontend/settings/SmartLabelsPanel.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#SearchAndEdit	
-config	Clear category search in the mapping editor	frontend/settings/SmartLabelEditor.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#SearchAndEdit	
-config	Save a mapping by double-clicking its category	frontend/settings/SmartLabelEditor.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#SearchAndEdit	
-config	Unassign the mapping category	frontend/settings/SmartLabelEditor.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#SearchAndEdit	
+config	Delete a label exception	frontend/settings/LabelExceptions.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#Exceptions	
+config	Test a raw label in the sandbox	frontend/settings/SmartLabelSandbox.tsx	verified	frontend/settings/SmartLabelSandbox.stories.tsx#ShowsWhereTheNameComesFrom	
+config	Close a sandbox result	frontend/settings/SmartLabelSandbox.tsx	verified	frontend/settings/SmartLabelSandbox.stories.tsx#ShowsWhereTheNameComesFrom	
+config	Forget a name kept from an earlier version	frontend/settings/SmartLabelSandbox.tsx	verified	frontend/settings/SmartLabelSandbox.stories.tsx#ForgetsAnOldName	
+config	Add a label exception	frontend/settings/LabelExceptions.tsx	verified	frontend/settings/SmartLabelsPanel.stories.tsx#Exceptions	
 config	Expand advanced assistant settings	frontend/settings/SettingsPage.tsx	verified	frontend/settings/SettingsPage.stories.tsx#AssistantPreferences	
 config	Expand danger-zone settings	frontend/settings/SettingsPage.tsx	verified	frontend/settings/SettingsPage.stories.tsx#SettingsEntryPoints	
 config	Expand exchange-rate details	frontend/settings/CurrencySettings.tsx	verified	frontend/settings/CurrencySettings.stories.tsx#EditFilterAndRemove	

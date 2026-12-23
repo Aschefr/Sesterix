@@ -118,7 +118,6 @@ def test_find_candidate_forecasts_and_linking(review_test_db, client):
     # 5. Link review transaction to forecast
     res_link = client.post("/api/autopilot/review/3362/link", json={
         "target_forecast_id": 3350,
-        "learn_rule": True,
     })
     assert res_link.status_code == 200
 
@@ -178,7 +177,6 @@ def test_update_review_auto_merge_on_rename(review_test_db, client):
     res = client.post("/api/autopilot/review/4002/update", json={
         "description": "Netflix",
         "category": "Abonnement loisir",
-        "learn_rule": True,
     })
     assert res.status_code == 200
 
@@ -367,7 +365,6 @@ def test_link_review_preserves_recurrence_forecast(review_test_db, client):
     # L'utilisateur lie 8001 vers 8002
     res = client.post("/api/autopilot/review/8001/link", json={
         "target_forecast_id": 8002,
-        "learn_rule": False,
     })
     assert res.status_code == 200
 

@@ -5646,7 +5646,7 @@ button, .btn, .nav-btn, [role="button"] {
     #operationModal .op-modal-grid > #newCatForm { order: 5; }
     #operationModal .op-modal-grid > #op_m_adv_toggle { order: 6; }
     #operationModal .op-modal-grid > .op-m-adv { order: 7; }
-    #operationModal .op-modal-grid > #op_autopilot_learn_container,
+    #operationModal .op-modal-grid > #op_autopilot_gateway_note,
     #operationModal .op-modal-grid > #op_link_container { order: 8; }
 
     #operationModal .op-m-sep {

@@ -96,7 +96,7 @@ def _press(db, fn):
 def test_moving_a_line_is_undone_and_redone_in_one_press(db, insurances):
     _home, car, car_next, _dh, d_car = insurances
     before = _state(db)
-    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id, learn_rule=False)
+    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id)
     after = _state(db)
 
     _press(db, undo_entry)
@@ -110,7 +110,7 @@ def test_moving_a_line_is_undone_and_redone_in_one_press(db, insurances):
 
 def test_linking_onto_a_forecast_that_holds_a_line_swaps_the_lines(db, insurances):
     home, car, _next, d_home, d_car = insurances
-    link_review_transaction(db, tx_id=car.id, target_forecast_id=home.id, learn_rule=False)
+    link_review_transaction(db, tx_id=car.id, target_forecast_id=home.id)
     db.expire_all()
     assert (home.csv_id, home.amount) == ("woob_coming_bank_0001_car", 70.90)
     assert (car.csv_id, car.amount) == ("woob_coming_bank_0001_home", 50.90)
@@ -125,8 +125,8 @@ def test_linking_onto_a_forecast_that_holds_a_line_swaps_the_lines(db, insurance
 
 def test_redo_follows_the_undo_order(db, insurances):
     home, car, car_next, _dh, _dc = insurances
-    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id, learn_rule=False)
-    link_review_transaction(db, tx_id=home.id, target_forecast_id=car.id, learn_rule=False)
+    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id)
+    link_review_transaction(db, tx_id=home.id, target_forecast_id=car.id)
     after = _state(db)
     _press(db, undo_entry)
     _press(db, undo_entry)
@@ -138,9 +138,9 @@ def test_redo_follows_the_undo_order(db, insurances):
 
 def test_a_new_action_empties_the_redo_stack(db, insurances):
     home, car, car_next, _dh, _dc = insurances
-    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id, learn_rule=False)
+    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id)
     _press(db, undo_entry)
-    link_review_transaction(db, tx_id=home.id, target_forecast_id=car.id, learn_rule=False)
+    link_review_transaction(db, tx_id=home.id, target_forecast_id=car.id)
     assert next_redoable(db) is None
 
 
@@ -154,7 +154,7 @@ def test_undoing_the_batch_frees_the_bank_lines_and_gives_planned_amounts_back(d
 
 def test_undoing_the_batch_after_a_manual_move(db, insurances):
     home, car, car_next, _dh, _dc = insurances
-    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id, learn_rule=False)
+    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id)
     rollback_autopilot_cycle(db, "b1")
     db.expire_all()
     assert all(not (t.csv_id or "").startswith("woob_") for t in (home, car, car_next))
@@ -205,10 +205,10 @@ def test_undoing_the_batch_after_a_swap_and_a_second_move(db, insurances):
                                                                      "raw_amount": -24.0, "amount": 24.0,
                                                                      "account_id": 1}})))
     db.commit()
-    link_review_transaction(db, tx_id=review.id, target_forecast_id=car.id, learn_rule=False)
+    link_review_transaction(db, tx_id=review.id, target_forecast_id=car.id)
     db.expire_all()
     assert (review.csv_id, car.csv_id) == ("woob_coming_bank_0001_car", "woob_coming_bank_0001_grill")
-    link_review_transaction(db, tx_id=review.id, target_forecast_id=car_next.id, learn_rule=False)
+    link_review_transaction(db, tx_id=review.id, target_forecast_id=car_next.id)
 
     rollback_autopilot_cycle(db, "b1")
     db.expire_all()
@@ -222,8 +222,8 @@ def test_unlinking_keeps_the_journal_on_the_operation_that_holds_the_line(db, in
     """Deux déplacements de la même ligne, puis délier : la décision pointe sur l'opération qui porte sa ligne, et
     toute prévision sans ligne de la banque garde son montant prévu."""
     home, car, car_next, _dh, d_car = insurances
-    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id, learn_rule=False)
-    link_review_transaction(db, tx_id=car_next.id, target_forecast_id=home.id, learn_rule=False)
+    link_review_transaction(db, tx_id=car.id, target_forecast_id=car_next.id)
+    link_review_transaction(db, tx_id=car_next.id, target_forecast_id=home.id)
 
     unlink_forecast_decision(db, d_car.id)
     db.expire_all()

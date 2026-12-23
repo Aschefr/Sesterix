@@ -30,14 +30,14 @@ function translate(key:string, fallback:string) {
 }
 
 async function saveOverride(host:Host, target:OverrideTarget, values:OverrideValues) {
-    const {description,category,amount,learnRule,forecastId} = values;
+    const {description,category,amount,forecastId} = values;
     const review = target.mode === 'review';
     let result;
     try {
         result = await API.post<{propagated:number;message?:string}>(
             review ? `/api/autopilot/review/${target.id}/update` : `/api/autopilot/decisions/${target.id}/override`,
-            review ? {description,category,amount,target_forecast_id:forecastId,learn_rule:learnRule}
-                : {new_description:description,new_category:category,new_amount:amount,learn_rule:learnRule}
+            review ? {description,category,amount,target_forecast_id:forecastId}
+                : {new_description:description,new_category:category,new_amount:amount}
         );
     } catch {
         showToast(review
@@ -54,7 +54,7 @@ async function saveOverride(host:Host, target:OverrideTarget, values:OverrideVal
     if (review) propagation();
     showToast(result?.message || (review
         ? translate('autopilot_review_updated','Opération corrigée avec succès')
-        : translate('autopilot_override_success','Opération mise à jour et règle apprise')),'success');
+        : translate('autopilot_override_success','Opération mise à jour')),'success');
     if (!review) propagation();
 
     try {

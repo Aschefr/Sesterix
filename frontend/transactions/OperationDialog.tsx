@@ -308,17 +308,7 @@ export function OperationDialog({form, open}: Props) {
                 <button type="button" id="op_m_adv_toggle" className="btn btn-secondary op-m-only" onClick={adapter.toggleAdvanced} aria-expanded={fields.advanced}>
                     <span data-i18n="label_more_options">{translateUi("label_more_options", "Plus d'options")}</span> <span className="op-m-adv-chevron">▾</span>
                 </button>
-                <div id="op_autopilot_learn_container" style={{display: reviewing ? 'block' : 'none', background: 'rgba(var(--accent-rgb), 0.06)', border: '1px solid rgba(var(--accent-rgb), 0.25)', borderRadius: '8px', padding: '10px 14px'}}>
-                    <div id="op_autopilot_gateway_note" className="gw-note" style={{display: fields.gateway ? undefined : 'none'}}><span aria-hidden="true">ⓘ</span><div><div className="gw-note-title">{services.t('gateway_learn_title')}</div><div className="gw-note-text">{services.t('gateway_learn_text')}</div></div></div>
-                    <div id="op_autopilot_generalist_note" className="gw-note gw-note-warn" style={{display: fields.generalist && !fields.gateway ? undefined : 'none'}}><LineIcon name="warning"/><div><div className="gw-note-title">{services.t('generalist_learn_title')}</div><div className="gw-note-text">{services.t('generalist_learn_text')}</div></div></div>
-                    <label id="op_autopilot_learn_card" style={{display: fields.gateway ? 'none' : 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', margin: '0', userSelect: 'none'}}>
-                        <input type="checkbox" id="op_autopilot_learn_rule" checked={fields.learnRule} onChange={event => adapter.setLearnRule(event.currentTarget.checked)} style={{width: '16px', height: '16px', accentColor: 'var(--accent)', marginTop: '2px'}} />
-                        <div style={{flex: '1'}}>
-                            <div style={{fontSize: '12.5px', fontWeight: '700', color: 'var(--text-main)'}} data-i18n="autopilot_override_learn_rule">{translateUi("autopilot_override_learn_rule", "Mémoriser cette règle pour les futures opérations similaires")}</div>
-                            <div style={{fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px', lineHeight: '1.3'}} data-i18n="autopilot_override_learn_rule_desc">{translateUi("autopilot_override_learn_rule_desc", "Enregistre automatiquement cette correspondance dans l'Atelier pour les prochains relevés bancaires.")}</div>
-                        </div>
-                    </label>
-                </div>
+                <div id="op_autopilot_gateway_note" className="gw-note" style={{display: reviewing && fields.gateway ? undefined : 'none'}}><span aria-hidden="true">ⓘ</span><div><div className="gw-note-title">{services.t('gateway_learn_title')}</div><div className="gw-note-text">{services.t('gateway_learn_text')}</div></div></div>
                 <div id="op_link_container" ref={linkPanel} style={{display: reviewing ? 'block' : 'none', background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px'}}>
                     {reviewing && <OperationLinkPanel key={fields.reviewRevision} t={services.t} search={searchLinks}
                         current={() => form.currentLinkSource()} save={(id, amount, adjust) => form.submitLink(id, amount, adjust)}/>}

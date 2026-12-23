@@ -105,11 +105,11 @@ export const ClassifyAndSave:Story = {
         await waitFor(() => expect(showToast).toHaveBeenCalledWith(
             fr.autopilot_override_incompatible_expense.replace('{category}','Salaire'),'warning'));
         await expect(canvas.getByRole('combobox')).toHaveTextContent('Transport');
-        await userEvent.click(canvas.getByRole('checkbox'));
+        await expect(canvas.queryByRole('checkbox')).not.toBeInTheDocument();
         await userEvent.click(label);
         await userEvent.keyboard('{Enter}');
         await expect(submit).toHaveBeenCalledWith({
-            description:'Abonnement', category:'Transport', amount:12.75, learnRule:false, forecastId:null,
+            description:'Abonnement', category:'Transport', amount:12.75, forecastId:null,
         });
         await expect(canvas.queryByRole('dialog')).not.toBeInTheDocument();
     },
@@ -130,7 +130,7 @@ export const SelectReviewForecast:Story = {
         await expect(canvas.getByRole('combobox')).toHaveTextContent('Transport');
         await userEvent.click(canvas.getByRole('button',{name:en.btn_save}));
         await expect(submitReview).toHaveBeenCalledWith({
-            description:'Train ticket',category:'Transport',amount:12.75,learnRule:true,forecastId:42,
+            description:'Train ticket',category:'Transport',amount:12.75,forecastId:42,
         });
     },
 };
@@ -156,40 +156,13 @@ export const GatewayReviewService:Story = {
             await userEvent.click(canvas.getByRole('button',{name:fr.btn_save}));
             await expect(post).toHaveBeenCalledWith('/api/smart-labels/simulate',{raw_label:'PAYPAL *PAPETERIE',use_ai_fallback:false});
             await expect(post).toHaveBeenCalledWith('/api/autopilot/review/27/update',{
-                description:'Papeterie', category:'Alimentation', amount:12.75, target_forecast_id:null, learn_rule:false,
+                description:'Papeterie', category:'Alimentation', amount:12.75, target_forecast_id:null,
             });
             await expect(refresh).toHaveBeenCalledOnce();
             await expect(updated).toHaveBeenCalledOnce();
             await expect(canvas.queryByRole('dialog')).not.toBeInTheDocument();
         } finally {
             window.removeEventListener('transactions_updated',updated);
-            if (previousApi) Object.defineProperty(window,'API',previousApi);
-            else Reflect.deleteProperty(window,'API');
-        }
-    },
-};
-
-const submitGeneralist = fn<OverrideSession['submit']>(async () => true);
-
-/** Enseigne généraliste : la case arrive décochée avec une mise en garde, l'utilisateur peut quand même la cocher. */
-export const GeneralistMerchantLeavesTheRuleUnticked:Story = {
-    args:{session:{...decision, description:'Amazon - Lampe de bureau', rawLabel:'CB AMAZON PAYMENTS EUROPE', submit:submitGeneralist}},
-    play:async ({canvas,userEvent}) => {
-        const previousApi = Object.getOwnPropertyDescriptor(window,'API');
-        const post = fn(async () => ({is_gateway:false, is_generalist_merchant:true}));
-        Object.defineProperty(window,'API',{value:{post},configurable:true});
-        try {
-            await userEvent.click(canvas.getByRole('button',{name:'Open correction'}));
-            await canvas.findByText(fr.generalist_learn_title);
-            const learn = canvas.getByRole('checkbox',{name:new RegExp(fr.autopilot_override_learn_rule)});
-            await expect(learn).not.toBeChecked();
-            await userEvent.click(canvas.getByRole('button',{name:fr.btn_save}));
-            await expect(submitGeneralist).toHaveBeenLastCalledWith(expect.objectContaining({learnRule:false}));
-            await userEvent.click(canvas.getByRole('button',{name:'Open correction'}));
-            await userEvent.click(await canvas.findByRole('checkbox',{name:new RegExp(fr.autopilot_override_learn_rule)}));
-            await userEvent.click(canvas.getByRole('button',{name:fr.btn_save}));
-            await expect(submitGeneralist).toHaveBeenLastCalledWith(expect.objectContaining({learnRule:true}));
-        } finally {
             if (previousApi) Object.defineProperty(window,'API',previousApi);
             else Reflect.deleteProperty(window,'API');
         }

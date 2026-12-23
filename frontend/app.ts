@@ -839,9 +839,7 @@ export class App {
                     statement: () => window.BankSyncView?.openLastStatementModal(),
                 },
                 change: (key, enabled) => pilot.toggleSubtoggle(key, enabled),
-                initiallyCollapsed: localStorage.getItem('autopilot_collapse_workshop') !== '0',
-                persist: collapsed => { try { localStorage.setItem('autopilot_collapse_workshop', collapsed ? '1' : '0'); } catch {} },
-                rules: null, t: key => window.i18n.t(key),
+                t: key => window.i18n.t(key),
             });
             pilot.init();
             this.updateAutopilotBadge();
@@ -974,7 +972,7 @@ export function startApp() {
             const linking = forecastId !== undefined;
             try {
                 if (linking) await API.post(`/api/autopilot/review/${txId}/link`, {
-                    target_forecast_id: forecastId, learn_rule: true,
+                    target_forecast_id: forecastId,
                 });
                 else await API.post(`/api/autopilot/review/${txId}/validate?force_keep_current=true`, {});
                 close();

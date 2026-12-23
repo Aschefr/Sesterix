@@ -68,7 +68,7 @@ export const AutopilotMode: StoryObj<typeof OperationDialog> = {
     args: ClearReconciliationDate.args,
     render: function ReviewHarness({form}) {
         const editor = useRef<EditorFields | null>(null);
-        const finish = useRef<((result: {gateway: boolean; generalist: boolean}) => void) | undefined>(undefined);
+        const finish = useRef<((gateway: boolean) => void) | undefined>(undefined);
         const bindEditorFields = useCallback((adapter: EditorFields | null) => {
             editor.current = adapter;
             adapter?.setReviewSource({id: 37, raw: 'PayPal', type: 'expense_var'}, null);
@@ -78,42 +78,29 @@ export const AutopilotMode: StoryObj<typeof OperationDialog> = {
             <OperationDialog open form={{...form, bindEditorFields,
                 editorServices: {t, rates: async () => [], recipientAccounts: async () => [],
                     pendingWarning: () => '', baseCurrency: () => 'EUR',
-                    labelKind: () => new Promise(resolve => { finish.current = resolve; })}}}/>
-            <button onClick={() => finish.current?.({gateway: true, generalist: false})}>Identifier la passerelle</button>
-            <button onClick={() => finish.current?.({gateway: false, generalist: true})}>Identifier une enseigne généraliste</button>
+                    isGateway: () => new Promise(resolve => { finish.current = resolve; })}}}/>
+            <button onClick={() => finish.current?.(true)}>Identifier la passerelle</button>
             <button onClick={() => editor.current?.setReviewSource({id: 38}, {isReview: true, txId: 38})}>Opération suivante</button>
-            <button onClick={() => editor.current?.setReviewSource({id: 39, raw: 'CB AMAZON PAYMENTS EUROPE', type: 'expense_var'}, {isReview: true, txId: 39})}>Achat Amazon</button>
         </>;
     },
     play: async ({canvas, canvasElement, userEvent}) => {
         const mode = canvasElement.querySelector<HTMLButtonElement>('#op_autopilot_toggle_btn')!;
-        const learn = canvasElement.querySelector<HTMLInputElement>('#op_autopilot_learn_rule')!;
         mode.focus();
         await userEvent.keyboard('{Enter}');
         await expect(mode).toHaveAttribute('aria-pressed', 'true');
         await expect(canvas.getByRole('dialog')).toHaveAccessibleName(fr.autopilot_override_modal_title);
-        await expect(learn).toBeChecked();
-        await userEvent.click(learn);
-        await expect(learn).not.toBeChecked();
+        const note = canvasElement.querySelector<HTMLElement>('#op_autopilot_gateway_note')!;
+        await expect(note).not.toBeVisible();
         await userEvent.click(canvas.getByRole('button', {name: 'Identifier la passerelle'}));
         await expect(canvas.getByText(fr.gateway_learn_title)).toBeVisible();
-        await expect(learn).not.toBeVisible();
         await userEvent.click(mode);
         await expect(mode).toHaveAttribute('aria-pressed', 'false');
         await expect(canvas.getByRole('dialog')).toHaveAccessibleName(fr.form_title);
         await userEvent.click(mode);
         await userEvent.click(canvas.getByRole('button', {name: 'Opération suivante'}));
         await userEvent.click(canvas.getByRole('button', {name: 'Identifier la passerelle'}));
-        await expect(learn).toBeVisible();
-        await expect(learn).toBeChecked();
+        await expect(note).not.toBeVisible();
         await expect(canvasElement.querySelector('#op_amount')).toHaveValue(12.75);
-        await userEvent.click(canvas.getByRole('button', {name: 'Achat Amazon'}));
-        await userEvent.click(canvas.getByRole('button', {name: 'Identifier une enseigne généraliste'}));
-        await expect(canvas.getByText(fr.generalist_learn_title)).toBeVisible();
-        await expect(learn).toBeVisible();
-        await expect(learn).not.toBeChecked();
-        await userEvent.click(learn);
-        await expect(learn).toBeChecked();
     },
 };
 

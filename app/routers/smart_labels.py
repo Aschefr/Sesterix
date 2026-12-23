@@ -3,7 +3,6 @@ OmniBank-Local — API Router pour le Smart Label Engine (Correspondance & Auto-
 Expose les endpoints de résolution en lot, d'apprentissage et de gestion des règles.
 """
 
-import json
 import logging
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel
@@ -11,12 +10,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import BankLabelMapping
+from app.models import BankLabelMapping, Transaction
 from app.services.history_service import record_action, snapshot_entity
 from app.services.smart_label.gateway import gateway_of_label
 from app.services.smart_label.normalization import is_multi_category_merchant, normalize_raw_label
 from app.services.smart_label_service import (
-    learn_label_mapping,
     normalize_raw_label,
     resolve_smart_label,
     resolve_smart_labels_batch,
@@ -34,13 +32,6 @@ class ResolveBatchRequest(BaseModel):
     tx_types: Optional[Dict[str, str]] = None
 
 
-class LearnRequest(BaseModel):
-    raw_label: str
-    clean_description: Optional[str] = None
-    category: Optional[str] = None
-    is_ignored: Optional[bool] = False
-
-
 class MappingCreateRequest(BaseModel):
     raw_pattern: str
     clean_description: Optional[str] = None
@@ -48,24 +39,6 @@ class MappingCreateRequest(BaseModel):
     is_ignored: Optional[bool] = False
     is_manual: Optional[bool] = True
     is_multi_category: Optional[bool] = False
-
-
-class MappingUpdateRequest(BaseModel):
-    raw_pattern: Optional[str] = None
-    clean_description: Optional[str] = None
-    category: Optional[str] = None
-    is_ignored: Optional[bool] = None
-    is_manual: Optional[bool] = None
-    is_multi_category: Optional[bool] = None
-
-
-class MappingToggleRequest(BaseModel):
-    clean_description: Optional[str] = None
-    category: Optional[str] = None
-
-
-class MappingToggleMultiRequest(BaseModel):
-    category: Optional[str] = None
 
 
 class MappingOut(BaseModel):
@@ -135,15 +108,14 @@ def simulate_smart_label(req: SimulateRequest, db: Session = Depends(get_db)):
     confidence = float(res.get("confidence", 0.0))
 
     # Diagnostic pédagogique pour l'utilisateur
-    if source == "rule":
-        if is_man:
-            explanation = "Correspondance trouvée dans vos règles manuelles sanctuarisées."
-        else:
-            explanation = "Correspondance trouvée dans vos règles apprises de libellés."
+    if source == "rule" and res.get("operation_ids"):
+        explanation = "Nom repris d'une opération du même libellé."
+    elif source == "rule":
+        explanation = "Nom gardé d'une ancienne règle : aucune opération ne porte encore ce libellé."
     elif source == "multi_category":
         explanation = "Enseigne multi-catégories détectée : libellé propre extrait, catégorie laissée libre."
     elif source == "history":
-        explanation = "Correspondance sémantique déduite de votre historique de transactions réelles."
+        explanation = "Nom et catégorie repris des opérations les plus proches."
     elif source in ("category_match", "category_keyword"):
         explanation = f"Correspondance directe identifiée avec votre catégorie active '{category}'."
     elif source == "ai":
@@ -159,6 +131,11 @@ def simulate_smart_label(req: SimulateRequest, db: Session = Depends(get_db)):
     else:
         explanation = "Aucune correspondance mathématique trouvée dans les règles ou l'historique."
 
+    # Opérations dont vient le nom : ce sont elles qu'il faut renommer pour changer la suite
+    ids = res.get("operation_ids") or []
+    operations = db.query(Transaction).filter(Transaction.id.in_(ids)).order_by(
+        Transaction.date_operation.desc(), Transaction.id.desc()).all() if ids else []
+
     return {
         "raw_label": raw_label,
         "description": description,
@@ -169,6 +146,8 @@ def simulate_smart_label(req: SimulateRequest, db: Session = Depends(get_db)):
         "is_multi_category": is_multi,
         "explanation": explanation,
         "mapping_id": res.get("mapping_id"),
+        "operations": [{"id": t.id, "date": (t.date_operation or t.date_saisie).isoformat(), "description": t.description,
+                        "category": t.category, "amount": t.amount} for t in operations],
         "smart_is_new_category": bool(res.get("smart_is_new_category", False)),
         "smart_is_fallback": bool(res.get("smart_is_fallback", False)),
         # Libellé d'un intermédiaire de paiement (PayPal…) : nommé d'après les paiements déjà nommés, sans règle
@@ -254,166 +233,6 @@ def create_or_update_mapping(req: MappingCreateRequest, db: Session = Depends(ge
         return {"ok": True, "action": "created", "id": mapping.id}
 
 
-@router.put("/mappings/{mapping_id}")
-def update_mapping(mapping_id: int, req: MappingUpdateRequest, db: Session = Depends(get_db)):
-    """Met à jour les propriétés d'une règle de correspondance existante."""
-    mapping = db.query(BankLabelMapping).filter(BankLabelMapping.id == mapping_id).first()
-    if not mapping:
-        raise HTTPException(status_code=404, detail="Règle non trouvée")
-
-    prev_state = snapshot_entity(mapping, db)
-
-    if req.raw_pattern is not None:
-        p = normalize_raw_label(req.raw_pattern)
-        if not p:
-            raise HTTPException(status_code=400, detail="Le motif bancaire ne peut pas être vide")
-        mapping.raw_pattern = p
-
-    if req.clean_description is not None:
-        mapping.clean_description = req.clean_description.strip() if req.clean_description else None
-
-    if req.category is not None:
-        mapping.category = req.category.strip() if req.category else None
-
-    if req.is_ignored is not None:
-        mapping.is_ignored = bool(req.is_ignored)
-        if not mapping.is_ignored and not mapping.clean_description:
-            mapping.clean_description = mapping.raw_pattern.title()
-
-    if req.is_manual is not None:
-        mapping.is_manual = bool(req.is_manual)
-
-    if req.is_multi_category is not None:
-        mapping.is_multi_category = bool(req.is_multi_category)
-        if mapping.is_multi_category:
-            mapping.category = None
-
-    db.commit()
-    db.refresh(mapping)
-    new_state = snapshot_entity(mapping, db)
-    record_action(db, "bank_label_mapping", mapping.id, "UPDATE", prev_state, new_state)
-    db.commit()
-
-    return {
-        "ok": True,
-        "id": mapping.id,
-        "raw_pattern": mapping.raw_pattern,
-        "clean_description": mapping.clean_description,
-        "category": mapping.category,
-        "is_ignored": bool(mapping.is_ignored),
-        "is_manual": bool(mapping.is_manual),
-        "is_multi_category": bool(mapping.is_multi_category),
-        "match_count": mapping.match_count or 1
-    }
-
-
-@router.post("/mappings/{mapping_id}/toggle-manual")
-def toggle_manual(mapping_id: int, db: Session = Depends(get_db)):
-    """Bascule le statut d'une règle entre Sanctuarisée (manuelle) et Auto-apprise."""
-    mapping = db.query(BankLabelMapping).filter(BankLabelMapping.id == mapping_id).first()
-    if not mapping:
-        raise HTTPException(status_code=404, detail="Règle non trouvée")
-
-    prev_state = snapshot_entity(mapping, db)
-    mapping.is_manual = not bool(mapping.is_manual)
-    db.commit()
-    db.refresh(mapping)
-    new_state = snapshot_entity(mapping, db)
-    record_action(db, "bank_label_mapping", mapping.id, "UPDATE", prev_state, new_state)
-    db.commit()
-    return {"ok": True, "id": mapping.id, "is_manual": mapping.is_manual}
-
-
-@router.post("/mappings/{mapping_id}/promote-manual")
-def promote_mapping_to_manual(mapping_id: int, db: Session = Depends(get_db)):
-    """Alias pour basculer ou promouvoir en règle manuelle."""
-    return toggle_manual(mapping_id, db)
-
-
-@router.post("/mappings/{mapping_id}/toggle-multi")
-def toggle_multi_category(
-    mapping_id: int,
-    req: Optional[MappingToggleMultiRequest] = None,
-    db: Session = Depends(get_db)
-):
-    """Bascule le mode multi-catégories pour un marchand, avec restauration intelligente de catégorie."""
-    mapping = db.query(BankLabelMapping).filter(BankLabelMapping.id == mapping_id).first()
-    if not mapping:
-        raise HTTPException(status_code=404, detail="Règle non trouvée")
-
-    prev_state = snapshot_entity(mapping, db)
-    mapping.is_multi_category = not bool(mapping.is_multi_category)
-    if mapping.is_multi_category:
-        mapping.category = None
-        if not mapping.clean_description:
-            mapping.clean_description = mapping.raw_pattern.title()
-    else:
-        # Rétablir la catégorie
-        if req and req.category:
-            mapping.category = req.category.strip()
-        elif mapping.category_counts:
-            try:
-                counts = json.loads(mapping.category_counts)
-                if counts:
-                    best_cat = max(counts.items(), key=lambda x: x[1])[0]
-                    mapping.category = best_cat
-            except Exception:
-                pass
-
-    mapping.is_manual = True
-    db.commit()
-    db.refresh(mapping)
-    new_state = snapshot_entity(mapping, db)
-    record_action(db, "bank_label_mapping", mapping.id, "UPDATE", prev_state, new_state)
-    db.commit()
-    return {
-        "ok": True,
-        "id": mapping.id,
-        "is_multi_category": mapping.is_multi_category,
-        "category": mapping.category,
-        "is_manual": mapping.is_manual
-    }
-
-
-@router.post("/mappings/{mapping_id}/toggle")
-def toggle_mapping_status(
-    mapping_id: int,
-    req: Optional[MappingToggleRequest] = None,
-    db: Session = Depends(get_db)
-):
-    """Bascule rapidement une règle entre l'état Associé et Ignoré."""
-    mapping = db.query(BankLabelMapping).filter(BankLabelMapping.id == mapping_id).first()
-    if not mapping:
-        raise HTTPException(status_code=404, detail="Règle non trouvée")
-
-    prev_state = snapshot_entity(mapping, db)
-    mapping.is_ignored = not bool(mapping.is_ignored)
-    if not mapping.is_ignored:
-        if req and req.clean_description:
-            mapping.clean_description = req.clean_description.strip()
-        elif not mapping.clean_description:
-            mapping.clean_description = mapping.raw_pattern.title()
-        if req and req.category:
-            mapping.category = req.category.strip()
-
-    db.commit()
-    db.refresh(mapping)
-    new_state = snapshot_entity(mapping, db)
-    record_action(db, "bank_label_mapping", mapping.id, "UPDATE", prev_state, new_state)
-    db.commit()
-    return {
-        "ok": True,
-        "id": mapping.id,
-        "raw_pattern": mapping.raw_pattern,
-        "clean_description": mapping.clean_description,
-        "category": mapping.category,
-        "is_ignored": bool(mapping.is_ignored),
-        "is_manual": bool(mapping.is_manual),
-        "is_multi_category": bool(mapping.is_multi_category),
-        "match_count": mapping.match_count or 1
-    }
-
-
 @router.delete("/mappings/{mapping_id}")
 def delete_mapping(mapping_id: int, db: Session = Depends(get_db)):
     """Supprime une règle de correspondance de la base de connaissances."""
@@ -426,31 +245,3 @@ def delete_mapping(mapping_id: int, db: Session = Depends(get_db)):
     db.delete(mapping)
     db.commit()
     return {"ok": True}
-
-
-@router.post("/learn")
-def learn_single(req: LearnRequest, db: Session = Depends(get_db)):
-    """Enregistre ou met à jour une règle apprise lors d'une validation ou correction utilisateur."""
-    res = learn_label_mapping(
-        db=db,
-        raw_label=req.raw_label,
-        clean_description=req.clean_description,
-        category=req.category,
-        is_ignored=bool(req.is_ignored),
-        is_manual=True
-    )
-    if not res:
-        return {"ok": False, "detail": "Données insuffisantes"}
-    return {"ok": True, "id": res.id, "pattern": res.raw_pattern}
-
-
-@router.get("/autopilot/history")
-def get_smart_labels_history_endpoint(limit: int = 5, db: Session = Depends(get_db)):
-    """Retourne les dernières règles de correspondances bancaires apprises automatiquement."""
-    from app.services.autopilot_service import get_smart_labels_automations_history
-    try:
-        return get_smart_labels_automations_history(db, limit=limit)
-    except Exception as e:
-        logger.error(f"[SmartLabels AutoPilot] Erreur récupération historique: {e}")
-        return []
-

@@ -27,7 +27,6 @@ from app.database import Base
 from app.models import Category, RecurrenceTemplate, Transaction, BankLabelMapping
 from app.services.smart_label_service import (
     normalize_raw_label,
-    learn_label_mapping,
     resolve_smart_label,
 )
 

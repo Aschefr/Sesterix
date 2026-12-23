@@ -86,3 +86,25 @@ def test_late_mirror_of_one_transfer_still_recognised(db):
          [_line("DE M. DUPONT JEAN", 250.0, f"{LIVRET}_cccccccccccc", FIRST + timedelta(days=2))])
 
     assert db.query(Transaction).count() == 1
+
+
+@pytest.mark.parametrize("planned", [True, False])
+def test_second_transfer_of_the_same_file_is_counted(planned):
+    """Les lignes d'un fichier n'ont pas d'empreinte au rapprochement : deux virements de même montant y restent deux."""
+    from app.services.reconciliation_engine import match_statement_lines
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    session = sessionmaker(bind=engine)()
+    session.add_all([Account(id=1, name="Courant", initial_balance=0), Account(id=2, name="Livret", initial_balance=0)])
+    first, second = date(2026, 3, 2), date(2026, 3, 5)
+    for day, pointed in ((first, first), (second, None)) if planned else ((first, first),):
+        session.add(Transaction(description="Vers livret", amount=50, type="transfer", date_operation=day,
+                                from_account_id=1, to_account_id=2, reconciliation_date=pointed,
+                                csv_id="csv_a_0" if pointed else None))
+    session.commit()
+    lines = [{"date_operation": d.isoformat(), "raw_amount": -50.0, "raw_description": "VIREMENT LIVRET"} for d in (first, second)]
+    found = match_statement_lines(session, lines, 1, set(), require_account=False)
+    assert found[0]["already_reconciled"]
+    assert (found[1] or {}).get("id") != found[0]["id"]
+    assert bool(found[1]) == planned
+    session.close()

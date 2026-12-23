@@ -30,6 +30,7 @@ from app.services.history_service import record_action, snapshot_entity
 from app.services.reconciliation_engine import match_statement_lines
 from app.services.smart_label_service import resolve_smart_labels_batch
 from app.services import stats_cache
+from app.services.smart_label.operation_names import mark_corrected
 
 logger = logging.getLogger(__name__)
 
@@ -384,6 +385,8 @@ def link_ghost_to_transaction(data: Dict[str, Any], db: Session = Depends(get_db
 
     if "category" in data:
         tx.category = data["category"]
+    if (tx.description, tx.category) != (before_snap.get("description"), before_snap.get("category")):
+        mark_corrected(tx)
 
     # Date de pointage (par défaut aujourd'hui sauf si opération à venir ou date explicitement vide)
     is_coming = bool(data.get("is_coming", False))

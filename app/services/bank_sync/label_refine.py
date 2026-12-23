@@ -22,6 +22,7 @@ from app.services.bank_sync.pending_store import (
     save_pending_sync_data,
 )
 from app.services.history_service import record_action, snapshot_entity
+from app.services.smart_label.operation_names import AUTOMATIC_MAX
 
 logger = logging.getLogger(__name__)
 
@@ -276,7 +277,7 @@ def _refine_committed(db: Session, batch_ids: set, answers: Dict[str, Dict[str, 
         )
         if reliable:
             tx.needs_review = False
-            tx.confidence_score = score
+            tx.confidence_score = min(score, AUTOMATIC_MAX)
             tx.created_by = _REFINED_CREATOR.get(decision.action, tx.created_by)
             decision.action = _REFINED_DECISION_ACTION.get(decision.action, decision.action)
             decision.confidence_score = score

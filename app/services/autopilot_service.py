@@ -28,6 +28,7 @@ from app.models import (
 from app.services.history_service import grouped_action, record_action, snapshot_entity
 from app.services import stats_cache
 from app.services import reconciliation_tolerances as tol
+from app.services.smart_label.operation_names import AUTOMATIC_MAX
 from app.services.bank_sync_scheduler import (
     save_pending_sync_data,
     save_last_statement_snapshot,
@@ -358,7 +359,6 @@ def process_incoming_batch(
             "pending": total_txs,
             "total": total_txs,
             "categories_created": 0,
-            "rules_learned": 0,
             "auto_close_sas": False
         }
 
@@ -564,7 +564,6 @@ def process_incoming_batch(
     auto_committed_count = 0
     needs_review_count = 0
     categories_created_count = 0
-    rules_learned_count = 0
     pending_count = 0
     total_count = 0
     seen_suspected_dup_ids = set(batch_matched_ids)
@@ -1131,7 +1130,7 @@ def process_incoming_batch(
                         check_slip_number=tx.get("check_slip_number"),
                         created_by=creator_label,
                         needs_review=needs_review,
-                        confidence_score=conf_score
+                        confidence_score=min(conf_score, AUTOMATIC_MAX)
                     )
                     db.add(new_tx)
                     db.flush()
@@ -1324,7 +1323,6 @@ def process_incoming_batch(
             "pending": pending_count,
             "total": total_count,
             "categories_created": categories_created_count,
-            "rules_learned": rules_learned_count,
             "promoted_recurrences": promoted_recurrences,
             "auto_close_sas": bool(cfg_auto_close_sas and pending_count == 0)
         }
@@ -1866,7 +1864,6 @@ def get_autopilot_decisions_feed(
                 "current_amount": (saved_override.get("current_amount") if saved_override else None) or abs(float(raw_amt)),
                 "amount_changed": bool(saved_override and saved_override.get("amount_changed")),
                 "original_reason": (saved_override.get("original_reason") if saved_override else None) or snap.get("decision_reason") or "ai_existing",
-                "learned_rule": True,
                 "linked_to_forecast": manual_link.get("target_description") or (live_tx.description if live_tx else None),
                 "overridden_at": (saved_override.get("overridden_at") if saved_override else None) or manual_link.get("linked_at")
             }
@@ -1884,7 +1881,6 @@ def get_autopilot_decisions_feed(
                 "current_amount": current_amt or raw_amt,
                 "amount_changed": amt_changed,
                 "original_reason": initial_reason,
-                "learned_rule": saved_override.get("learned_rule", True) if saved_override else True,
                 "overridden_at": saved_override.get("overridden_at") if saved_override else None
             }
             snap["user_override"] = user_override
@@ -2352,10 +2348,9 @@ def override_autopilot_decision(
     new_to_account_id: Optional[int] = None,
     new_date_operation: Optional[date] = None,
     new_reconciliation_date: Optional[date] = None,
-    learn_rule: bool = True,
     profile_id: Optional[str] = None
 ) -> Dict[str, Any]:
-    """Modifie une décision prise par l'Auto-Pilote et apprend la règle pour consolider l'IA locale."""
+    """Modifie une décision prise par l'Auto-Pilote ; les prochaines opérations du même libellé en tiennent compte."""
     pid = _resolve_profile_id(profile_id)
     decision = db.query(AutopilotDecisionLog).filter(AutopilotDecisionLog.id == decision_id).first()
     if not decision:
@@ -2383,6 +2378,7 @@ def override_autopilot_decision(
             tx.date_operation = new_date_operation
         if new_reconciliation_date is not None:
             tx.reconciliation_date = new_reconciliation_date
+        tx.confidence_score = 100.0  # Correction humaine = certitude 100%
 
         # Déduire le type selon les comptes si nécessaire
         if tx.from_account_id and tx.to_account_id:
@@ -2403,17 +2399,6 @@ def override_autopilot_decision(
             after_snap,
             user_name="Correction Utilisateur (Feed Auto-Pilote)"
         )
-
-        learned_rule = None
-        if learn_rule and tx.raw_description and (new_category or new_description):
-            from app.services.smart_label_service import learn_label_mapping
-            learned_rule = learn_label_mapping(
-                db,
-                raw_label=tx.raw_description,
-                clean_description=tx.description,
-                category=tx.category,
-                is_manual=True
-            )
 
         # Enregistrer l'état de correction dans le snapshot de la décision
         snap = {}
@@ -2447,13 +2432,12 @@ def override_autopilot_decision(
             "original_reconciliation_date": str(before_snap.get("reconciliation_date")),
             "new_reconciliation_date": str(tx.reconciliation_date) if tx.reconciliation_date else None,
             "original_reason": snap.get("decision_reason"),
-            "learned_rule": bool(learned_rule),
             "overridden_at": datetime.now(timezone.utc).isoformat()
         }
         decision.raw_snapshot = json.dumps(snap, default=str)
 
         propagated = 0
-        if learned_rule:
+        if tx.raw_description and (new_category or new_description):
             try:
                 from app.services.review_propagation import propagate_correction
                 propagated = propagate_correction(db, tx)
@@ -2465,9 +2449,8 @@ def override_autopilot_decision(
         return {
             "success": True,
             "decision_id": decision_id,
-            "learned_rule": bool(learned_rule),
             "propagated": propagated,
-            "message": "Écriture mise à jour et règle apprise."
+            "message": "Écriture mise à jour."
         }
 
     return {"success": False, "message": "Type d'entité non modifiable."}
@@ -2479,7 +2462,6 @@ def link_decision_to_forecast(
     decision_id: int,
     target_forecast_id: int,
     adjust_amount: bool = True,
-    learn_rule: bool = True,
     description: Optional[str] = None,
     category: Optional[str] = None,
     amount: Optional[float] = None,
@@ -2516,7 +2498,6 @@ def link_decision_to_forecast(
         db=db,
         tx_id=tx_source.id,
         target_forecast_id=target_forecast_id,
-        learn_rule=learn_rule,
         description=description,
         category=category,
         amount=chosen_amount,
@@ -2741,31 +2722,6 @@ def get_operations_automations_history(db: Session, limit: int = 5) -> List[Dict
             "confidence_score": d.confidence_score,
             "reason": snap.get("decision_reason") or ("deviant_reconciled" if d.action == "AUTO_RECONCILED_DEVIANT" else "high_confidence"),
             "created_at": _utc_iso(d.created_at),
-        })
-    return results
-
-
-def get_smart_labels_automations_history(db: Session, limit: int = 5) -> List[Dict[str, Any]]:
-    """Retourne les dernières règles de correspondances bancaires apprises automatiquement."""
-    from app.models import BankLabelMapping
-    learned_rules = (
-        db.query(BankLabelMapping)
-        .filter(BankLabelMapping.is_manual == False)
-        .order_by(BankLabelMapping.id.desc())
-        .limit(limit)
-        .all()
-    )
-    results = []
-    for r in learned_rules:
-        results.append({
-            "id": r.id,
-            "type": "learned_rule",
-            "raw_pattern": r.raw_pattern,
-            "clean_label": r.clean_description,
-            "category": r.category or "—",
-            "is_multi_category": bool(r.is_multi_category),
-            "is_provisional": False,
-            "created_at": _utc_iso(r.created_at),
         })
     return results
 
@@ -3155,7 +3111,6 @@ def link_review_transaction(
     db: Session,
     tx_id: int,
     target_forecast_id: int,
-    learn_rule: bool = True,
     description: Optional[str] = None,
     category: Optional[str] = None,
     amount: Optional[float] = None,
@@ -3169,7 +3124,7 @@ def link_review_transaction(
     """
     from app.models import Transaction, AutopilotDecisionLog, bank_line_account
     from app.services.history_service import record_action, snapshot_entity
-    from app.services.smart_label_service import ensure_category_exists, learn_label_mapping
+    from app.services.smart_label_service import ensure_category_exists
 
     pid = _resolve_profile_id(profile_id)
 
@@ -3323,20 +3278,6 @@ def link_review_transaction(
         user_name="Auto-Pilote (Liaison prévision)"
     )
 
-    learned = False
-    if learn_rule and bank_raw_lbl and tx_forecast.description and tx_forecast.category:
-        try:
-            learn_label_mapping(
-                db,
-                raw_label=bank_raw_lbl,
-                clean_description=tx_forecast.description,
-                category=tx_forecast.category,
-                is_manual=True
-            )
-            learned = True
-        except Exception as ex_l:
-            logger.warning(f"[AutoPilot] Échec apprentissage lors de la liaison: {ex_l}")
-
     dlogs = db.query(AutopilotDecisionLog).filter(
         AutopilotDecisionLog.entity_type == "transaction",
         AutopilotDecisionLog.entity_id == tx_review.id,
@@ -3426,7 +3367,6 @@ def link_review_transaction(
         "success": True,
         "id": tx_forecast.id,
         "merged_into_id": tx_forecast.id,
-        "learned": learned,
         "message": f"Opération liée avec succès à la prévision '{tx_forecast.description}'."
     }
 
@@ -3456,7 +3396,6 @@ def validate_review_transaction(
                 db,
                 tx_id=tx_id,
                 target_forecast_id=cands[0]["id"],
-                learn_rule=True,
                 description=cands[0]["description"],
                 category=cands[0]["category"],
                 profile_id=profile_id
@@ -3495,21 +3434,6 @@ def validate_review_transaction(
         dlog.action = _VALIDATED_ACTION[dlog.action]
         dlog.confidence_score = 100.0
 
-    # Apprentissage automatique : mémoriser la correspondance si un libellé brut bancaire est présent
-    if tx.raw_description and tx.description:
-        try:
-            from app.services.smart_label.learning import learn_label_mapping
-            learn_label_mapping(
-                db=db,
-                raw_label=tx.raw_description,
-                clean_description=tx.description,
-                category=tx.category,
-                is_manual=True
-            )
-            logger.info(f"[Auto-Pilote] Règle apprise avec succès pour '{tx.raw_description}' -> '{tx.description}'")
-        except Exception as e:
-            logger.warning(f"[Auto-Pilote] Impossible d'apprendre la règle pour tx #{tx.id}: {e}")
-
     record_action(
         db,
         "transaction",
@@ -3531,7 +3455,6 @@ def update_review_transaction(
     category: Optional[str] = None,
     amount: Optional[float] = None,
     target_forecast_id: Optional[int] = None,
-    learn_rule: bool = True,
     profile_id: Optional[str] = None
 ) -> Dict[str, Any]:
     """Corrige une transaction en attente de revue et lève le drapeau needs_review."""
@@ -3540,7 +3463,6 @@ def update_review_transaction(
             db,
             tx_id=tx_id,
             target_forecast_id=target_forecast_id,
-            learn_rule=learn_rule,
             description=description,
             category=category,
             amount=amount,
@@ -3549,7 +3471,7 @@ def update_review_transaction(
 
     from app.models import Transaction, AutopilotDecisionLog
     from app.services.history_service import record_action, snapshot_entity
-    from app.services.smart_label_service import ensure_category_exists, learn_label_mapping
+    from app.services.smart_label_service import ensure_category_exists
 
     tx = db.query(Transaction).filter(Transaction.id == tx_id).first()
     if not tx:
@@ -3563,7 +3485,6 @@ def update_review_transaction(
                 db,
                 tx_id=tx_id,
                 target_forecast_id=cands[0]["id"],
-                learn_rule=learn_rule,
                 description=description,
                 category=category,
                 amount=amount,
@@ -3587,22 +3508,6 @@ def update_review_transaction(
         tx.reconciliation_date = tx.date_operation or date.today()
     db.flush()
     after_snap = snapshot_entity(tx)
-
-    # Apprentissage de la règle si demandé
-    learned = False
-    raw_lbl = tx.raw_description or tx.description
-    if learn_rule and raw_lbl and tx.category:
-        try:
-            learn_label_mapping(
-                db,
-                raw_label=raw_lbl,
-                clean_description=tx.description,
-                category=tx.category,
-                is_manual=True
-            )
-            learned = True
-        except Exception as ex_l:
-            logger.warning(f"[AutoPilot] Échec apprentissage lors de la revue: {ex_l}")
 
     dlogs = db.query(AutopilotDecisionLog).filter(
         AutopilotDecisionLog.entity_type == "transaction",
@@ -3634,7 +3539,6 @@ def update_review_transaction(
             "new_amount": tx.amount,
             "amount_changed": bool(orig_amt is not None and abs(float(orig_amt) - float(tx.amount)) > 0.001),
             "original_reason": dlog_snap.get("decision_reason"),
-            "learned_rule": bool(learned),
             "overridden_at": datetime.utcnow().isoformat()
         }
         dlog.raw_snapshot = json.dumps(dlog_snap)
@@ -3649,14 +3553,14 @@ def update_review_transaction(
         user_name="Auto-Pilote (Revue modifiée)"
     )
     propagated = 0
-    if learned:
+    if tx.raw_description:
         try:
             from app.services.review_propagation import propagate_correction
             propagated = propagate_correction(db, tx)
         except Exception as prop_err:
             logger.warning(f"[AutoPilot] Suggestions à vérifier non ajustées : {prop_err}")
     db.commit()
-    return {"success": True, "id": tx.id, "learned": learned, "propagated": propagated}
+    return {"success": True, "id": tx.id, "propagated": propagated}
 
 
 def preview_threshold_impact(db: Session, simulated_threshold: float) -> Dict[str, Any]:

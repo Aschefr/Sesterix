@@ -6,7 +6,8 @@ from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
 from app.database import Base, get_db
-from app.models import Transaction, BankLabelMapping, Account, Category
+from app.models import Transaction, Account, Category
+from app.services.smart_label import resolve_smart_label
 from app.services.autopilot_service import validate_review_transaction
 from app.main import app
 
@@ -76,12 +77,8 @@ def test_validate_review_transaction_force_keep_current(review_test_db):
     assert tx.needs_review is False
     assert tx.description == "Marine - Part impots 2025"
 
-    # 4. Vérifier que la règle d'apprentissage BankLabelMapping a été créée / apprise
-    mapping = review_test_db.query(BankLabelMapping).filter(
-        BankLabelMapping.clean_description == "Marine - Part impots 2025"
-    ).first()
-    assert mapping is not None
-    assert mapping.is_manual is True
+    # 4. Le nom validé sert à l'opération suivante du même libellé
+    assert resolve_smart_label(review_test_db, tx.raw_description)["description"].startswith("Marine")
 
 
 def test_api_review_validate_endpoint(client, review_test_db):

@@ -42,7 +42,6 @@ from .ai_guard import (
 
 from .learning import (
     get_user_habit_descriptions,
-    learn_label_mapping,
 )
 
 from .resolver import (
@@ -85,7 +84,6 @@ __all__ = [
 
     # Apprentissage
     "get_user_habit_descriptions",
-    "learn_label_mapping",
 
     # Résolution
     "resolve_smart_label",

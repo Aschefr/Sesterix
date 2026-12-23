@@ -299,7 +299,7 @@ def test_rollback_single_new_entry_sends_it_to_review(client, test_db, action, r
     assert tx.id in [item["id"] for item in client.get("/api/autopilot/review-queue").json()]
 
     # Corrigée dans la revue : l'écriture sort de la file et la décision redevient acceptée
-    res = client.post(f"/api/autopilot/review/{tx.id}/update", json={"category": "Impôts", "learn_rule": False})
+    res = client.post(f"/api/autopilot/review/{tx.id}/update", json={"category": "Impôts"})
     assert res.status_code == 200
     test_db.refresh(tx)
     test_db.refresh(d)
@@ -431,7 +431,7 @@ def test_rollback_batch_cycle_and_sas_reconstitution(client, test_db):
 # T6.4 : Decision Override & Smart Rule Learning
 # ============================================================================
 
-def test_override_decision_and_learn_rule(client, test_db):
+def test_override_decision(client, test_db):
     """Vérifie que la modification manuelle d'une décision apprend la règle pour les futurs imports."""
     tx = Transaction(
         csv_id="tx_override_test",
@@ -464,24 +464,19 @@ def test_override_decision_and_learn_rule(client, test_db):
         json={
             "new_category": "Transports",
             "new_description": "Train SNCF",
-            "new_amount": 45.0,
-            "learn_rule": True
+            "new_amount": 45.0
         }
     )
     assert res.status_code == 200
     assert res.json()["success"] is True
-    assert res.json()["learned_rule"] is True
 
     # Vérifier que la transaction a été mise à jour
     test_db.refresh(tx)
     assert tx.category == "Transports"
     assert tx.description == "Train SNCF"
 
-    # Vérifier que la règle a été apprise
-    rule = test_db.query(BankLabelMapping).filter(BankLabelMapping.clean_description == "Train SNCF").first()
-    assert rule is not None
-    assert rule.category == "Transports"
-    assert rule.is_manual is True
+    # Rien n'est mémorisé à part : le nom reste sur l'opération
+    assert test_db.query(BankLabelMapping).count() == 0
 
 
 # ============================================================================
@@ -586,7 +581,6 @@ def test_i18n_keys_step6_presence():
         "autopilot_threshold_balanced",
         "autopilot_threshold_permissive",
         "autopilot_feed_title",
-        "autopilot_workshop_title",
         "autopilot_override_modal_title",
         "autopilot_wizard_title",
         "autopilot_rollback_success",
@@ -637,8 +631,7 @@ def test_autopilot_review_queue_lifecycle(client, test_db):
     # 2. POST /api/autopilot/review/{id}/update
     res_up = client.post(f"/api/autopilot/review/{tx.id}/update", json={
         "description": "Amazon - Livre Python",
-        "category": "Loisirs",
-        "learn_rule": True
+        "category": "Loisirs"
     })
     assert res_up.status_code == 200
     assert res_up.json()["success"] is True

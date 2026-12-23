@@ -6,7 +6,7 @@ import {SmartLabelAutomations} from './SmartLabelAutomations';
 export default {
     title:'Configuration/Automatismes de catégorisation',component:SmartLabelAutomations,
     args:{cfg:{auto_pilot_enabled:'true',auto_assign_chameleon_fallback:'true'},close:fn(),
-        save:fn(async () => true),loadHistory:fn(async () => [{raw_pattern:'<RULE>',category:'Transit'}])},
+        save:fn(async () => true)},
     beforeEach() {
         const previous = window.i18n;
         window.i18n = {...previous,t:key => (en as Record<string,string>)[key] ?? key} as typeof previous;
@@ -15,7 +15,6 @@ export default {
 } satisfies Meta<typeof SmartLabelAutomations>;
 export const AdjustAutomations: StoryObj<typeof SmartLabelAutomations> = {
     play:async ({canvas,userEvent,args}) => {
-        await expect(await canvas.findByTitle('<RULE>')).toHaveTextContent('<RULE>');
         const boxes = canvas.getAllByRole('checkbox');
         await expect(boxes[0]).not.toBeChecked();
         await expect(boxes[1]).toBeChecked();

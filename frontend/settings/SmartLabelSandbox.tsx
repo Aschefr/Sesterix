@@ -5,12 +5,12 @@ import type {Simulation, smartLabels} from './smartLabels';
 import {SmartLabelSource} from './SmartLabelSource';
 
 export function SmartLabelSandbox({actions,t}: {
-    actions: Pick<typeof smartLabels,'runSandboxTest' | 'saveSandboxAsRule'>;
+    actions: Pick<typeof smartLabels,'runSandboxTest' | 'forgetOldName'>;
     t(key:string):string;
 }) {
     const [raw,setRaw] = useState('');
     const [response,setResponse] = useState<{raw:string; result:Simulation} | null>(null);
-    const [pending,setPending] = useState<'simulate' | 'save' | null>(null);
+    const [pending,setPending] = useState<'simulate' | 'forget' | null>(null);
     const input = useRef<HTMLInputElement>(null);
     const result = response?.result;
     async function simulate() {
@@ -24,10 +24,10 @@ export function SmartLabelSandbox({actions,t}: {
             if (result) setResponse({raw:label,result});
         } finally { setPending(null); }
     }
-    async function save() {
-        if (!response || pending) return;
-        setPending('save');
-        try { if (await actions.saveSandboxAsRule(response.raw,response.result)) setResponse(null); }
+    async function forget(id: number) {
+        if (pending) return;
+        setPending('forget');
+        try { if (await actions.forgetOldName(id)) setResponse(null); }
         finally { setPending(null); }
     }
     return <div id="smartLabelSandbox" className="smart-label-sandbox-box" style={{marginBottom: '18px', background: 'linear-gradient(135deg, rgba(var(--accent-rgb),  0.05) 0%, rgba(168, 85, 247, 0.05) 100%)', border: '1px solid rgba(var(--accent-rgb),  0.25)', borderRadius: '10px', padding: '14px 16px'}}>
@@ -70,15 +70,20 @@ export function SmartLabelSandbox({actions,t}: {
             </div>
             <div style={{background: 'var(--bg-base)', padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--border-color)'}}>
                 <div style={{fontSize: '12px', color: 'var(--text-muted)', fontWeight: '700'}}>{t('smart_label_sandbox_res_source')}</div>
-                <div id="sandboxResSource" style={{marginTop: '2px'}}><SmartLabelSource result={result} gatewayLabel={t('smart_label_sandbox_gateway')}/></div>
+                <div id="sandboxResSource" style={{marginTop: '2px'}}><SmartLabelSource result={result} labels={{gateway:t('smart_label_sandbox_gateway'),operations:t('sandbox_source_operations'),old:t('sandbox_source_old')}}/></div>
             </div>
         </div>
         <div id="sandboxResExplanation" style={{fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic', marginBottom: '12px', padding: '4px 8px', background: 'rgba(var(--accent-rgb),  0.04)', borderLeft: '3px solid var(--accent)', borderRadius: '0 4px 4px 0'}}>{result.is_gateway ? t('smart_label_sandbox_gateway_expl') : result.explanation}</div>
-        <div style={{display: 'flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center'}}>
-            <button id="btnSaveSandboxRule" className="btn btn-primary" disabled={pending !== null} onClick={() => void save()} style={{fontSize: '12px', padding: '6px 12px', borderRadius: '6px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '6px'}}>
-                <span><LineIcon name="floppy-disk"/></span> <span>{t('smart_label_sandbox_save_rule')}</span>
-            </button>
-        </div>
+        {!!result.operations?.length && <div id="sandboxOperations" className="sandbox-operations">
+            <strong>{t('sandbox_operations_title')}</strong>
+            <ul>{result.operations.map(item => <li key={item.id}>
+                <span>{new Date(item.date + 'T00:00').toLocaleDateString(document.documentElement.lang || undefined)}</span>
+                <b>{item.description}</b><span>{item.category}</span>
+            </li>)}</ul>
+            <p>{t('sandbox_operations_hint')}</p>
+        </div>}
+        {result.source === 'rule' && !!result.mapping_id && <button type="button" className="btn btn-secondary" disabled={pending !== null}
+            onClick={() => void forget(result.mapping_id!)}>{t('label_old_name_forget')}</button>}
     </div>}
 </div>;
 }

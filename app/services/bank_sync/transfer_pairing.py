@@ -26,7 +26,7 @@ TRANSFER_CATEGORY = "Virement interne"
 MAX_DAYS_APART = tol.TRANSFER_DAYS
 REVIEW_DAYS_APART = tol.TRANSFER_REVIEW_DAYS  # au-delà, la paire est gardée mais à vérifier
 _LOAN_WORDS = ("prêt", "pret", "emprunt", "loan", "crédit", "credit")
-# Nom donné par une règle de l'utilisateur : on le garde. Un nom venu de l'historique, non : l'historique ne
+# Nom que l'utilisateur donne à ses virements de ce libellé : on le garde. Un nom venu de l'historique, non : l'historique ne
 # propose que des dépenses et des revenus, jamais un virement (« iCloud Camille » pour « WEB MARTIN CAMILLE »).
 _KEPT_NAME_SOURCES = ("rule",)
 

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.database import Base, get_db
 from app.main import app
+from app.services.smart_label import resolve_smart_label
 from app.models import (
     Account,
     Transaction,
@@ -105,8 +106,7 @@ def test_override_decision_with_accounts_and_dates(test_db, client):
         "new_amount": 29.99,
         "new_from_account_id": 2,
         "new_date_operation": "2026-10-16",
-        "new_reconciliation_date": "2026-10-17",
-        "learn_rule": True
+        "new_reconciliation_date": "2026-10-17"
     })
 
     assert res.status_code == 200
@@ -122,10 +122,10 @@ def test_override_decision_with_accounts_and_dates(test_db, client):
     assert updated_tx.date_operation == date(2026, 10, 16)
     assert updated_tx.reconciliation_date == date(2026, 10, 17)
 
-    # Règle apprise
-    mapping = test_db.query(BankLabelMapping).filter(BankLabelMapping.clean_description == "Abonnement Musique").first()
-    assert mapping is not None
-    assert mapping.category == "Abonnement loisir"
+    # La prochaine opération du même libellé reprend la correction, sans règle mémorisée
+    if updated_tx.raw_description:
+        assert resolve_smart_label(test_db, updated_tx.raw_description)["description"] == "Abonnement Musique"
+    assert test_db.query(BankLabelMapping).count() == 0
 
 
 def test_link_decision_to_existing_forecast(test_db, client):
@@ -182,7 +182,6 @@ def test_link_decision_to_existing_forecast(test_db, client):
     res = client.post("/api/autopilot/decisions/300/link", json={
         "target_forecast_id": 201,
         "adjust_amount": True,
-        "learn_rule": True,
         "amount": 10.0
     })
 
@@ -212,13 +211,9 @@ def test_link_decision_to_existing_forecast(test_db, client):
     assert refreshed_dlog.confidence_score == 85.0
     assert "manual_linked_forecast" in refreshed_dlog.raw_snapshot
 
-    # d) La règle d'apprentissage doit avoir été enregistrée
-    learned = test_db.query(BankLabelMapping).filter(
-        BankLabelMapping.raw_pattern.like("%OFFRE ESSENTIEL%")
-    ).first()
-    assert learned is not None
-    assert learned.clean_description == "Cotisation Compte CA Centre-Est"
-    assert learned.category == "Frais de compte"
+    # d) La prochaine opération du même libellé prend le nom et la catégorie de la prévision
+    next_one = resolve_smart_label(test_db, "Offre Essentiel")
+    assert (next_one["description"], next_one["category"]) == ("Cotisation Compte CA Centre-Est", "Frais de compte")
 
     # e) Le flux de décision doit restituer l'écriture d'origine, son montant négatif et son score IA 85%
     feed_res = client.get("/api/autopilot/decisions")
@@ -344,7 +339,6 @@ def test_link_review_transaction_direct(test_db, client):
     res = client.post("/api/autopilot/review/602/link", json={
         "target_forecast_id": 601,
         "adjust_amount": True,
-        "learn_rule": True,
         "amount": 28.50
     })
     assert res.status_code == 200
@@ -405,8 +399,7 @@ def test_history_undo_synchronizes_autopilot_decision(test_db, client):
     # 2. Liaison via endpoint
     link_res = client.post("/api/autopilot/decisions/770/link", json={
         "target_forecast_id": 701,
-        "adjust_amount": True,
-        "learn_rule": False
+        "adjust_amount": True
     })
     assert link_res.status_code == 200
 

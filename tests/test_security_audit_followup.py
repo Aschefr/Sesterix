@@ -257,7 +257,7 @@ def test_migration_repairs_only_the_transfers_brought_by_the_bank(setup):
     db.add(sent)
     db.query(GlobalConfig).filter_by(key="schema_version").one().value = "39"
     db.commit()
-    assert run_migrations(get_engine("default")) == 41
+    assert run_migrations(get_engine("default")) == 42
     db.expire_all()
     assert [t.cross_profile_status for t in (hidden, refused, announced, sent)] == [None] + ["rejected"] * 3
     db.close()

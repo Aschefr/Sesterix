@@ -12,7 +12,7 @@ export interface PilotShellProps {
         openSettingsDrawer():void; refresh():Promise<void> | void;
         onCylonScannerClick(event:MouseEvent):void; toggleMasterSwitch(enabled:boolean):Promise<void> | void;
     };
-    panels?: Partial<Record<"metrics" | "review" | "feed" | "rules" | "drawer", ReactNode>>;
+    panels?: Partial<Record<"metrics" | "review" | "feed" | "drawer", ReactNode>>;
     reviewRef?:Ref<{reveal():void}>;
     statement():void;
     t(key:string):string;
@@ -176,8 +176,6 @@ export function PilotShell({actions,statement,t,reviewRef,panels}:PilotShellProp
                     {/* Section 3 : Decision Feed Section (Main Volet) */}
                     <div id="apDecisionCard" className="ap-collapsible-card">{panels?.feed}</div>
 
-                    {/* Section 4 : Atelier des Règles & Apprentissages - Rétractable */}
-                    <div id="apWorkshopMount" style={{display: "contents"}}>{panels?.rules}</div>
 
             {/* Volet Rôle & Philosophie de l'Auto-Pilote (Bas de page) */}
             <details className="ap-role-card ap-role-card-bottom" style={{marginTop: "24px"}} open={roleOpen}

@@ -73,7 +73,7 @@ def insurances(db):
 
 def test_moving_the_bank_line_away_gives_the_forecast_back_its_planned_amount(db, insurances):
     home, car, _next, _skipped = insurances
-    link_review_transaction(db, tx_id=home.id, target_forecast_id=car.id, learn_rule=False)
+    link_review_transaction(db, tx_id=home.id, target_forecast_id=car.id)
     db.refresh(home)
     db.refresh(car)
     assert car.amount == 70.90 and car.csv_id == "woob_coming_bank_0001_a"

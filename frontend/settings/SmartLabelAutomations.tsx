@@ -1,7 +1,6 @@
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import {AutomationSwitch, useAutomationMaster} from '../autopilot/AutomationSwitch';
-import type {LearnedRule} from './smartLabels';
 import {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 
@@ -9,27 +8,22 @@ interface Props {
     cfg: Record<string, unknown>;
     close(): void;
     save(create:boolean, assign:boolean): Promise<boolean>;
-    loadHistory(): Promise<LearnedRule[]>;
 }
 
-export function SmartLabelAutomations({cfg, close, save, loadHistory}: Props) {
+export function SmartLabelAutomations({cfg, close, save}: Props) {
     const closeButton = useRef<HTMLButtonElement>(null);
-    const [history, setHistory] = useState<LearnedRule[] | null>(null);
     const [isCreateCats, setCreateCats] = useState(String(cfg.auto_create_missing_categories) === 'true');
     const [isChameleon, setChameleon] = useState(String(cfg.auto_assign_chameleon_fallback) === 'true');
     const [pending,setPending] = useState(false);
     const master = useAutomationMaster(String(cfg.auto_pilot_enabled) === 'true', close, key=>window.i18n.t(key));
     const isAutopilotActive = master.active;
     useEffect(() => {
-        let active = true;
         const opener = document.activeElement;
         closeButton.current?.focus();
-        void loadHistory().then(items => { if (active) setHistory(items); });
         return () => {
-            active = false;
             if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
         };
-    }, [loadHistory]);
+    }, []);
     async function submit() {
         if (pending) return;
         setPending(true);
@@ -112,33 +106,7 @@ export function SmartLabelAutomations({cfg, close, save, loadHistory}: Props) {
                                 </div>
                             </label>
                         </div>
-
-
-                        <div style={{border: '1px solid var(--border-color)', borderRadius: '10px', padding: '12px 14px', background: 'var(--bg-surface)'}}>
-                            <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px'}}>
-                                <span style={{fontSize: '12.5px', fontWeight: '700', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px'}}>
-                                    <span><LineIcon name="file-text"/></span> <span>{window.i18n?.t('smart_label_auto_history_title') || 'Dernières règles & catégories apprises'}</span>
-                                </span>
-                            </div>
-                            <div id="smartLabelRecentAutomationsList" style={{display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '240px', overflowY: 'auto', paddingRight: '2px', scrollbarWidth: 'thin'}}>
-                                {history === null ? <span>{window.i18n.t('smart_label_loading')}</span> :
-                                    history.length ? history.map((rule,index) => {
-                                        const category = rule.category && rule.category !== '—' ? rule.category : window.i18n.t('uncategorized');
-                                        const date = rule.created_at && new Date(rule.created_at).toLocaleString(document.documentElement.lang || undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-                                        return <div key={rule.raw_pattern+index} style={{padding:'8px 10px',borderRadius:8,background:'var(--bg-base)',border:'1px solid var(--border-color)',fontSize:12}}>
-                                            <div style={{display:'flex',alignItems:'center',gap:6}}>
-                                                <span className="badge"><LineIcon name="brain"/> {window.i18n.t('smart_label_learned_rule')}</span>
-                                                <strong title={rule.raw_pattern} style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{rule.clean_label || rule.raw_pattern}</strong>
-                                                {rule.is_multi_category && <span className="badge">Multi</span>}
-                                            </div>
-                                            <div style={{display:'flex',justifyContent:'space-between',gap:8,color:'var(--text-muted)'}}><span title={category}><LineIcon name="folder-simple"/> {category}</span>{date && <span><LineIcon name="clock"/> {date}</span>}</div>
-                                        </div>;
-                                    }) : <em>{window.i18n.t('smart_label_auto_history_empty')}</em>}
-                            </div>
-                        </div>
-
                     </div>
-
 
                     <div className="modal-footer-pinned">
                         <button type="button" className="btn btn-secondary" onClick={close}>

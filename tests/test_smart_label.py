@@ -9,12 +9,12 @@ from app.database import Base, get_db
 from app.main import app
 from app.models import BankLabelMapping, Transaction
 from app.services.smart_label_service import (
-    learn_label_mapping,
     normalize_raw_label,
     resolve_smart_label,
     resolve_smart_labels_batch,
 )
 from tests.autopilot_helpers import autopilot_on
+from tests.operation_helpers import named_operation, old_rule
 
 
 @pytest.fixture
@@ -62,53 +62,25 @@ def test_normalize_raw_label():
     assert normalize_raw_label("") == ""
 
 
-# ── TEST 2 : Auto-apprentissage & Résolution Niveau 1 ──────────────
-def test_learn_and_resolve_rule(db_session):
-    # Apprendre une correspondance
-    rule = learn_label_mapping(
-        db=db_session,
-        raw_label="PRLV SEPA SAS SPB 948201",
-        clean_description="Assurance Téléphone",
-        category="Assurances"
-    )
-    assert rule is not None
-    assert rule.raw_pattern == "SAS SPB"
-    assert rule.clean_description == "Assurance Téléphone"
-    assert rule.category == "Assurances"
-    assert rule.is_ignored is False
-
-    # Résoudre une nouvelle opération avec un libellé bancaire similaire
+# ── TEST 2 : le nom vient des opérations déjà nommées ──────────────
+def test_name_comes_from_operations_and_follows_a_rename(db_session):
+    first = named_operation(db_session, "PRLV SEPA SAS SPB 948201", "Assurance Téléphone", "Assurances", days=35)
     resolved = resolve_smart_label(db_session, "PRLV SEPA SAS SPB 112233")
-    assert resolved["source"] == "rule"
-    assert resolved["description"] == "Assurance Téléphone"
-    assert resolved["category"] == "Assurances"
-    assert resolved["confidence"] >= 0.85
+    assert (resolved["source"], resolved["description"], resolved["category"], resolved["confidence"]) == (
+        "history", "Assurance Téléphone", "Assurances", 1.0)
+    assert resolved["operation_ids"] == [first.id]
 
-    # Correction par l'utilisateur -> Mise à jour de la règle existante
-    rule_updated = learn_label_mapping(
-        db=db_session,
-        raw_label="PRLV SEPA SAS SPB 999999",
-        clean_description="Assurance Mobile SPB",
-        category="Assurances & Prévoyance"
-    )
-    assert rule_updated.id == rule.id
-    assert rule_updated.clean_description == "Assurance Mobile SPB"
-    assert rule_updated.match_count == 2
+    first.description, first.category = "Assurance Mobile SPB", "Prévoyance"
+    db_session.commit()
+    resolved = resolve_smart_label(db_session, "PRLV SEPA SAS SPB 999999")
+    assert (resolved["description"], resolved["category"]) == ("Assurance Mobile SPB", "Prévoyance")
+    assert db_session.query(BankLabelMapping).count() == 0
 
 
 # ── TEST 2.1 : Règle d'exclusion manuelle (Piste A - Ignorer) ───────
 def test_ignored_rule_resolution_and_protection(db_session):
     # 1. Créer une règle d'exclusion (is_ignored=True)
-    rule = learn_label_mapping(
-        db=db_session,
-        raw_label="PRLV SEPA PAYPAL",
-        clean_description=None,
-        category=None,
-        is_ignored=True
-    )
-    assert rule is not None
-    assert rule.raw_pattern == "PAYPAL"
-    assert rule.is_ignored is True
+    old_rule(db_session, "PRLV SEPA PAYPAL", is_ignored=True)
 
     # 2. Résoudre un libellé Paypal -> doit être "ignored" avec confiance 0.0
     resolved = resolve_smart_label(db_session, "PRLV SEPA PAYPAL EUROPE")
@@ -121,16 +93,8 @@ def test_ignored_rule_resolution_and_protection(db_session):
     assert batch_res["PRLV SEPA PAYPAL"]["source"] == "ignored"
     assert batch_res["PRLV SEPA PAYPAL"]["confidence"] == 0.0
 
-    # 4. Protection de la règle ignorée contre l'auto-apprentissage par import automatique
-    auto_learned = learn_label_mapping(
-        db=db_session,
-        raw_label="PRLV SEPA PAYPAL",
-        clean_description="Steam Games",
-        category="Jeux Vidéo",
-        is_ignored=False
-    )
-    assert auto_learned.is_ignored is True
-    # Vérifier que la règle n'a pas été écrasée
+    # 4. Une opération nommée ne lève pas l'exclusion
+    named_operation(db_session, "PRLV SEPA PAYPAL", "Steam Games", "Jeux Vidéo")
     resolved_after = resolve_smart_label(db_session, "PRLV SEPA PAYPAL")
     assert resolved_after["source"] == "ignored"
     assert resolved_after["confidence"] == 0.0
@@ -153,7 +117,7 @@ def test_fuzzy_match_history_and_ambiguity(db_session):
 
     resolved = resolve_smart_label(db_session, "FULLI - mobilis")
     assert resolved["source"] == "history"
-    assert resolved["description"] == "Fulli - Péages"
+    assert resolved["description"] == "Fulli"   # vu une seule fois : le détail n'est pas repris
     assert resolved["category"] == "Transports"
     assert resolved["confidence"] >= 0.75
 
@@ -187,7 +151,7 @@ def test_fuzzy_match_history_and_ambiguity(db_session):
 
 # ── TEST 4 : Résolution en Lot (Batch) ─────────────────────────────
 def test_resolve_batch(db_session):
-    learn_label_mapping(db_session, "CARREFOUR 1234", "Courses Carrefour", "Alimentation")
+    old_rule(db_session, "CARREFOUR 1234", "Courses Carrefour", "Alimentation")
 
     past_tx = Transaction(
         date_saisie=date.today(),
@@ -269,124 +233,16 @@ def test_api_endpoints(client, db_session):
     assert not any(m["id"] == mapping_id for m in res_list2.json())
 
 
-# ── TEST 6 : Bascule de statut (Toggle) & Mise à jour (PUT) ──────────
-def test_api_toggle_and_update_mapping(client, db_session):
-    # 1. Créer une règle associée
-    res = client.post("/api/smart-labels/mappings", json={
-        "raw_pattern": "FULLI TELEPEAGE",
-        "clean_description": "Fulli - Péages",
-        "category": "Transports",
-        "is_ignored": False
-    })
-    assert res.status_code == 200
-    mapping_id = res.json()["id"]
+# ── TEST 8 : ancienne règle, tant qu'aucune opération ne porte le libellé ──
+def test_old_rule_serves_until_an_operation_carries_the_label(db_session):
+    old_rule(db_session, "CB BOULANGERIE DU PARC 92", "Boulangerie Du Parc", "Alimentation", is_manual=False)
+    resolved = resolve_smart_label(db_session, "CB BOULANGERIE DU PARC 92")
+    assert (resolved["source"], resolved["is_provisional"], resolved["confidence"]) == ("rule", True, 0.60)
 
-    # 2. Basculer la règle vers "Ignoré"
-    res_toggle_1 = client.post(f"/api/smart-labels/mappings/{mapping_id}/toggle", json={})
-    assert res_toggle_1.status_code == 200
-    data_1 = res_toggle_1.json()
-    assert data_1["is_ignored"] is True
-    # Vérifier que le nom et la catégorie d'origine sont préservés
-    assert data_1["clean_description"] == "Fulli - Péages"
-    assert data_1["category"] == "Transports"
-
-    # 3. Basculer à nouveau vers "Associé"
-    res_toggle_2 = client.post(f"/api/smart-labels/mappings/{mapping_id}/toggle", json={})
-    assert res_toggle_2.status_code == 200
-    data_2 = res_toggle_2.json()
-    assert data_2["is_ignored"] is False
-    assert data_2["clean_description"] == "Fulli - Péages"
-
-    # 4. Mettre à jour avec PUT
-    res_put = client.put(f"/api/smart-labels/mappings/{mapping_id}", json={
-        "clean_description": "Fulli Autoroutes",
-        "category": "Péages"
-    })
-    assert res_put.status_code == 200
-    data_put = res_put.json()
-    assert data_put["clean_description"] == "Fulli Autoroutes"
-    assert data_put["category"] == "Péages"
-
-    # 5. Créer une règle directement en ignoré sans clean_description, puis toggle avec clean_description
-    res_ignored = client.post("/api/smart-labels/mappings", json={
-        "raw_pattern": "SPOTIFY ABONNEMENT",
-        "is_ignored": True
-    })
-    assert res_ignored.status_code == 200
-    ign_id = res_ignored.json()["id"]
-
-    res_toggle_ign = client.post(f"/api/smart-labels/mappings/{ign_id}/toggle", json={
-        "clean_description": "Spotify Musique",
-        "category": "Abonnements"
-    })
-    assert res_toggle_ign.status_code == 200
-    data_ign = res_toggle_ign.json()
-    assert data_ign["is_ignored"] is False
-    assert data_ign["clean_description"] == "Spotify Musique"
-    assert data_ign["category"] == "Abonnements"
-
-
-# ── TEST 7 : Sanctuarisation des règles manuelles (Protection anti-écrasement) ──
-def test_manual_rule_protection_against_auto_learning(db_session):
-    # 1. L'utilisateur crée une règle manuelle
-    rule = learn_label_mapping(
-        db=db_session,
-        raw_label="PRLV SPB MOBILE",
-        clean_description="Assurance Téléphone Perso",
-        category="Assurances",
-        is_manual=True
-    )
-    assert rule.is_manual is True
-    assert rule.category == "Assurances"
-
-    # 2. Un import automatique tente d'écraser la règle avec une autre catégorie
-    auto_learned = learn_label_mapping(
-        db=db_session,
-        raw_label="PRLV SPB MOBILE",
-        clean_description="Autre Description",
-        category="Loisirs",
-        is_manual=False
-    )
-    assert auto_learned.id == rule.id
-    # La règle manuelle est sanctuarisée : nom et catégorie intacts
-    assert auto_learned.clean_description == "Assurance Téléphone Perso"
-    assert auto_learned.category == "Assurances"
-    assert auto_learned.is_manual is True
-    assert auto_learned.match_count == 2
-
-
-# ── TEST 8 : Apprentissage progressif & Seuil de confirmation (N >= 2) ──
-def test_progressive_learning_threshold(db_session):
-    # 1ère occurrence automatique (N=1)
-    rule = learn_label_mapping(
-        db=db_session,
-        raw_label="CB BOULANGERIE DU PARC 92",
-        clean_description="Boulangerie Du Parc",
-        category="Alimentation",
-        is_manual=False
-    )
-    assert rule.is_manual is False
-    assert rule.match_count == 1
-
-    # Lors de la résolution, la règle doit être provisoire (confiance 0.60)
-    resolved_1 = resolve_smart_label(db_session, "CB BOULANGERIE DU PARC 92")
-    assert resolved_1["source"] == "rule"
-    assert resolved_1["is_provisional"] is True
-    assert resolved_1["confidence"] == 0.60
-    assert resolved_1["category"] == "Alimentation"
-
-    # 2ème occurrence automatique concordante (N=2)
-    learn_label_mapping(
-        db=db_session,
-        raw_label="CB BOULANGERIE DU PARC 92",
-        clean_description="Boulangerie Du Parc",
-        category="Alimentation",
-        is_manual=False
-    )
-    # Règle confirmée (confiance 1.0)
-    resolved_2 = resolve_smart_label(db_session, "CB BOULANGERIE DU PARC 92")
-    assert resolved_2["is_provisional"] is False
-    assert resolved_2["confidence"] == 1.0
+    named_operation(db_session, "CB BOULANGERIE DU PARC 92", "Le fournil", "Boulangerie")
+    for resolved in (resolve_smart_label(db_session, "CB BOULANGERIE DU PARC 92"),
+                     resolve_smart_labels_batch(db_session, ["CB BOULANGERIE DU PARC 92"])["CB BOULANGERIE DU PARC 92"]):
+        assert (resolved["source"], resolved["description"], resolved["category"]) == ("history", "Le fournil", "Boulangerie")
 
 
 # ── TEST 9 : Marchands Caméléons Natifs (Amazon, Carrefour, Total...) ──
@@ -408,68 +264,13 @@ def test_multi_category_merchant_native_resolution(db_session):
     assert batch["CB TOTAL ACCESS"]["category"] is None
 
 
-# ── TEST 10 : Détection de Dispersion Statistique (Bascule en Multi-Catégories) ──
-def test_category_dispersion_detection(db_session):
-    # Marchand non caméléon natif
+# ── TEST 10 : catégories dispersées ──
+def test_scattered_categories_propose_the_last_one_to_review(db_session):
     raw = "CB BAZAR CENTRAL 75"
-    
-    # Vote 1 : Loisirs
-    learn_label_mapping(db_session, raw, "Bazar Central", "Loisirs", is_manual=False)
-    # Vote 2 : Maison
-    learn_label_mapping(db_session, raw, "Bazar Central", "Maison", is_manual=False)
-
-    rule = db_session.query(BankLabelMapping).filter(BankLabelMapping.raw_pattern == "BAZAR CENTRAL").first()
-    # Aucune catégorie dominante (50% / 50% < 60%) -> Bascule automatique en multi-catégories
-    assert rule.is_multi_category is True
-    assert rule.category is None
-
+    named_operation(db_session, raw, "Bazar Central", "Loisirs", days=9)
+    named_operation(db_session, raw, "Bazar Central", "Maison", days=4)
     resolved = resolve_smart_label(db_session, raw)
-    assert resolved["source"] == "multi_category"
-    assert resolved["category"] is None
-
-
-# ── TEST 11 : Endpoints API Bidirectional Toggle Manual & Toggle Multi ───────────
-def test_api_promote_and_toggle_multi(client, db_session):
-    # Créer une règle auto avec historique de catégorie
-    learn_label_mapping(db_session, "CB TEST AUTO PROMO", "Test Auto", "Divers", is_manual=False)
-    rule = db_session.query(BankLabelMapping).filter(BankLabelMapping.raw_pattern == "TEST AUTO PROMO").first()
-    assert rule is not None
-    assert rule.is_manual is False
-
-    # 1. Sanctuariser via l'API (promote-manual / toggle-manual)
-    res_promote = client.post(f"/api/smart-labels/mappings/{rule.id}/toggle-manual")
-    assert res_promote.status_code == 200
-    assert res_promote.json()["is_manual"] is True
-
-    db_session.refresh(rule)
-    assert rule.is_manual is True
-
-    # 2. Revenir en arrière : repasser en auto-apprentissage (toggle-manual)
-    res_demote = client.post(f"/api/smart-labels/mappings/{rule.id}/toggle-manual")
-    assert res_demote.status_code == 200
-    assert res_demote.json()["is_manual"] is False
-
-    db_session.refresh(rule)
-    assert rule.is_manual is False
-
-    # 3. Basculer en multi-catégorie via l'API
-    res_toggle_multi = client.post(f"/api/smart-labels/mappings/{rule.id}/toggle-multi")
-    assert res_toggle_multi.status_code == 200
-    assert res_toggle_multi.json()["is_multi_category"] is True
-
-    db_session.refresh(rule)
-    assert rule.is_multi_category is True
-    assert rule.category is None
-
-    # 4. Revenir en arrière : repasser en mode avec catégorie (restaure "Divers")
-    res_unmulti = client.post(f"/api/smart-labels/mappings/{rule.id}/toggle-multi")
-    assert res_unmulti.status_code == 200
-    assert res_unmulti.json()["is_multi_category"] is False
-    assert res_unmulti.json()["category"] == "Divers"
-
-    db_session.refresh(rule)
-    assert rule.is_multi_category is False
-    assert rule.category == "Divers"
+    assert (resolved["description"], resolved["category"], resolved["is_provisional"]) == ("Bazar Central", "Maison", True)
 
 
 # ── TEST 12 : ActionHistory & Global Undo for BankLabelMapping ───────────────────
@@ -494,8 +295,9 @@ def test_smart_label_history_and_undo(client, db_session):
     ).first()
     assert act_create is not None
 
-    # 2. Modifier la règle (ex: passer en multi)
-    res_multi = client.post(f"/api/smart-labels/mappings/{mapping_id}/toggle-multi")
+    # 2. En faire une enseigne à plusieurs catégories
+    res_multi = client.post("/api/smart-labels/mappings", json={
+        "raw_pattern": "MONOPRIX PARIS 11", "clean_description": "Monoprix", "is_multi_category": True})
     assert res_multi.status_code == 200
 
     act_update = db_session.query(ActionHistory).filter(
@@ -688,22 +490,16 @@ def test_validate_ai_suggested_name_guardrail():
 
 # ── TEST 18 : Endpoint API /api/smart-labels/simulate (Règle, Caméléon & IA) ─────
 def test_simulate_smart_label_endpoint_with_rule(client, db_session):
-    learn_label_mapping(
-        db=db_session,
-        raw_label="CB MONOPRIX NATION 75",
-        clean_description="Monoprix Nation",
-        category="Alimentation",
-        is_manual=True
-    )
+    op = named_operation(db_session, "CB MONOPRIX NATION 75", "Monoprix Nation", "Alimentation")
 
     res = client.post("/api/smart-labels/simulate", json={"raw_label": "CB MONOPRIX NATION 75"})
     assert res.status_code == 200
     data = res.json()
-    assert data["source"] == "rule"
+    assert data["source"] == "history"
     assert data["description"] == "Monoprix Nation"
     assert data["category"] == "Alimentation"
-    assert data["is_manual"] is True
-    assert "Correspondance trouvée" in data["explanation"]
+    assert data["operations"] == [{"id": op.id, "date": op.date_operation.isoformat(), "description": "Monoprix Nation",
+                                   "category": "Alimentation", "amount": 20.0}]
 
 
 def test_simulate_smart_label_endpoint_chameleon(client, db_session):

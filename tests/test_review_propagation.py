@@ -43,7 +43,7 @@ def test_a_correction_adjusts_similar_items_still_to_check(db):
     other = _review(db, "AMAZON PAYMENTS EUROPE S C A", "Shopping", days=4)
     untouched = _review(db, "X1234 UEP*ALIM SUPER U VIL", "Courses", desc="Super U", days=5)
 
-    res = update_review_transaction(db, corrected.id, description="Achat sur Amazon", category="Amazon", learn_rule=True)
+    res = update_review_transaction(db, corrected.id, description="Achat sur Amazon", category="Amazon")
 
     db.refresh(other)
     db.refresh(untouched)
@@ -56,7 +56,7 @@ def test_same_bank_label_takes_the_corrected_name_too(db):
     first = _review(db, "PRLV SEPA ACME FITNESS", "Dépenses diverses", days=2)
     second = _review(db, "PRLV SEPA ACME FITNESS", "Dépenses diverses", days=32)
 
-    update_review_transaction(db, first.id, description="Salle de sport", category="Sport", learn_rule=True)
+    update_review_transaction(db, first.id, description="Salle de sport", category="Sport")
 
     db.refresh(second)
     assert (second.category, second.description) == ("Sport", "Salle de sport")
@@ -67,7 +67,7 @@ def test_one_paypal_purchase_does_not_decide_the_others(db):
     first = _review(db, "PayPal Europe S.a.r.l. et Cie S.", "Dépenses diverses", days=2, amount=0.99)
     second = _review(db, "PayPal Europe S.a.r.l. et Cie S.", "Dépenses diverses", days=5, amount=49.99)
 
-    res = update_review_transaction(db, first.id, description="Apple", category="Abonnement loisir", learn_rule=True)
+    res = update_review_transaction(db, first.id, description="Apple", category="Abonnement loisir")
 
     db.refresh(second)
     assert res["propagated"] == 0 and second.category == "Dépenses diverses"
@@ -101,7 +101,7 @@ def test_amazon_rows_with_the_same_label_follow_a_merchant_named_category(db):
     first = _review(db, "AMAZON PAYMENTS EUROPE S C A", "Shopping", days=2, amount=36.88)
     second = _review(db, "AMAZON PAYMENTS EUROPE S C A", "Shopping", days=3, amount=34.89)
 
-    res = update_review_transaction(db, first.id, description="Achat sur Amazon", category="Amazon", learn_rule=True)
+    res = update_review_transaction(db, first.id, description="Achat sur Amazon", category="Amazon")
 
     db.refresh(second)
     assert res["propagated"] == 1
@@ -124,7 +124,7 @@ def test_one_insurer_label_for_several_contracts_keeps_each_contract_name(db):
         contracts.append(tx)
     car, home = contracts
 
-    update_review_transaction(db, car.id, description="Assurance - Auto", category="Assurance", learn_rule=True)
+    update_review_transaction(db, car.id, description="Assurance - Auto", category="Assurance")
 
     db.refresh(home)
     assert (home.description, home.category) == ("Mutuelle du Nord", "Assurance")

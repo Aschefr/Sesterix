@@ -173,7 +173,6 @@ def update_review(
             category=payload.category,
             amount=payload.amount,
             target_forecast_id=payload.target_forecast_id,
-            learn_rule=payload.learn_rule,
             profile_id=active_pid
         )
     except ValueError as e:
@@ -206,7 +205,6 @@ def link_review(
             db,
             tx_id=tx_id,
             target_forecast_id=payload.target_forecast_id,
-            learn_rule=payload.learn_rule,
             description=payload.description,
             category=payload.category,
             amount=payload.amount,
@@ -277,7 +275,6 @@ def override_decision(
             new_to_account_id=payload.new_to_account_id,
             new_date_operation=payload.new_date_operation,
             new_reconciliation_date=payload.new_reconciliation_date,
-            learn_rule=payload.learn_rule,
             profile_id=active_pid
         )
     except ValueError as e:
@@ -301,7 +298,6 @@ def link_decision(
             decision_id=decision_id,
             target_forecast_id=payload.target_forecast_id,
             adjust_amount=payload.adjust_amount,
-            learn_rule=payload.learn_rule,
             description=payload.description,
             category=payload.category,
             amount=payload.amount,

@@ -12,7 +12,7 @@ export interface Status extends WidgetStatus {
 interface Host {
     _pendingReviewTxId:number | null;
     openReviewModal(id:number):void; loadReviewQueue():Promise<void>;
-    loadDecisions():Promise<void>;loadLearnedRules():Promise<void>;updateSummaryPills():void;
+    loadDecisions():Promise<void>;updateSummaryPills():void;
 }
 
 export {countdownLabel} from './countdown';
@@ -59,8 +59,7 @@ export const pilotStatus = controllerMethods<Host>()({
             this.loadStatus(),
             this.loadKPIs(),
             this.loadReviewQueue(),
-            this.loadDecisions(),
-            this.loadLearnedRules()
+            this.loadDecisions()
         ];
         if (window.BankSyncView) {
             if (typeof window.BankSyncView.loadConnections === 'function') {

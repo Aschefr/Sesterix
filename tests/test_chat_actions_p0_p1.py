@@ -50,7 +50,7 @@ def db_session():
 
 def test_schema_target_version():
     """Vérifie que la version cible de schéma est bien 34."""
-    assert TARGET_SCHEMA_VERSION == 41
+    assert TARGET_SCHEMA_VERSION == 42
 
 
 def test_estimate_tokens_french_and_json():

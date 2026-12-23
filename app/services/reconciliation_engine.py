@@ -155,21 +155,18 @@ def compute_text_score(
                 if any(kw.upper() in norm_bank or kw.upper() in raw_bank_label.upper() for kw in target_keywords):
                     return 25
 
-        # 2. Vérification par règles BankLabelMapping si db disponible
+        # 2. Libellé déjà validé par l'utilisateur sous un autre nom
         if db:
             try:
-                from app.models import BankLabelMapping
-                mappings = db.query(BankLabelMapping).filter(
-                    BankLabelMapping.is_ignored == False
-                ).all()
-                # Une règle de l'utilisateur ne rapproche que de ce qu'elle vise : son nom dans celui de la prévision,
+                from app.services.smart_label.operation_names import label_aliases
+                # Un nom de l'utilisateur ne rapproche que de ce qu'il vise : ce nom dans celui de la prévision,
                 # ou exactement sa catégorie. Sa catégorie lue dans un nom (« Boutique » dans « Boutique - Abonnement Annuel »)
                 # faisait prendre tout achat chez ce marchand pour l'abonnement annuel.
                 cand_cat = normalize_raw_label(candidate_cat or "").upper().strip()
-                for m in mappings:
-                    if m.raw_pattern and m.raw_pattern.upper() in norm_bank:
-                        clean_m = normalize_raw_label(m.clean_description or "").upper().strip()
-                        cat_m = normalize_raw_label(m.category or "").upper().strip()
+                for alias_pattern, alias_name, alias_category in label_aliases(db):
+                    if alias_pattern.upper() in norm_bank:
+                        clean_m = normalize_raw_label(alias_name).upper().strip()
+                        cat_m = normalize_raw_label(alias_category).upper().strip()
                         if (clean_m and clean_m in norm_cand) or (cat_m and cat_m == cand_cat):
                             return 25
             except Exception:
@@ -1313,12 +1310,14 @@ def _release_shared_transfers(db: Session, lines: List[Dict[str, Any]],
     """Un virement n'a qu'une ligne par compte. Quand plusieurs lignes d'un même relevé retrouvent le même virement
     déjà pointé, la plus proche le garde ; les autres sont rendues (indices) : ce sont d'autres virements."""
     by_transfer: Dict[int, List[int]] = {}
+    # Une ligne de fichier arrive sans empreinte : sa place dans le relevé la distingue des autres
+    line_key = lambda i: lines[i].get("csv_id") or i
     for i, res in enumerate(results):
         if res and res.get("already_reconciled"):
             by_transfer.setdefault(res["id"], []).append(i)
     released: List[int] = []
     for tx_id, holders in by_transfer.items():
-        if len({lines[i].get("csv_id") for i in holders}) < 2:
+        if len({line_key(i) for i in holders}) < 2:
             continue
         transfer = db.query(Transaction).filter(Transaction.id == tx_id).first()
         journal = _journal_bank_lines(db, tx_id)
@@ -1333,7 +1332,7 @@ def _release_shared_transfers(db: Session, lines: List[Dict[str, Any]],
         keeper = min(holders, key=rank)
         for i in holders:
             if (i != keeper and results[i].get("is_mirror_transfer")
-                    and lines[i].get("csv_id") != lines[keeper].get("csv_id")):
+                    and line_key(i) != line_key(keeper)):
                 results[i] = None
                 released.append(i)
     return released

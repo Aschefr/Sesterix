@@ -1,8 +1,8 @@
 """Une correction de l'utilisateur ajuste les suggestions des opérations encore à vérifier.
 
-Après avoir corrigé une opération (règle mémorisée), les autres opérations à vérifier gardaient leur ancienne
+Après avoir corrigé une opération, les autres opérations à vérifier gardaient leur ancienne
 suggestion : corriger « AMAZON EU SARL » en « Amazon » laissait « AMAZON PAYMENTS EUROPE » en Shopping. On les
-réévalue avec la règle apprise, sans IA, mais on ne suit que ce qui mène à la catégorie que l'utilisateur vient de
+réévalue d'après elle, sans IA, mais on ne suit que ce qui mène à la catégorie que l'utilisateur vient de
 choisir : réévaluer le reste déplacerait aussi des opérations qu'il n'a pas touchées (deux « Super U » de rayons
 différents). Les opérations ajustées restent à vérifier : c'est une meilleure suggestion, pas une validation.
 """
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models import Transaction
 from app.services.history_service import record_action, snapshot_entity
 from app.services.smart_label.normalization import is_multi_category_merchant, normalize_raw_label
+from app.services.smart_label.operation_names import AUTOMATIC_MAX, proposed_name
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ def propagate_correction(db: Session, source: Transaction) -> int:
     types = {t.raw_description: ("income" if t.type == "income" else "expense_var") for t in pending}
     results = resolve_smart_labels_batch(db, labels, use_ai_fallback=False, auto_fallback_category=False, tx_types=types)
 
+    same_name = proposed_name(db, source.description, source_key, bool(source.recurrence_id))
     adjusted = 0
     for tx in pending:
         same_label = bool(source_key) and normalize_raw_label(tx.raw_description) == source_key
@@ -65,14 +67,15 @@ def propagate_correction(db: Session, source: Transaction) -> int:
         # Un même libellé de banque peut couvrir plusieurs contrats (un assureur, plusieurs assurances) : le nom ne passe
         # pas à une opération d'une autre récurrence, seule la catégorie suit
         other_series = bool(tx.recurrence_id) and tx.recurrence_id != source.recurrence_id
-        new_description: Optional[str] = source.description if (same_label and not other_series) else tx.description
+        # « PixelShop - Clavier » corrigé sur un achat : l'autre achat devient « PixelShop », sans le détail
+        new_description: Optional[str] = same_name if (same_label and not other_series) else tx.description
         if tx.category == source.category and tx.description == new_description:
             continue
         before = snapshot_entity(tx)
         tx.category = source.category
         tx.description = new_description
         conf = _SAME_LABEL_CONFIDENCE if same_label else round(float(res.get("confidence") or 0) * 100, 1)
-        tx.confidence_score = max(float(tx.confidence_score or 0), conf)
+        tx.confidence_score = max(float(tx.confidence_score or 0), min(conf, AUTOMATIC_MAX))
         record_action(db, "transaction", tx.id, "UPDATE", before, snapshot_entity(tx),
                       user_name="Auto-Pilote (Suggestion ajustée)")
         adjusted += 1

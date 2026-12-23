@@ -19,6 +19,7 @@ from app.services.finance_engine import (
     predict_next_paycheck, get_main_account
 )
 from app.services.history_service import record_action, snapshot_entity
+from app.services.smart_label.operation_names import mark_corrected
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +198,8 @@ def apply_transaction_correction_tool(
     if description is not None and _normalize_name(description) != _normalize_name(tx.description):
         tx.description = description
         changes["description"] = description
+    if changes:
+        mark_corrected(tx)
 
     if amount is not None and abs(float(amount) - (tx.amount or 0.0)) > 0.01:
         tx.amount = float(amount)

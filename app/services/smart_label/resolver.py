@@ -28,6 +28,7 @@ from .categories import (
 )
 from .gateway import gateway_of_label
 from .learning import get_user_habit_descriptions
+from .operation_names import carried_labels, AMOUNT_FACTOR, known_names, proposed_name
 from .matcher import _compute_match_score, _compute_match_score_precomputed
 from .places import place_words
 from .normalization import (
@@ -89,7 +90,8 @@ def resolve_smart_label(
 ) -> Dict[str, Any]:
     """
     Résout un libellé bancaire brut via le pipeline :
-    1. Règle dans BankLabelMapping (manuelle sanctuarisée 100%, multi-catégories nom seul, ou auto confirmée/provisoire)
+    1. Exceptions de l'utilisateur (libellé ignoré, enseigne à plusieurs catégories), puis nom et catégorie des
+       opérations de même libellé, puis anciennes règles pour les libellés qu'aucune opération ne porte
     2. Détection marchand caméléon natif (nom propre sans catégorie figée)
     3. Fuzzy match sur l'historique des transactions réelles avec détection d'ambiguïté (>= 75% confiance)
     4. Étage 3 (Optionnel) : Fallback IA local Ollama groupé par lot
@@ -121,7 +123,29 @@ def resolve_smart_label(
     # NIVEAU 1 : Base de règles (BankLabelMapping)
     # ---------------------------------------------------------
     # 1.1 Match exact sur raw_pattern
+    p_tokens = _tokenize(pattern)
+    p_sig = p_tokens - _GENERIC_TOKENS
+    exceptions = []
+    for rule in db.query(BankLabelMapping).filter(
+            (BankLabelMapping.is_ignored == True) | (BankLabelMapping.is_multi_category == True)).all():  # noqa: E712
+        r_clean = normalize_raw_label(rule.raw_pattern)
+        r_tokens = _tokenize(r_clean)
+        exceptions.append((rule, r_clean, r_tokens, r_tokens - _GENERIC_TOKENS))
+    known = None
+    if not _matches_exception(pattern, p_tokens, p_sig, exceptions, places):
+        known = _name_from_operations(db, raw_str, pattern, p_tokens, p_sig, tx_type, None, cat_type_map, places)
+    if known and not known["category"] and (use_ai_fallback or auto_fallback_category):
+        return resolve_smart_labels_batch(
+            db, [raw_str], use_ai_fallback=use_ai_fallback, tx_types={raw_str: tx_type} if tx_type else None,
+            auto_fallback_category=auto_fallback_category,
+        )[raw_str]
     exact_rule = db.query(BankLabelMapping).filter(BankLabelMapping.raw_pattern == pattern).first()
+    if known and known["match_score"] >= 1.0:
+        return _backed_by_rule(known, exact_rule)
+    named = carried_labels(db, tx_type)
+    if exact_rule and not _still_useful(exact_rule, named):
+        exact_rule = None
+
     if exact_rule:
         if exact_rule.is_ignored:
             return {
@@ -214,7 +238,7 @@ def resolve_smart_label(
         }
 
     # 1.2 Match partiel sur l'ensemble des règles
-    all_rules = db.query(BankLabelMapping).all()
+    all_rules = [r for r in db.query(BankLabelMapping).all() if _still_useful(r, named)]
     best_rule = None
     best_rule_score = 0.0
 
@@ -223,6 +247,9 @@ def resolve_smart_label(
         if score > best_rule_score:
             best_rule_score = score
             best_rule = rule
+
+    if known and known["match_score"] >= round(best_rule_score, 2):
+        return known
 
     if best_rule and best_rule_score >= 0.75:
         if best_rule.is_ignored:
@@ -417,7 +444,7 @@ def resolve_smart_label(
 
         if not is_history_ambiguous:
             return {
-                "description": best_tx.description,
+                "description": proposed_name(db, best_tx.description, pattern, bool(best_tx.recurrence_id)),
                 "category": best_tx.category,
                 "source": "history",
                 "confidence": min(1.0, round(best_tx_score, 2)),
@@ -471,16 +498,73 @@ def resolve_smart_label(
     }
 
 
-HISTORY_AMOUNT_FACTOR = 10
+def _matches_exception(pattern, p_tokens, p_sig, exceptions, places) -> bool:
+    """Le libellé tombe sous une exception de l'utilisateur (libellé ignoré, ou enseigne à plusieurs catégories)."""
+    return any(_compute_match_score_precomputed(pattern, p_tokens, p_sig, clean, tokens, sig, places) >= 0.75
+               for _rule, clean, tokens, sig in exceptions)
+
+
+def _backed_by_rule(known, rule) -> Dict[str, Any]:
+    """Un nom vu une seule fois est sûr si l'ancienne règle du même libellé disait déjà la même chose."""
+    if known.get("is_provisional") and rule and (rule.is_manual or (rule.match_count or 1) >= 2) \
+            and rule.category == known["category"] and (rule.clean_description or "").startswith(known["description"]):
+        return {**known, "confidence": 1.0, "is_provisional": False}
+    return known
+
+
+def _still_useful(rule, named) -> bool:
+    """Une ancienne règle ne sert plus dès qu'une opération porte son libellé ; une exception sert toujours."""
+    return bool(rule.is_ignored or rule.is_multi_category or rule.raw_pattern not in named)
+
+
+def _name_from_operations(db, raw_str, pattern, p_tokens, p_sig, tx_type, amount, cat_type_map,
+                          places) -> Optional[Dict[str, Any]]:
+    """Nom et catégorie repris des opérations de même libellé, ou d'un libellé très proche (voir operation_names)."""
+    best, best_score = None, 0.0
+    for k in known_names(db):
+        if tx_type and k.income is not None and k.income != (tx_type == "income"):
+            continue
+        score = _compute_match_score_precomputed(pattern, p_tokens, p_sig, k.pattern, k.tokens, k.sig, places)
+        if k.income is None and score < 1.0:
+            continue
+        if score > best_score and (k.fits(amount) or (k.merchant and score >= 1.0)):
+            best, best_score = k, score
+    if best is None or best_score < 0.75:
+        return None
+    if best.income is None:
+        return {"description": best.name, "category": None, "source": "rule", "confidence": 1.0, "match_score": 1.0, "mapping_id": None,
+                "is_manual": False, "is_multi_category": False, "smart_known_name": True, "operation_ids": best.operation_ids[:3]}
+    category = best.category
+    if category and not is_category_compatible_with_tx_type(cat_type_map.get(category), tx_type):
+        category = None
+    if not category:
+        found = match_category_from_text(db, raw_str, tx_type=tx_type) or match_category_from_text(db, pattern, tx_type=tx_type)
+        category = found[0] if found else None
+    # Vu une seule fois : sûr seulement si le libellé est le même et que l'utilisateur a validé l'opération
+    sure = (len(best.operation_ids) >= 2 or (best_score >= 1.0 and best.trusted)) and (
+        best.category_sure or category != best.category)
+    return {
+        "description": best.name if best.fits(amount) else best.merchant,
+        "category": category,
+        "source": "history" if category else "ambiguous",
+        "match_score": round(best_score, 2),
+        "confidence": min(1.0 if sure else 0.60, round(best_score, 2)),
+        "is_provisional": not sure,
+        "mapping_id": None,
+        "is_manual": False,
+        "is_multi_category": not category and is_multi_category_merchant(pattern),
+        "smart_known_name": True,
+        "operation_ids": best.operation_ids[:3],
+    }
 
 
 def _amount_fits(amount: float, seen: Optional[Tuple[float, float]]) -> bool:
-    """Montant du même ordre que ceux déjà vus sous ce nom (moins de HISTORY_AMOUNT_FACTOR fois d'écart)."""
+    """Montant du même ordre que ceux déjà vus sous ce nom (moins de AMOUNT_FACTOR fois d'écart)."""
     if not seen or seen[1] <= 0:
         return True
     low, high = seen
     amount = abs(amount)
-    return low / HISTORY_AMOUNT_FACTOR <= amount <= high * HISTORY_AMOUNT_FACTOR
+    return low / AMOUNT_FACTOR <= amount <= high * AMOUNT_FACTOR
 
 
 def _ignored_by_rule(pattern, p_tokens, p_sig, rule_by_pattern, rule_data, places) -> bool:
@@ -556,6 +640,9 @@ def resolve_smart_labels_batch(
         r_sig = r_tokens - _GENERIC_TOKENS
         rule_data.append((r, r_clean, r_tokens, r_sig))
 
+    exceptions = [d for d in rule_data if d[0].is_ignored or d[0].is_multi_category]
+    named_by_type = {t: carried_labels(db, t) for t in {None, *(tx_types or {}).values()}}
+
     # Pré-calculer les tokens et chaînes nettoyées des transactions candidates (une seule fois pour tout le lot)
     cand_data = []
     for tx in recent_txs:
@@ -609,8 +696,18 @@ def resolve_smart_labels_batch(
             }
             continue
 
-        # 1. Match exact règle
-        if pattern in rule_by_pattern:
+        # 1. Opérations déjà nommées, puis anciennes règles pour les libellés qu'aucune opération ne porte
+        flow = tx_types.get(raw_str) if tx_types else None
+        raw_amount = amounts.get(raw_str) if amounts else None
+        known = None
+        if not _matches_exception(pattern, p_tokens, p_sig, exceptions, places):
+            known = _name_from_operations(db, raw_str, pattern, p_tokens, p_sig, flow, raw_amount, cat_type_map, places)
+        if known and known["match_score"] >= 1.0:
+            results[raw_str] = _backed_by_rule(known, rule_by_pattern.get(pattern))
+            continue
+
+        named = named_by_type[flow]
+        if pattern in rule_by_pattern and _still_useful(rule_by_pattern[pattern], named):
             r = rule_by_pattern[pattern]
             if r.is_ignored:
                 results[raw_str] = {
@@ -675,10 +772,16 @@ def resolve_smart_labels_batch(
         best_rule = None
         best_rule_score = 0.0
         for r, r_clean, r_tokens, r_sig in rule_data:
+            if not _still_useful(r, named):
+                continue
             score = _compute_match_score_precomputed(pattern, p_tokens, p_sig, r_clean, r_tokens, r_sig, places)
             if score > best_rule_score:
                 best_rule_score = score
                 best_rule = r
+
+        if known and known["match_score"] >= round(best_rule_score, 2):
+            results[raw_str] = known
+            continue
 
         if best_rule and best_rule_score >= 0.75:
             if best_rule.is_ignored:
@@ -791,7 +894,7 @@ def resolve_smart_labels_batch(
 
             if not is_batch_ambiguous:
                 results[raw_str] = {
-                    "description": best_tx.description,
+                    "description": proposed_name(db, best_tx.description, pattern, bool(best_tx.recurrence_id)),
                     "category": best_tx.category,
                     "source": "history",
                     "confidence": min(1.0, round(best_score, 2)),
@@ -931,7 +1034,9 @@ def resolve_smart_labels_batch(
 
                             for raw in unresolved_by_clean.get(clean_d, []):
                                 # 1. Évaluation du nom proposé par l'IA via le garde-fou anti-déchets
-                                if candidate_name:
+                                if results[raw].get("smart_known_name"):
+                                    pass  # nom donné par l'utilisateur : l'IA ne cherche que la catégorie
+                                elif candidate_name:
                                     validated_name = validate_ai_suggested_name(
                                         candidate_name,
                                         raw_label=raw,
@@ -1005,8 +1110,9 @@ def resolve_smart_labels_batch(
             if not starter:
                 continue
             name, _flow, reliable = starter
+            known_name = results[raw]["description"] if results[raw].get("smart_known_name") else None
             results[raw].update({
-                "description": display_name_from_label(raw) or raw,
+                "description": known_name or display_name_from_label(raw) or raw,
                 "category": existing.get(name.lower(), name),
                 "source": "keyword",
                 "confidence": _STRONG_CONFIDENCE if reliable else _STARTER_CONFIDENCE,
@@ -1041,7 +1147,9 @@ def resolve_smart_labels_batch(
                     res["description"] = display_name_from_label(raw)
                 elif res.get("source") in ("multi_category", "ambiguous"):
                     res["confidence"] = _REVIEW_CONFIDENCE
-                    if not res.get("is_manual"):
+                    if res.get("smart_known_name"):
+                        res["source"] = "fallback"
+                    elif not res.get("is_manual"):
                         res["description"] = display_name_from_label(raw)
 
     for res in results.values():

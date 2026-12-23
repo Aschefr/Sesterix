@@ -8,7 +8,7 @@ Suite de validation automatisée pour l'Étape 5.5 de la roadmap Auto-Pilote :
 - T5.5.4 : Création autonome des catégories (auto_create_missing_categories = True vs fallback)
 - T5.5.5 : Auto-apprentissage des règles marchands (auto_learn_merchant_rules = True vs False)
 - T5.5.6 : Snapshot / Restauration lors de l'activation / désactivation globale de l'Auto-Pilote
-- Endpoints API : /api/transactions/autopilot/history et /api/smart-labels/autopilot/history
+- Endpoints API : /api/transactions/autopilot/history
 """
 
 import json
@@ -38,7 +38,6 @@ from app.services.autopilot_service import (
     is_autopilot_enabled,
     set_autopilot_enabled,
     get_operations_automations_history,
-    get_smart_labels_automations_history,
     AUTOPILOT_MANAGED_KEYS,
 )
 from app.services.bank_sync_scheduler import _PENDING_SYNC_DATA
@@ -349,7 +348,7 @@ def test_t5_5_4_category_auto_creation_modularity(test_db):
 
 def test_t5_5_5_merchant_rule_learning_only_on_manual_action(test_db):
     """T5.5.5 : L'ingestion automatique ne crée JAMAIS de règle dans BankLabelMapping (pas de pollution),
-    mais une correction manuelle d'une décision Auto-Pilote (correct_autopilot_decision) mémorise une règle sanctuarisée."""
+    une correction de l'utilisateur non plus : le nom reste sur l'opération, d'où la suivante le reprend."""
     set_config(test_db, "auto_pilot_enabled", "true")  # interrupteur général : la case seule ne suffit pas
     test_db.query(GlobalConfig).filter(GlobalConfig.key == "auto_commit_incoming_transactions").first().value = "true"
     test_db.commit()
@@ -382,9 +381,9 @@ def test_t5_5_5_merchant_rule_learning_only_on_manual_action(test_db):
     res = process_incoming_batch(test_db, "conn_sncf", batch, profile_id="p1")
     assert res["auto_committed"] == 1
     mapping = test_db.query(BankLabelMapping).filter(BankLabelMapping.raw_pattern.like("%SNCF%")).first()
-    assert mapping is None, "L'ingestion automatique ne doit jamais créer de règle marchande à l'aveugle"
+    assert mapping is None
 
-    # 2. Correction manuelle utilisateur : crée une règle sanctuarisée (is_manual=True)
+    # 2. Correction manuelle utilisateur : l'opération suivante en tient compte
     from app.services.autopilot_service import override_autopilot_decision
     from app.models import AutopilotDecisionLog
     decision = test_db.query(AutopilotDecisionLog).filter(AutopilotDecisionLog.action == "AUTO_COMMIT").first()
@@ -397,12 +396,10 @@ def test_t5_5_5_merchant_rule_learning_only_on_manual_action(test_db):
         new_description="Train SNCF Pro",
     )
     assert correct_res["success"] is True
-    assert correct_res["learned_rule"] is True
-    learned_rule = test_db.query(BankLabelMapping).filter(BankLabelMapping.raw_pattern.like("%SNCF%")).first()
-    assert learned_rule is not None
-    assert learned_rule.is_manual is True
-    assert learned_rule.clean_description == "Train SNCF Pro"
-    assert learned_rule.category == "Voyages Pro"
+    assert test_db.query(BankLabelMapping).count() == 0
+    from app.services.smart_label import resolve_smart_label
+    next_one = resolve_smart_label(test_db, "SNCF CONNECT VOYAGES 75")
+    assert (next_one["description"], next_one["category"]) == ("Train SNCF Pro", "Voyages Pro")
 
 
 def test_t5_5_6_autopilot_custom_preferences_preservation(test_db):
@@ -469,14 +466,6 @@ def test_history_endpoints(test_db):
     )
     test_db.add(dlog)
 
-    # 2. Générer une règle apprise
-    mapping = BankLabelMapping(
-        raw_pattern="PHARMACIE CENTRALE",
-        clean_description="Pharmacie Centrale",
-        category="Santé",
-        is_manual=False,
-    )
-    test_db.add(mapping)
     test_db.commit()
 
     # Tester l'endpoint transactions autopilot history
@@ -487,14 +476,6 @@ def test_history_endpoints(test_db):
     assert data_op[0]["label"] == "PHARMACIE CENTRALE"
     assert data_op[0]["amount"] == -18.50
     assert data_op[0]["action"] == "AUTO_COMMIT"
-
-    # Tester l'endpoint smart labels autopilot history
-    res_sl = client.get("/api/smart-labels/autopilot/history?limit=5")
-    assert res_sl.status_code == 200
-    data_sl = res_sl.json()
-    assert len(data_sl) >= 1
-    assert data_sl[0]["clean_label"] == "Pharmacie Centrale"
-    assert data_sl[0]["category"] == "Santé"
 
     app.dependency_overrides.clear()
 

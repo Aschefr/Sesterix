@@ -69,7 +69,7 @@ def linked(db):
 def test_undoing_after_moving_the_line_away_and_back_targets_the_right_forecast(db, linked):
     life, legal, decision = linked
     # Déplacée vers la prévision du mois suivant, puis déliée depuis le journal : la ligne revient sur « Vie »
-    link_review_transaction(db, tx_id=life.id, target_forecast_id=legal.id, learn_rule=False)
+    link_review_transaction(db, tx_id=life.id, target_forecast_id=legal.id)
     unlink_forecast_decision(db, decision.id)
     db.refresh(life)
     assert life.csv_id == BANK_CSV
