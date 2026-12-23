@@ -371,9 +371,10 @@ def process_incoming_batch(
     threshold = get_auto_reconcile_threshold(db)
 
     # Comptes dont c'est le premier relevé : leur solde de départ sera recalé sur la banque une fois le lot écrit
-    from app.services.bank_sync.opening_balance import accounts_without_bank_history, align_opening_balances
+    from app.services.bank_sync.opening_balance import accounts_without_bank_history, align_opening_balances, first_statement_accounts
     first_statement_ids = accounts_without_bank_history(
-        db, (acc.get("account_id") for acc in preview_data.get("accounts", [])))
+        db, (acc.get("account_id") for acc in preview_data.get("accounts", []))
+    ) | first_statement_accounts(db, preview_data.get("accounts", []))
 
     # 2. Enrichissement Smart Labels si non déjà appliqué
     try:
@@ -1254,7 +1255,7 @@ def process_incoming_batch(
             save_pending_sync_data(db, conn_id, residual_preview, profile_id=pid)
         else:
             # 100% des opérations traitées avec succès, libération du sas
-            clear_pending_sync_for_connection(db, conn_id, profile_id=pid)
+            clear_pending_sync_for_connection(db, conn_id, profile_id=pid, accounts=preview_data.get("accounts") or [])
 
         # 3.B Sauvegarde du relevé intégral pour consultation ("Sas de consultation")
         statement_snapshot = {

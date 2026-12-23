@@ -63,6 +63,11 @@ def _get_config_value(db: Session, key: str, default: str = "") -> str:
     return cfg.value if cfg else default
 
 
+def has_first_statement(db: Session) -> bool:
+    """Le relevé en attente contient-il le premier relevé d'un compte ?"""
+    return '"first_statement": true' in _get_config_value(db, "bank_pending_sync_cache", "")
+
+
 def _set_config_value(db: Session, key: str, value: str):
     cfg = db.query(GlobalConfig).filter(GlobalConfig.key == key).first()
     if cfg:
@@ -72,11 +77,22 @@ def _set_config_value(db: Session, key: str, value: str):
     db.commit()
 
 
-def clear_pending_sync_for_connection(db: Session, conn_id: int, profile_id: Optional[str] = None):
-    """Purge le sas d'opérations en attente pour une connexion spécifique d'un profil."""
+def clear_pending_sync_for_connection(db: Session, conn_id: int, profile_id: Optional[str] = None,
+                                      accounts: Optional[List[Dict[str, Any]]] = None):
+    """Purge le sas d'opérations en attente pour une connexion spécifique d'un profil. Tous les fichiers importés
+    partagent la même connexion : avec `accounts`, les lignes d'un fichier d'un autre compte continuent d'attendre."""
     global _PENDING_SYNC_DATA
     pid = _resolve_profile_id(profile_id)
     cid = _normalize_conn_id(conn_id)
+    if cid == CSV_IMPORT_CONN_ID and accounts is not None and pid in _PENDING_SYNC_DATA:
+        data = _PENDING_SYNC_DATA[pid].get(cid) or {}
+        kept = [acc for acc in data.get("accounts") or [] if acc.get("transactions")
+                and not any(_matches_account(acc, done) for done in accounts)]
+        if kept:
+            data["accounts"] = kept
+            _set_config_value(db, "bank_pending_sync_cache", json.dumps({str(k): v for k, v in _PENDING_SYNC_DATA[pid].items()}))
+            stats_cache.invalidate(pid)
+            return
     if pid in _PENDING_SYNC_DATA:
         _PENDING_SYNC_DATA[pid].pop(cid, None)
         _PENDING_SYNC_DATA[pid].pop(str(cid), None)
@@ -121,6 +137,9 @@ def add_dismissed_transaction(db: Session, csv_id: str, metadata: Optional[Dict[
     pid = _resolve_profile_id(profile_id)
     key = f"bank_dismissed_transactions_{pid}" if pid != "default" else "bank_dismissed_transactions"
     dismissed = get_dismissed_transactions(db, profile_id)
+    if csv_id not in dismissed:
+        from app.services.bank_sync.opening_balance import waiting_line_dismissed
+        waiting_line_dismissed(db, csv_id)
     dismissed[csv_id] = {
         **(metadata or {}),
         "dismissed_at": datetime.now(timezone.utc).isoformat()
@@ -141,6 +160,8 @@ def remove_dismissed_transaction(db: Session, csv_id: str, profile_id: Optional[
     removed = False
     if csv_id in dismissed:
         del dismissed[csv_id]
+        from app.services.bank_sync.opening_balance import waiting_line_dismissed
+        waiting_line_dismissed(db, csv_id, dismissed=False)
         _set_config_value(db, key, json.dumps(dismissed))
         logger.info(f"[BankSyncScheduler] Opération retirée des exclusions persistantes / restaurée (profil={pid}).")
         removed = True
@@ -359,9 +380,10 @@ def get_all_pending_sync(db: Session, profile_id: Optional[str] = None) -> Dict[
         else:
             acc_copy["local_reconciled_balance"] = None
 
-        # Vérifier si les soldes sont conformes au centime près
+        # Vérifier si les soldes sont conformes au centime près. Au premier relevé, ils le sont forcément (le compte vient
+        # de recevoir le solde de la banque) : son historique n'est pas pour autant déjà compté
         is_balance_conformed = False
-        if acc_copy.get("bank_balance") is not None and acc_copy.get("local_reconciled_balance") is not None:
+        if not acc.get("first_statement") and acc_copy.get("bank_balance") is not None and acc_copy.get("local_reconciled_balance") is not None:
             is_balance_conformed = abs(acc_copy["bank_balance"] - acc_copy["local_reconciled_balance"]) < 0.005
 
         txs = acc.get("transactions", [])

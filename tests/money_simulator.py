@@ -25,7 +25,7 @@ from app.models import Account, ActionHistory, AutopilotDecisionLog, Base, BankC
 from app.routers import transactions
 from app.schemas.api_schemas import TransactionUpdate
 from app.services import autopilot_service, history_service, stats_cache
-from app.services.bank_sync import sync_service
+from app.services.bank_sync import opening_balance, sync_service
 from app.services.bank_sync.pending_store import clear_all_pending_sync, get_all_pending_sync, remove_committed_from_pending
 from app.services.credential_vault import CredentialVault
 from app.services.finance_engine import calculate_balances
@@ -41,6 +41,7 @@ FATE = ("matched_db_id", "is_dismissed", "is_auto_dismissed", "already_reconcile
 
 
 WIDE = 20000
+NEWCOMER = 30000  # en plus : le compte 2 n'a jamais été relevé, et des virements sont saisis après leur annonce
 
 
 class MoneyLost(AssertionError):
@@ -68,7 +69,8 @@ class World:
             Account(id=2, name="Livret", type="Livret", initial_balance=START[2]),
             BankConnection(id=1, backend="fake", label="Banque", account_mapping=json.dumps({v: k for k, v in REMOTE.items()})),
         ])
-        for account in REMOTE:  # un compte déjà suivi : son solde de départ n'est plus recalculé
+        self.newcomer = seed >= NEWCOMER and self.source != "fichiers"  # un fichier ne donne pas le solde de la banque
+        for account in [1] if self.newcomer else REMOTE:  # un compte déjà suivi : son solde de départ n'est plus recalculé
             old = self.day - timedelta(days=60)
             self.db.add(Transaction(description="Ancienne", amount=1.0, type="income", to_account_id=account,
                                     date_operation=old, reconciliation_date=old))
@@ -153,10 +155,18 @@ class World:
             asyncio.run(import_to_pending(file=SimpleNamespace(filename="releve.csv", read=read), account_id=account,
                                           section_title=None, db=self.db))
 
+    def _clock(self):
+        """Le recalage du solde de départ regarde les virements des derniers jours : ceux du scénario."""
+        return mock.patch.object(opening_balance, "date", SimpleNamespace(today=lambda: self.day))
+
     def _sync(self, connection):
+        if self.newcomer and 2 in json.loads(connection.account_mapping).values():
+            self.newcomer = False  # le compte vient d'être créé depuis la banque, avec son solde du jour
+            self.db.get(Account, 2).initial_balance = self.expected(2)
+            self.db.commit()
         fakes = {"_get_woob": lambda: SimpleNamespace(load_backend=lambda *a, **k: self._bank()), "_get_woob_storage": lambda: None,
                  "_apply_hotfixes": lambda *a, **k: None, "_safe_unload_backend": lambda *a, **k: None}
-        with mock.patch.multiple(sync_service, **fakes), \
+        with mock.patch.multiple(sync_service, **fakes), self._clock(), \
                 mock.patch.object(CredentialVault, "has_credentials", staticmethod(lambda *a: True)), \
                 mock.patch.object(CredentialVault, "retrieve_credentials", staticmethod(lambda *a: {"login": "x"})):
             preview = sync_service.BankSyncService.fetch_preview_transactions(
@@ -164,7 +174,8 @@ class World:
         if os.environ.get("SIM_FATE"):
             print("relevé", [{k: v for k, v in tx.items() if v and k in FATE} for acc in preview["accounts"]
                              for tx in acc["transactions"] if os.environ["SIM_FATE"] in tx["csv_id"]])
-        autopilot_service.process_incoming_batch(self.db, connection.id, preview, profile_id="default", restore_point=False)
+        with self._clock():
+            autopilot_service.process_incoming_batch(self.db, connection.id, preview, profile_id="default", restore_point=False)
 
     def save_statement(self):
         """« Enregistrer » dans la fenêtre du relevé : tout ce qui attend, comme le fait l'interface."""
@@ -175,7 +186,8 @@ class World:
                  for acc in get_all_pending_sync(self.db).get("accounts", []) for tx in acc.get("transactions", [])
                  if not (tx.get("is_dismissed") or tx.get("is_auto_dismissed") or tx.get("already_reconciled"))]
         if items:
-            sync_service.BankSyncService.commit_reviewed_transactions(self.db, 1, items)
+            with self._clock():
+                sync_service.BankSyncService.commit_reviewed_transactions(self.db, 1, items)
             remove_committed_from_pending(self.db, [t["csv_id"] for t in items if t.get("csv_id")])
 
     def forecast(self):
@@ -193,6 +205,16 @@ class World:
         self._save(tx)
         if self.rng.random() < 0.7:
             self._new_line(1, -round(amount + self.rng.choice([0, 0, 0, 0.6]), 2), shop)
+
+    def typed_after_announce(self):
+        """La banque annonce un débit, l'utilisateur saisit ensuite le virement à la main."""
+        amount = self.rng.choice(self.amounts)
+        self.coming.append((self.day, 1, -amount, "VIREMENT VERS LIVRET"))
+        self._sync(self._connection_of(1) if self.source == "deux banques" else self.db.get(BankConnection, 1))
+        self.save_statement()
+        self._save(Transaction(description="Vers livret", amount=amount, type="transfer", category="Épargne",
+                               date_operation=self.day, from_account_id=1, to_account_id=2))
+        self.lines.append((self.day, 2, amount, "VIREMENT DE COURANT"))
 
     def internal_transfer(self):
         """Virement du compte 1 au compte 2, parfois prévu ; la banque montre ses deux côtés, pas toujours ensemble."""
@@ -227,7 +249,7 @@ class World:
 
     def undo(self):
         action = history_service.last_undoable(self.db)
-        if action:
+        if action and action.entity_type != "account":  # annuler le recalage du solde de départ, c'est vouloir un autre solde
             history_service.undo_entry(self.db, action)
             return f"{action.entity_type} {action.action_type} {action.user_name}"
 
@@ -243,7 +265,8 @@ class World:
             return None
         candidates = autopilot_service.list_link_candidates(self.db, tx.id)
         if not (tx.raw_description or "").startswith("VIREMENT"):  # personne ne relie un achat à un virement
-            candidates = [c for c in candidates if self.db.get(Transaction, c["id"]).type != "transfer"]
+            targets = {c["id"]: self.db.get(Transaction, c["id"]) for c in candidates}
+            candidates = [c for c in candidates if targets[c["id"]].type != "transfer" and "VERS LIVRET" not in (targets[c["id"]].raw_description or "")]
         if "RECU" in (tx.raw_description or ""):  # ni l'argent d'un autre profil à un virement entre ses deux comptes
             candidates = [c for c in candidates if self.db.get(Transaction, c["id"]).from_account_id is None]
         if candidates and self.rng.random() < 0.6:
@@ -323,6 +346,8 @@ class World:
             + [self.answer_transfer] * 2 + [self.review] * 3 + [self.undo] * 2 + [self.redo, self.take_back_decision, self.correct_transfer, self.delete, self.skip]
         if self.wide:
             actions += [self.unpoint, self.edit] * 3 + [self.rollback_batch]
+        if self.seed >= NEWCOMER:
+            actions += [self.typed_after_announce] * (0 if self.source == "fichiers" else 2)  # un fichier n'annonce rien
         only = os.environ.get("SIM_ONLY")  # trier les échecs : n'activer que certaines actions
         if only:
             actions = [a for a in actions if a.__name__ in only.split(",")]

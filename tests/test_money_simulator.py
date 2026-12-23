@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.models import BankConnection, Transaction
+from app.models import Account, BankConnection, Transaction
 from app.services import autopilot_service, history_service
 from app.services.bank_sync.sync_service import LineFingerprints
 from tests.money_simulator import World, play
@@ -258,3 +258,277 @@ def test_an_announced_line_skipped_then_debited_counts(world):
     for _ in range(2):
         world.statement(everything=True)
     world.check()
+
+
+# ── Virement saisi après l'annonce du débit, premier relevé d'un compte ajouté ──────────────
+
+@pytest.mark.parametrize("seed", [30008, 30017, 30036, 30054, 30061, 30074, 30076, 30133, 30251, 30300])
+def test_every_bank_line_counts_once_with_a_new_account(seed):
+    play(seed)
+
+
+def _announce_then_type(w, label="VIREMENT VERS LIVRET", **fields):
+    w.source = "deux banques"
+    line = (w.day, 1, -40.0, label)
+    w.coming.append(line)
+    w._sync(w._connection_of(1))
+    w.save_statement()
+    return line, _plan(w, **fields)
+
+
+@pytest.mark.parametrize("first", ["credit", "debit"])
+def test_a_transfer_typed_after_its_announce_counts_once(world, first):
+    w = world
+    announced, transfer = _announce_then_type(w)
+    w._connection_of(2)
+    for side in (first, "debit" if first == "credit" else "credit"):
+        if side == "debit":
+            w.coming.remove(announced)
+            w.lines.append(announced)
+        else:
+            w.lines.append((w.day, 2, 40.0, "VIREMENT DE COURANT"))
+        w._sync(w._connection_of(1 if side == "debit" else 2))
+        w.save_statement()
+    w.check()
+    assert [t.id for t in _transfers(w)] == [transfer.id]
+    assert w.db.query(Transaction).filter(Transaction.amount == 40.0).count() == 1
+
+
+@pytest.mark.parametrize("label, fields", [
+    ("MARCHAND DU LAC", {}),                                     # rien ne parle d'un virement
+    ("CB LIVRET EXEMPLE", {}),                                   # une carte
+    ("VIREMENT VERS LIVRET", {"amount": 41.0}),
+    ("VIREMENT VERS LIVRET", {"from_account_id": 2, "to_account_id": 1}),
+])
+def test_an_announced_line_that_is_not_the_transfer_stays(world, label, fields):
+    from app.services.bank_sync.transfer_pairing import merge_announced_transfers
+    _announce_then_type(world, label, **fields)
+    assert merge_announced_transfers(world.db) == 0
+    assert world.db.query(Transaction).filter(Transaction.csv_id.like("woob_coming_%")).count() == 1
+
+
+def test_two_possible_transfers_leave_the_announce_alone(world):
+    from app.services.bank_sync.transfer_pairing import merge_announced_transfers
+    _announce_then_type(world)
+    _plan(world)
+    assert merge_announced_transfers(world.db) == 0
+
+
+def test_undoing_the_merge_gives_the_announce_back(world):
+    from app.services.bank_sync.transfer_pairing import merge_announced_transfers
+    _, transfer = _announce_then_type(world)
+    assert merge_announced_transfers(world.db) == 1
+    history_service.undo_entry(world.db, history_service.last_undoable(world.db))
+    world.db.expire_all()
+    assert world.db.get(Transaction, transfer.id).csv_id is None
+    assert world.db.query(Transaction).filter(Transaction.csv_id.like("woob_coming_%")).count() == 1
+
+
+def _new_account(w):
+    """Le compte 2 vient d'être créé depuis une autre banque : il a déjà un mois d'opérations, jamais relevées."""
+    w.source = "deux banques"
+    w._connection_of(2)
+    w.db.query(Transaction).filter(Transaction.to_account_id == 2).delete()
+    w.lines += [(w.day - timedelta(days=20), 2, -300.0, "CB EPICERIE DU LAC"), (w.day - timedelta(days=12), 2, -80.0, "CB STATION NORD")]
+
+
+def _statement(w, account):
+    w._sync(w._connection_of(account))
+    w.save_statement()
+
+
+@pytest.mark.parametrize("arrival", ["avant le relevé", "après le relevé"])
+def test_a_transfer_confirmed_first_does_not_double_the_new_account(world, arrival):
+    w = world
+    _new_account(w)
+    _plan(w)
+    w.lines.append((w.day, 1, -40.0, "VIREMENT VERS LIVRET"))
+    _statement(w, 1)
+    credit = (w.day, 2, 40.0, "VIREMENT DE COURANT")
+    if arrival == "avant le relevé":
+        w.lines.append(credit)
+    w.db.get(Account, 2).initial_balance = w.expected(2)
+    w.db.commit()
+    _statement(w, 2)
+    if arrival == "après le relevé":
+        w.lines.append(credit)
+        _statement(w, 2)
+    w.check()
+
+
+def test_the_opening_balance_moves_only_at_the_first_statement(world):
+    """Un livret qui ne reçoit que des virements : son solde de départ, corrigé par l'utilisateur, n'est plus touché."""
+    w = world
+    w.source = "deux banques"
+    w._connection_of(2)
+    w.db.query(Transaction).filter(Transaction.to_account_id == 2).delete()
+    _plan(w)
+    w.lines += [(w.day, 1, -40.0, "VIREMENT VERS LIVRET"), (w.day, 2, 40.0, "VIREMENT DE COURANT")]
+    _statement(w, 1)
+    _statement(w, 2)
+    w.db.get(Account, 2).initial_balance = 123.0
+    w.db.commit()
+    _statement(w, 2)
+    w.db.expire_all()
+    assert w.db.get(Account, 2).initial_balance == 123.0
+
+
+def test_the_lines_of_a_first_file_wait_when_a_second_file_is_done():
+    from app.services.bank_sync.pending_store import CSV_IMPORT_CONN_ID, clear_pending_sync_for_connection, get_all_pending_sync, save_pending_sync_data
+    w = World(autopilot=True)
+    files = [{"accounts": [{"account_id": a, "account_name": str(a), "transactions": [
+        {"csv_id": f"csv_{a}_0", "date_operation": str(w.day), "description": "CB EXEMPLE", "amount": 9.0, "raw_amount": -9.0}]}]} for a in (1, 2)]
+    for file in files:
+        save_pending_sync_data(w.db, CSV_IMPORT_CONN_ID, file)
+    clear_pending_sync_for_connection(w.db, CSV_IMPORT_CONN_ID, accounts=files[1]["accounts"])
+    assert [acc["account_id"] for acc in get_all_pending_sync(w.db)["accounts"]] == [1]
+    clear_pending_sync_for_connection(w.db, CSV_IMPORT_CONN_ID, accounts=files[0]["accounts"])
+    assert not get_all_pending_sync(w.db)["accounts"]
+    w.close()
+
+
+def test_a_bank_that_gives_only_the_balance_keeps_the_last_word(world):
+    """Prêt, plan d'épargne : aucune ligne, seulement un solde, qui contient déjà le virement."""
+    w = world
+    w.source = "deux banques"
+    w._connection_of(2)
+    w.db.query(Transaction).filter(Transaction.to_account_id == 2).delete()
+    w.db.get(Account, 2).initial_balance = w.expected(2)
+    w.db.commit()
+    lines, bank = w.lines, w._bank
+
+    def balance_only():
+        found = bank()
+        history = found.iter_history
+        found.iter_history = lambda account: [] if account.id == "0002" else history(account)
+        return found
+    w._bank = balance_only
+    for n in range(3):
+        _plan(w, amount=40.0 + n)
+        lines += [(w.day, 1, -40.0 - n, "VIREMENT VERS LIVRET"), (w.day, 2, 40.0 + n, "invisible")]
+        _statement(w, 1)
+        _statement(w, 2)
+        w.day += timedelta(days=2)
+    w.check()
+
+
+def _waiting(w, account):
+    from app.services.bank_sync.pending_store import get_all_pending_sync
+    return [tx for acc in get_all_pending_sync(w.db)["accounts"] if acc["account_id"] == account for tx in acc["transactions"]]
+
+
+def _save_line(w, tx, account):
+    from app.services.bank_sync.pending_store import remove_committed_from_pending
+    from app.services.bank_sync.sync_service import BankSyncService
+    BankSyncService.commit_reviewed_transactions(w.db, 1, [{**tx, "account_id": account}])
+    remove_committed_from_pending(w.db, [tx["csv_id"]])
+
+
+def _balance(w, account):
+    from app.services.finance_engine import calculate_balances
+    w.db.expire_all()
+    return round(calculate_balances(w.db, only_reconciled=True)[account], 2)
+
+
+def test_first_statement_by_hand_line_by_line():
+    """Sans Auto-Pilote : enregistrer une ligne d'un autre compte ne bouge pas celui-ci ; enregistrer une partie de son
+    historique puis écarter le reste le laisse au solde de la banque, et reprendre la ligne écartée aussi."""
+    from app.services.bank_sync.pending_store import dismiss_pending_transaction, remove_dismissed_transaction
+    w = World(autopilot=False)
+    w.day += timedelta(days=30)
+    _new_account(w)
+    w.lines.append((w.day, 1, -12.5, "CB BOULANGERIE SOLEIL"))
+    w.db.get(Account, 2).initial_balance = w.expected(2)
+    w.db.commit()
+    w._sync(w._connection_of(1))
+    w._sync(w._connection_of(2))
+    _save_line(w, _waiting(w, 1)[0], 1)
+    assert _balance(w, 2) == w.expected(2)
+    kept, ignored = _waiting(w, 2)
+    _save_line(w, kept, 2)
+    dismiss_pending_transaction(w.db, ignored["csv_id"])
+    assert _balance(w, 2) == w.expected(2)
+    remove_dismissed_transaction(w.db, ignored["csv_id"])
+    _save_line(w, ignored, 2)
+    w.check()
+    w.close()
+
+
+@pytest.mark.parametrize("label, merged", [("VIR DUPONT LOYER", 0), ("VIREMENT VERS LIVRET", 1)])
+def test_a_skipped_transfer_takes_only_an_announce_that_names_its_account(world, label, merged):
+    from app.services.bank_sync.transfer_pairing import merge_announced_transfers
+    _announce_then_type(world, label, is_skipped=True)
+    assert merge_announced_transfers(world.db) == merged
+
+
+def test_the_merge_keeps_what_the_user_added_and_survives_a_deleted_account(world):
+    from app.services.bank_sync.transfer_pairing import merge_announced_transfers
+    w = world
+    _, transfer = _announce_then_type(w)
+    announced = w.db.query(Transaction).filter(Transaction.csv_id.like("woob_coming_%")).one()
+    announced.comment, announced.attachments, transfer.attachments = "à garder", "a.pdf", "b.pdf"
+    w.db.commit()
+    assert merge_announced_transfers(w.db) == 0  # deux pièces jointes : rien n'est effacé
+    transfer.attachments = None
+    w.db.query(Account).filter(Account.id == 2).delete()
+    w.db.commit()
+    assert merge_announced_transfers(w.db) == 0
+    w.db.add(Account(id=2, name="Livret", type="Livret", initial_balance=0.0))
+    w.db.commit()
+    assert merge_announced_transfers(w.db) == 1
+    assert (transfer.comment, transfer.attachments) == ("à garder", "a.pdf")
+
+
+def test_ignored_lines_stay_out_at_the_next_statement():
+    """Auto-Pilote qui rapproche sans enregistrer : l'historique est écarté, le relevé suivant ne le recompte pas."""
+    from app.models import GlobalConfig
+    from app.services.bank_sync.pending_store import dismiss_pending_transaction
+    w = World(autopilot=True)
+    w.day += timedelta(days=30)
+    _new_account(w)
+    w.db.query(GlobalConfig).filter(GlobalConfig.key == "auto_commit_incoming_transactions").one().value = "false"
+    w.db.get(Account, 2).initial_balance = w.expected(2)
+    w.db.commit()
+    w._sync(w._connection_of(2))
+    lines = _waiting(w, 2)
+    assert len(lines) == 2
+    for tx in lines:
+        dismiss_pending_transaction(w.db, tx["csv_id"])
+    assert _balance(w, 2) == w.expected(2)
+    w._sync(w._connection_of(2))
+    assert _balance(w, 2) == w.expected(2)
+    w.close()
+
+
+def test_an_opening_balance_corrected_by_the_user_is_not_moved_again():
+    from app.services.bank_sync.pending_store import dismiss_pending_transaction
+    w = World(autopilot=False)
+    w.day += timedelta(days=30)
+    _new_account(w)
+    w._sync(w._connection_of(2))
+    kept, ignored = _waiting(w, 2)
+    _save_line(w, kept, 2)
+    account = w.db.get(Account, 2)
+    account.initial_balance += w.expected(2) - _balance(w, 2)
+    w.db.commit()
+    dismiss_pending_transaction(w.db, ignored["csv_id"])
+    assert _balance(w, 2) == w.expected(2)
+    w.close()
+
+
+def test_a_line_ignored_before_the_first_save_can_be_taken_back():
+    from app.services.bank_sync.pending_store import dismiss_pending_transaction, remove_dismissed_transaction
+    w = World(autopilot=False)
+    w.day += timedelta(days=30)
+    _new_account(w)
+    w.db.get(Account, 2).initial_balance = w.expected(2)
+    w.db.commit()
+    w._sync(w._connection_of(2))
+    kept, ignored = _waiting(w, 2)
+    dismiss_pending_transaction(w.db, ignored["csv_id"])
+    _save_line(w, kept, 2)
+    assert _balance(w, 2) == w.expected(2)
+    remove_dismissed_transaction(w.db, ignored["csv_id"])
+    _save_line(w, ignored, 2)
+    w.check()
+    w.close()

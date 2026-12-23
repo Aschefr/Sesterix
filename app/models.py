@@ -494,7 +494,7 @@ class NotificationPollToken(Base):
 
 # ── Règles tenues à l'écriture, d'où que vienne la modification ──────────────────────────────
 
-def _bank_line_accounts(db) -> dict:
+def bank_line_accounts(db) -> dict:
     """{début d'une ligne de la banque: numéro du compte suivi}, d'après les connexions."""
     accounts = {}
     for backend, mapping in db.query(BankConnection.backend, BankConnection.account_mapping):
@@ -507,7 +507,7 @@ def _bank_line_accounts(db) -> dict:
 
 def bank_line_account(db, line, accounts=None):
     """Compte suivi d'où vient cette ligne de la banque, None s'il est inconnu."""
-    accounts = _bank_line_accounts(db) if accounts is None else accounts
+    accounts = bank_line_accounts(db) if accounts is None else accounts
     return accounts.get((line or "").replace("woob_coming_", "woob_").rpartition("_")[0])
 
 
@@ -531,7 +531,7 @@ def _keep_bank_lines_and_ids_sound(db, _context, _instances):
         if isinstance(tx, Transaction) and tx.mirror_csv_id:
             state = inspect(tx).attrs
             if state.from_account_id.history.has_changes() or state.to_account_id.history.has_changes():
-                accounts = _bank_line_accounts(db) if accounts is None else accounts
+                accounts = bank_line_accounts(db) if accounts is None else accounts
                 _release_lines_of_left_accounts(db, tx, accounts)
     new = [tx for tx in db.new if isinstance(tx, Transaction) and tx.id is None]
     if new:

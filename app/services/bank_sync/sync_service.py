@@ -28,7 +28,11 @@ from woob.exceptions import (
 from app.models import Account, BankConnection, Transaction
 from app.schemas.bank_sync_schemas import RemoteAccountOut
 from app.services.bank_sync.backend_names import hand_over_backend_state
-from app.services.bank_sync.opening_balance import accounts_without_bank_history
+from app.services.bank_sync.opening_balance import (
+    accounts_without_bank_history,
+    align_opening_balances,
+    accounts_to_align,
+)
 from app.services.bank_sync.twofa_manager import (
     _TWOFA_SESSIONS,
     is_2fa_session_cancelled,
@@ -661,6 +665,8 @@ class BankSyncService:
             refusals = load_refusals(db)
             accounts_preview = []
             from app.services.finance_engine import calculate_balances
+            from app.services.bank_sync.transfer_pairing import merge_announced_transfers
+            merge_announced_transfers(db)
             balances_reconciled = calculate_balances(db, only_reconciled=True)
 
             for acc in raw_accounts:
@@ -676,6 +682,8 @@ class BankSyncService:
                 acc_label = _clean_str(getattr(acc, "label", None), remote_id)
                 # Les journaux finissent dans le rapport d'incident : le numéro du compte, pas son libellé bancaire
                 log_acc = f"compte n°{local_acc.id}"
+                # Sans aucune ligne à lui : son solde de départ sera recalé (opening_balance)
+                is_first_statement = bool(accounts_without_bank_history(db, [local_acc.id], in_statement=set()))
                 if local_acc.id in accounts_without_bank_history(db, [local_acc.id]):
                     window_days = FIRST_STATEMENT_DAYS
                     logger.info(f"[BankSync] [{log_acc}] premier relevé : tout l'historique disponible est demandé")
@@ -992,6 +1000,7 @@ class BankSyncService:
                     "account_name": local_acc.name,
                     "account_type": local_acc.type,
                     "bank_balance": bank_balance,
+                    "first_statement": is_first_statement,
                     "local_reconciled_balance": local_reconciled_bal,
                     "is_suspicious_statement": fingerprint.get("is_suspicious", False),
                     "suspicious_fingerprint": fingerprint,
@@ -1120,16 +1129,14 @@ class BankSyncService:
         # Indexer les csv_id existants en base pour éviter tout doublon
         existing_csv_ids = Transaction.carried_lines(db)
 
-        # Suivi des comptes vierges pour ajustement rétroactif automatique du solde initial
+        # Comptes dont c'est le premier relevé : leur solde de départ sera recalé une fois les opérations écrites
         distinct_account_ids = set(item.get("account_id") for item in transactions_data if item.get("account_id"))
-        account_initial_tx_counts = {}
-        for acc_id in distinct_account_ids:
-            tx_count = db.query(Transaction).filter(
-                (Transaction.from_account_id == acc_id) | (Transaction.to_account_id == acc_id)
-            ).count()
-            account_initial_tx_counts[acc_id] = tx_count
-
-        account_net_flows = {acc_id: 0.0 for acc_id in distinct_account_ids}
+        # (parfois sans ligne à lui dans cet envoi : un virement confirmé par l'autre compte change aussi son solde)
+        waiting_accounts, first_statement_ids = [], set()
+        from app.services.bank_sync.pending_store import get_all_pending_sync, has_first_statement
+        if has_first_statement(db):
+            waiting_accounts = get_all_pending_sync(db).get("accounts") or []
+            first_statement_ids = accounts_to_align(db, waiting_accounts, distinct_account_ids)
 
         for item in transactions_data:
             account_id = item.get("account_id")
@@ -1278,27 +1285,8 @@ class BankSyncService:
 
             record_action(db, "transaction", new_tx.id, "CREATE", None, snapshot_entity(new_tx), user_name=creator_name)
             imported += 1
-            if not is_coming and recon_date_val is not None:
-                account_net_flows[account_id] += raw_amt
 
-        # Rétro-calcul automatique du solde initial pour les comptes nouvellement alimentés :
-        # Pour que Solde Initial + Somme(opérations_importées) == Solde Réel de la banque au départ.
-        for acc_id, initial_tx_count in account_initial_tx_counts.items():
-            if initial_tx_count == 0 and account_net_flows[acc_id] != 0.0:
-                acc = db.query(Account).filter(Account.id == acc_id).first()
-                if acc:
-                    # Trouver le solde bancaire distant associé à ce compte s'il existe dans le preview
-                    matching_preview_acc = None
-                    for prev_acc in summary.get("accounts", []) if 'summary' in locals() else []:
-                        if prev_acc.get("account_id") == acc_id and prev_acc.get("bank_balance") is not None:
-                            matching_preview_acc = prev_acc
-                            break
-
-                    if matching_preview_acc and matching_preview_acc.get("bank_balance") is not None:
-                        bank_bal = float(matching_preview_acc["bank_balance"])
-                        computed_init_bal = round(bank_bal - account_net_flows[acc_id], 2)
-                        acc.initial_balance = computed_init_bal
-                        logger.info(f"[BankSync] Ajustement rétroactif automatique du solde initial pour le compte '{acc.name}' (id={acc.id}) : {computed_init_bal} €")
+        align_opening_balances(db, waiting_accounts, first_statement_ids)
 
         if conn:
             conn.last_sync_at = datetime.now(timezone.utc)
@@ -1385,7 +1373,7 @@ class BankSyncService:
             bank_balance = acc.get("bank_balance")
             local_reconciled_bal = acc.get("local_reconciled_balance")
             is_balance_conformed = False
-            if bank_balance is not None and local_reconciled_bal is not None:
+            if not acc.get("first_statement") and bank_balance is not None and local_reconciled_bal is not None:
                 is_balance_conformed = abs(bank_balance - local_reconciled_bal) < 0.005
 
             for tx_item in acc.get("transactions", []):

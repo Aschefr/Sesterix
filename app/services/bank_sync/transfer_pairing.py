@@ -9,12 +9,13 @@ laissés de côté : une échéance reste une dépense.
 """
 import json
 import logging
+import re
 from datetime import date
 from typing import List, Tuple
 
 from sqlalchemy.orm import Session
 
-from app.models import Account, AutopilotDecisionLog, Transaction
+from app.models import Account, AutopilotDecisionLog, Transaction, bank_line_account, bank_line_accounts
 from app.services.history_service import action_group, record_action, snapshot_entity
 from app.services import reconciliation_tolerances as tol
 from app.services.reconciliation_engine import is_purchase_label
@@ -103,6 +104,80 @@ def pair_internal_transfers(db: Session, created: List[Tuple[Transaction, Autopi
         logger.info(f"[AutoPilot] Virement interne réuni dans le relevé : {out_tx.amount:.2f} € "
                     f"compte #{out_tx.from_account_id} → #{out_tx.to_account_id} ({days_apart} j d'écart)")
     return paired, review_drop
+
+
+_TRANSFER_WORDS = re.compile(r"\b(?:VIR|VIRT|VIREMENT|VRT|TRANSFER|TRF)\b|^\W*WEB\b", re.IGNORECASE)
+
+
+def _announces_transfer(tx: Transaction, other: Account, skipped: bool = False) -> bool:
+    """Le libellé annoncé parle d'un virement, ou nomme l'autre compte. Le montant seul ne suffit pas : une carte
+    annoncée sans « CB » serait effacée au profit d'un virement du même montant. Un virement que l'utilisateur a sauté
+    n'est repris que si le libellé nomme son autre compte."""
+    if other is None:  # compte supprimé depuis
+        return False
+    label = tx.raw_description or tx.description or ""
+    if is_purchase_label(label):
+        return False
+    words = {w for w in re.findall(r"\w+", (other.name or "").lower()) if len(w) >= 4 and w != "compte"}
+    return bool((not skipped and _TRANSFER_WORDS.search(label)) or words & set(re.findall(r"\w+", label.lower())))
+
+
+def merge_announced_transfers(db: Session) -> int:
+    """La banque a annoncé un débit, puis l'utilisateur a saisi le virement à la main : une seule sortie d'argent, deux
+    opérations. L'autre compte confirmait le virement, sa propre ligne confirmait l'annonce, et le débit comptait deux
+    fois. Avant de lire un relevé, le virement reprend la ligne annoncée et l'annonce disparaît. Une seule paire
+    possible, sinon rien n'est touché. Renvoie le nombre d'annonces reprises."""
+    announced = db.query(Transaction).filter(
+        Transaction.csv_id.like("woob_coming_%"), Transaction.reconciliation_date.is_(None),
+        Transaction.recurrence_id.is_(None), Transaction.cross_profile_link_id.is_(None),
+        Transaction.from_account_id.is_(None) != Transaction.to_account_id.is_(None)).all()
+    if not announced:
+        return 0
+    owners = bank_line_accounts(db)
+    accounts = {a.id: a for a in db.query(Account).all()}
+
+    def possible(tx):
+        side = "from_account_id" if tx.from_account_id else "to_account_id"
+        account = getattr(tx, side)
+        if bank_line_account(db, tx.csv_id, owners) != account:
+            return []
+        rows = db.query(Transaction).filter(
+            getattr(Transaction, side) == account, Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None),
+            Transaction.cross_profile_link_id.is_(None),
+            Transaction.amount.between(tx.amount - tol.SAME_AMOUNT_EPSILON, tx.amount + tol.SAME_AMOUNT_EPSILON)).all()
+        other = "to_account_id" if tx.from_account_id else "from_account_id"
+        # Un virement pointé sans aucune ligne l'a été à la main : on ne sait pas quel débit il représentait
+        return [t for t in rows if abs((t.date_operation - tx.date_operation).days) <= REVIEW_DAYS_APART
+                and not (t.settled and not t.csv_id)
+                and account not in [bank_line_account(db, line, owners) for line in (t.csv_id, t.mirror_csv_id) if line]
+                and None not in [bank_line_account(db, line, owners) for line in (t.csv_id, t.mirror_csv_id) if line]
+                and not (t.attachments and tx.attachments)  # rien de ce que l'utilisateur a joint ne disparaît
+                and _announces_transfer(tx, accounts.get(getattr(t, other)), bool(t.is_skipped))]
+
+    pairs = [(tx, possible(tx)) for tx in announced]
+    wanted = [t.id for _, found in pairs for t in found]
+    merged = 0
+    for tx, found in pairs:
+        if len(found) != 1 or wanted.count(found[0].id) != 1:
+            continue
+        transfer = found[0]
+        before, removed, line = snapshot_entity(transfer), snapshot_entity(tx), tx.csv_id
+        tx.csv_id = None  # une ligne de la banque n'est portée que par une seule opération
+        db.flush()
+        transfer.hold_line(line)
+        transfer.raw_description = transfer.raw_description or tx.raw_description
+        transfer.attachments = transfer.attachments or tx.attachments
+        transfer.comment = " · ".join(dict.fromkeys(c for c in (transfer.comment, tx.comment) if c)) or None
+        with action_group():
+            record_action(db, "transaction", transfer.id, "UPDATE", before, snapshot_entity(transfer), user_name="Automatisme (Liaison Virement)")
+            record_action(db, "transaction", tx.id, "DELETE", removed, None, user_name="Automatisme (Liaison Virement)")
+        db.delete(tx)
+        db.flush()
+        merged += 1
+        logger.info(f"[BankSync] Débit annoncé #{tx.id} repris par le virement #{transfer.id} saisi à la main")
+    if merged:
+        db.commit()
+    return merged
 
 
 _WEAK_MATCH_KEYS = {
