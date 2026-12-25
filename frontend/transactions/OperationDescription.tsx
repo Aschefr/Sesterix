@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import { useRef, useState } from 'react';
 import {SuggestionBox} from '../common/SuggestInput';
@@ -58,7 +59,7 @@ export function OperationDescription({ history, placeholder, customSuggestions, 
         }}/> : <datalist id="descList">{names.map(name => <option key={name} value={name}/>)}</datalist>}
     </div>
     {original && <div id="op_raw_desc_hint" style={{ fontSize:12, color:'var(--text-muted)', marginTop:4, fontStyle:'italic' }}>
-        <LineIcon name="bank"/> {original.label} <strong style={{ color:'var(--text-main)', fontStyle:'normal' }}>{original.description}</strong>
+        <LineIcon name="bank"/> {original.label} <strong style={{ color:'var(--text-main)', fontStyle:'normal' }}><PrivateText text={original.description}/></strong>
         {original.bankAmount && <> <strong className="privacy-blur" style={{ color:'var(--text-main)', fontStyle:'normal' }}>{original.bankAmount}</strong></>}{' '}
         <button type="button" title={original.restore} onClick={() => {
             enter(original.description);

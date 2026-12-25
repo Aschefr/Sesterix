@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useReducer} from 'react';
 import {CommittedInput} from '../CommittedInput';
 import {CategoryTrigger} from '../categories/CategoryTrigger';
@@ -63,13 +64,13 @@ export function ReviewRow(props:Props) {
                 style={{width:120,padding:4}} disabled={rec} onChange={e=>actions.updateTxDate(index,id,e.currentTarget.value)}/>}</div></td>
         <td className="review-cell-desc" style={pad}>
             {tx.db_description && tx.db_description!==tx.description && <div className="review-db-desc" style={{fontSize:12,color:'var(--text-muted)',marginBottom:3}}>{t('bank_sync_in_db')} {tx.db_description}</div>}
-            {statement ? <span className="sync-desc" style={{display:'block',fontWeight:500,color:'var(--text-main)',padding:'4px 0'}}>{tx.description}</span> :
+            {statement ? <span className="sync-desc" style={{display:'block',fontWeight:500,color:'var(--text-main)',padding:'4px 0'}}><PrivateText text={tx.description}/></span> :
                 <SuggestInput key={tx.description} type="text" aria-label={t('col_description')} className="sync-desc input-styled" list={rec ? undefined : 'bankSyncDescList'} defaultValue={tx.description} readOnly={rec}
                     style={{width:'100%',padding:4,...(rec && {border:'1px solid transparent',background:'transparent',color:'var(--text-muted)'})}}
                     onInput={e=>actions.onSyncDescInput(index,id,e.currentTarget)}/>}
             {(raw || smart) && <div className="review-desc-subline" style={{fontSize:12,marginTop:4,display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
                 {raw ? <div className="review-raw-desc" style={{color:'var(--text-muted)',fontStyle:'italic',opacity:0.85,display:'inline-flex',alignItems:'center',gap:4,maxWidth:250,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}
-                    title={t('bank_raw_label_tooltip')+' : '+tx.raw_description}><LineIcon name="bank"/> <span>{tx.raw_description}</span></div> : <span/>}
+                    title={t('bank_raw_label_tooltip')+' : '+tx.raw_description}><LineIcon name="bank"/> <span><PrivateText text={tx.raw_description}/></span></div> : <span/>}
                 {smart && <div className="review-smart-badge-wrap"><SmartBadge labels={labels} tx={tx} onHelp={()=>actions.onSmartBadgeClick(id)}/></div>}
             </div>}
         </td>

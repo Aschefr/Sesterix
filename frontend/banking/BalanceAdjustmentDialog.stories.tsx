@@ -42,7 +42,7 @@ export const CreditAndCancel:StoryObj<typeof Fixture>={
     play:async ({canvas,userEvent}) => {
         const trigger=canvas.getByRole('button',{name:'Credit'});
         await userEvent.click(trigger);
-        await expect(canvas.getByText(/\+0\.20 €/,{selector:'.badge'})).toBeVisible();
+        await expect(canvas.getAllByText('+0.20 €')[0]).toBeVisible();
         await expect(canvas.getByRole('combobox')).toHaveValue('Épargne');
         await userEvent.keyboard('{Escape}');
         await expect(canvas.queryByRole('dialog')).not.toBeInTheDocument();

@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {useDismissibleMenu} from '../layout/useDismissibleMenu';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -86,7 +87,7 @@ function SessionRow({actions,state,t,selectSession,session,rename,renamingId,reg
     </div></div>;
     return <div ref={menuOpen ? wrapper : undefined} className={['chat-session-item', state.activeSessionId === id && 'active', deleting && 'deleting'].filter(Boolean).join(' ')}
         title={title} onClick={() => {closeMenu();selectSession(id);}} onDoubleClick={() => rename(id)}>
-        {emoji}<button type="button" className="chat-session-title" id={'session-title-container-' + id}><span className="chat-session-title-inner" id={'session-title-text-' + id}>{title}</span></button>
+        {emoji}<button type="button" className="chat-session-title" id={'session-title-container-' + id}><span className="chat-session-title-inner" id={'session-title-text-' + id}><PrivateText text={title}/></span></button>
         {deleting ? <DeleteConfirmation confirm={() => actions.confirmDeleteSession(id)} close={closeDelete} t={t}/> : <button className={'chat-session-more-btn' + (menuOpen ? ' active' : '')} id={'session-more-btn-' + id}
             ref={menuOpen ? trigger : undefined} disabled={regenerating.has(id)} aria-expanded={menuOpen} onClick={event => {event.preventDefault();event.stopPropagation();toggleMenu();}} title={t('chat_session_menu_title')} aria-label={t('chat_session_menu_title')}>{regenerating.has(id) ? <LineIcon name="hourglass"/> : '⋮'}</button>}
         {menuOpen && !deleting && <div ref={menu} className={'chat-session-dropdown'+(dropup ? ' dropup' : '')} id={'session-dropdown-' + id} onClick={e => e.stopPropagation()}>

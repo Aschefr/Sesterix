@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import { usePhoneSheet } from '../PhoneSheet';
 import { DecisionSheetHeader } from './DecisionSheetHeader';
 import { DecisionDetails, type AuditDetailsProps, type AuditDecision } from './DecisionDetails';
@@ -144,7 +145,7 @@ export function DecisionRow({
             <div className={'ap-mrow' + (d.undone ? ' is-undone' : '')} onClick={showSheet}>
                 <div className="ap-mrow-main">
                     <div className="ap-mrow-l1">
-                        <span className="ap-mrow-label">{d.label}</span>
+                        <span className="ap-mrow-label"><PrivateText text={d.label}/></span>
                         {amount('ap-mrow-amt')}
                     </div>
                     <div className="ap-mrow-l2">
@@ -199,7 +200,7 @@ export function DecisionRow({
                             </span>
                         </>
                     )}
-                    <b>{d.label}</b>
+                    <b><PrivateText text={d.label}/></b>
                     {edited(true)}
                 </span>
                 <span className="apl-cat">

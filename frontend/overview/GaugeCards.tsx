@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import { useRef, type ReactNode } from 'react';
 import { renderContainer } from '../containerRoot';
 import { AnalogGauge, useGaugeAnimation, type GaugeLabels } from './GaugeGraphics';
@@ -23,7 +24,7 @@ interface Cadence extends Gauge {
 type Key = 'rav' | 'expenses' | 'cadence';
 interface Props { rav: Ring; expenses: Ring; cadence: Cadence; open(key: Key): void; installments(group: 'late' | 'skip'): void }
 function Provisional({ note }: { note?: GaugeNote }) {
-    return note && <div className="cockpit-gauge-provisional" title={note.title}>{note.text}</div>;
+    return note && <div className="cockpit-gauge-provisional" title={note.title}><PrivateText text={note.text}/></div>;
 }
 function detailClass(privateValue: boolean) { return 'cockpit-gauge-detail' + (privateValue ? ' privacy-blur' : ''); }
 /** Montant en deux tailles : la partie entière porte le chiffre, les centimes et la devise restent discrets. */

@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import type {CSSProperties,ReactNode} from 'react';
@@ -34,7 +35,7 @@ function TooltipRows({title,items,t,visible}:{title:string;items:PendingOperatio
             return <div key={i} className="overview-tt-item">
                 <span className="overview-tt-date">{date ? (typeof formatDate==='function' ? formatDate(date) : date.slice(0,10)) : '—'}</span>
                 <span className="overview-tt-acc" title={item.account_name || '—'}>{item.account_name || '—'}</span>
-                <span className="overview-tt-desc" title={item.description || '—'}>{item.description || '—'}</span>
+                <span className="overview-tt-desc" title={item.description || '—'}><PrivateText text={item.description || '—'}/></span>
                 <span className="overview-tt-amt" style={{color:income ? 'var(--success)' : 'var(--danger)'}}>{typeof formatCurrency==='function' ? formatCurrency(Math.abs(amount)) : Math.abs(amount).toFixed(2)+' €'}</span>
             </div>;
         })}{items.length>15 && <div className="overview-tt-more">+ {items.length-15} {t('overview_more_unreconciled_ops')}...</div>}</div>
@@ -48,7 +49,7 @@ function Counts({confirmed,coming=0,fresh,disclosure,t}:Props) {
         {coming>0 && <span style={{color:'var(--accent)',fontWeight:600}}><LineIcon name="hourglass"/> <strong>{coming}</strong> {t('bank_sync_coming_in_banner')}</span>}
         {(confirmed>0 || coming>0) && fresh>0 && ' • '}
         {fresh>0 && <><strong>{fresh}</strong> {t('bank_sync_pending_new')}</>}
-        {disclosure?.difference && <>{(confirmed>0 || fresh>0) && ' • '}<LineIcon name="warning"/> {t('bank_sync_balance_diff')}{colon()}{disclosure.difference}</>}
+        {disclosure?.difference && <>{(confirmed>0 || fresh>0) && ' • '}<LineIcon name="warning"/> {t('bank_sync_balance_diff')}{colon()}<span className="privacy-blur">{disclosure.difference}</span></>}
     </>;
 }
 

@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import {translateUi} from '../locale/translateUi';
@@ -52,13 +53,13 @@ export function ImportExportDialogs({wizard, destinationAccounts = []}: Pick<She
                 {view.balance?.text.split(/<br\s*\/?\s*>/i).map((line,index)=><Fragment key={index}>
                     {index>0 && <br/>}
                     {line.split(/(<strong[^>]*>[^<]*<\/strong>)/i).map((part,i)=>part.startsWith('<strong')
-                        ? <strong key={i} style={index===0 && view.balance?.kind!=='info' ? {color:view.balance?.kind==='match' ? '#2ecc71' : '#e74c3c'} : undefined}>{part.replace(/<[^>]+>/g,'')}</strong>
-                        : part)}
+                        ? <strong key={i} style={index===0 && view.balance?.kind!=='info' ? {color:view.balance?.kind==='match' ? '#2ecc71' : '#e74c3c'} : undefined}><PrivateText text={part.replace(/<[^>]+>/g,'')}/></strong>
+                        : <PrivateText key={i} text={part}/>)}
                 </Fragment>)}
             </div>
             <div id="importAlertBox" style={{display:view.accountChanged || view.warnings.length ? 'block' : 'none', padding: '10px', borderRadius: '8px', marginBottom: '15px', fontSize: '13px', border: '1px solid rgba(230, 126, 34, 0.5)', backgroundColor: 'rgba(230, 126, 34, 0.1)', color:'var(--text-color)'}}>
                 {view.accountChanged ? <div style={{lineHeight:1.4,color:'#e67e22'}}><LineIcon name="warning"/> {t('import_alert_account_changed')}</div>
-                    : view.warnings.map(message=><div key={message} style={{marginBottom:5,lineHeight:1.4}}>{message}</div>)}
+                    : view.warnings.map(message=><div key={message} style={{marginBottom:5,lineHeight:1.4}}><PrivateText text={message}/></div>)}
             </div>
             <div id="importFiltersContainer" style={{display:view.preview ? 'flex' : 'none', gap: '8px', marginBottom: '10px', alignItems: 'center', background: 'var(--bg-body)', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '13px', flexWrap: 'wrap'}}>
                 <span style={{fontWeight: '600', color: 'var(--text-muted)'}} data-i18n="import_filter_label">{translateUi("import_filter_label", "Filtrer les opérations :")}</span>

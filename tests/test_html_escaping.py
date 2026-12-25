@@ -62,14 +62,17 @@ def test_escape_html_is_defined_in_browser_state():
 def test_known_sinks_stay_escaped():
     """Endroits trouvés exécutant du HTML lors de l'audit du 23/11/2026 (données piégées dans chaque champ)."""
     expected = {
-        "../../frontend/transactions/TransactionRow.tsx": ['<span className="desc-text">{tx.description}</span>'],
-        "../../frontend/notifications/NoticeList.tsx": [">{n.title}</span>", 'className="notif-card-content">{n.content}</div>'],
+        "../../frontend/transactions/TransactionRow.tsx": ['<span className="desc-text"><PrivateText text={tx.description}/></span>'],
+        "../../frontend/notifications/NoticeList.tsx": ["><PrivateText text={n.title}/></span>", 'className="notif-card-content"><PrivateText text={n.content}/></div>'],
         "../../frontend/budgets/EnvelopeCards.tsx": ["<strong>{card.name}</strong>", '<mark className="bv-changed-cat">{c}</mark>'],
         "../../frontend/banking/BankSyncScreen.tsx": [">{conn.label}</h4>", '<LineIcon name="warning"/> {error}</div>'],
-        "../../frontend/history/HistoryScreen.tsx": ['className="col-history-detail">{r.detail}</td>'],
-        "../../frontend/common/ToastStack.tsx": ["{icon}</span> {message}</span>"],
+        "../../frontend/history/HistoryScreen.tsx": ['className="col-history-detail"><PrivateText text={r.detail}/></td>'],
+        "../../frontend/common/ToastStack.tsx": ["{icon}</span> <PrivateText text={message}/></span>"],
     }
     for rel, needles in expected.items():
         src = open(os.path.join(STATIC_JS, *rel.split("/")), encoding="utf-8").read()
         for needle in needles:
             assert needle in src, f"{rel} : {needle}"
+    # PrivateText affiche ces textes : il ne doit jamais les traiter comme du HTML.
+    private = open(os.path.join(STATIC_JS, "../../frontend/common/privateText.tsx"), encoding="utf-8").read()
+    assert "dangerouslySetInnerHTML" not in private

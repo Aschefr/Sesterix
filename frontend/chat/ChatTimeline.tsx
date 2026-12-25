@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import {chatActivity} from './activity';
@@ -36,7 +37,7 @@ export function ReplyVersions({msg,t,switchLabel,select,remove,disabled=false}:V
         <div className="chat-variant-bar-right">{current.summary && <span className="chat-variant-active-summary" title={current.summary}>{current.summary}</span>}
             <button type="button" className="chat-variant-delete-btn" disabled={disabled || busy} onClick={()=>change(active,true)} title={t('chat_variant_delete_tooltip')}>✕</button></div></div>
         {current.origin==='auto_correction' ? <div className="chat-variant-callout-banner"><span className="callout-icon"><LineIcon name="sparkle"/></span>
-            <span className="callout-text"><strong>{t('chat_variant_badge_optimized')} :</strong> {current.critique || t('chat_variant_auto_critique_default')}</span></div> :
+            <span className="callout-text"><strong>{t('chat_variant_badge_optimized')} :</strong> <PrivateText text={current.critique || t('chat_variant_auto_critique_default')}/></span></div> :
         optimized>=0 && active===0 && <div className="chat-variant-callout-banner callout-info"><span className="callout-icon"><LineIcon name="lightbulb"/></span>
             <span className="callout-text">{t('chat_variant_notice_initial')}</span>
             <button type="button" className="btn btn-primary" style={{padding:'3px 10px',fontSize:11,marginLeft:6}} disabled={disabled || busy} onClick={()=>change(optimized)}>{switchLabel(optimized+1)}</button></div>}</>;
@@ -89,7 +90,7 @@ export function ContextBubble({chat,context,index,t}:{chat:Pick<HistoryHost,'sav
                     <RegenerateContext t={t} regenerate={regenerate} disabled={busy}/></>}</div>}</div>
         <div className={'context-bubble-body'+(open ? ' open' : '')}>{!historical && editing ?
             <Editor id="editContextTextarea" value={context} context busy={busy} save={save} cancel={()=>edit(false)} t={t}/> :
-            <div className="context-bubble-text">{context}</div>}</div></div>;
+            <div className="context-bubble-text"><PrivateText text={context}/></div>}</div></div>;
 }
 
 function ToolsUsed({msg,chat,t}:{msg:HistoryMessage;chat:HistoryHost;t:Translate}) {
@@ -136,7 +137,7 @@ function MessageRow({msg,index,chat,t,mode}:{msg:HistoryMessage;index:number;cha
         <div ref={bubble} style={{width:editing ? editWidth : undefined}} className={'chat-bubble '+(user ? 'user' : 'ai')+(msg._pending ? ' pending' : '')} id={'msg-'+index}>
             <ReplyVersions msg={msg} t={t} disabled={regenerating} switchLabel={num=>window.i18n.tp('chat_variant_btn_switch_v2',{num})}
                 select={i=>chat.switchMessageVariant(id,i)} remove={i=>chat.deleteMessageVariant(id,i)}/>
-            {msg._pending ? <div style={{display:'flex',alignItems:'center',gap:6}}><span style={{flex:1,opacity:0.5}}>{msg.content}</span>
+            {msg._pending ? <div style={{display:'flex',alignItems:'center',gap:6}}><span style={{flex:1,opacity:0.5}}><PrivateText text={msg.content}/></span>
                 <span className="pending-badge" data-i18n="chat_message_pending">{t('chat_message_pending')}</span></div> :
             editing ? <div className="chat-bubble-edit-container"><Editor id={'editMsgTextarea-'+id} value={msg.content} save={value=>{if(value.trim()){mode.edit(null);chat.saveEditedMessage(id,value);}}}
                 cancel={()=>mode.edit(null)} t={t}/></div> :
@@ -191,6 +192,6 @@ export function ChatTimeline({chat,t}:{chat:HistoryHost;t:Translate}) {
         {!chat.messages.length && !insertions.size && <div className="chat-starters"><p className="chat-starters-title">{t('chat_starters_title')}</p>
             <p className="chat-starters-hint">{t('chat_starters_hint')}</p><div className="chat-starters-list">{starters.map(prompt=>
                 <button key={prompt} type="button" disabled={generating} className="chat-suggestion-chip chat-starter-chip" data-prompt={prompt}
-                    onClick={e=>{e.stopPropagation();chat.sendQuickSuggestion(prompt);}}><span className="chat-suggestion-chip-text">{prompt}</span></button>)}</div></div>}
+                    onClick={e=>{e.stopPropagation();chat.sendQuickSuggestion(prompt);}}><span className="chat-suggestion-chip-text"><PrivateText text={prompt}/></span></button>)}</div></div>}
     </EntityInteractionProvider>;
 }

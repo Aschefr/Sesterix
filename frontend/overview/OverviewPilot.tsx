@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {createRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode} from 'react';
 import {countdownLabel} from '../autopilot/status';
 import type {WidgetDecision, WidgetStatus} from './cockpitAutopilot';
@@ -133,7 +134,7 @@ function PilotDecision({d,t,money}:{d:WidgetDecision;t:Translate;money:Props['mo
     const category=d.category && d.category!=='—' ? d.category : '';
     return <div className={'ov-ap-decision-card is-'+tone}><span className="ov-ap-decision-ico" aria-hidden="true"><LineIcon name={icon} size={16}/></span>
         <div className="ov-ap-decision-left">
-        <span className="ov-ap-decision-label" title={d.label || ''}>{d.label || 'Opération'}</span>
+        <span className="ov-ap-decision-label" title={d.label || ''}><PrivateText text={d.label || 'Opération'}/></span>
         <span className="ov-ap-decision-cat"><span className={'ov-ap-decision-badge '+badgeClass} title={tooltipText}>{typeLabel}</span>{category && <> · {category}</>}</span></div>
         <div className="ov-ap-decision-right"><span className={'ov-ap-decision-amount '+color+' privacy-blur'}>{amount}</span>
         <span className="ov-ap-decision-time">{d.created_at && relativeTime(d.created_at)}</span></div></div>;

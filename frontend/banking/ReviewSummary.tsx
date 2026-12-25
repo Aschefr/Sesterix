@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import type {CSSProperties} from 'react';
 import {LineIcon} from '../layout/LineIcon';
 
@@ -38,7 +39,7 @@ function BalanceBadge({balance:b}:{balance:ReviewBalance}) {
     return <span style={{borderLeft:'1px solid var(--border-color)',paddingLeft:12,marginLeft:4}}>
         <span className="badge" title={b.title} style={{background,color,border:border && '1px solid '+border,fontWeight:700,padding:b.kind==='synced' ? '2px 8px' : '3px 10px',
             borderRadius:6,fontSize:12,display:'inline-flex',alignItems:'center',gap:4}}>
-            <span>{icon && <><LineIcon name={icon}/>{' '}</>}{b.text}</span>{b.adjust && <button type="button" onClick={b.adjust} title={b.adjustTitle} style={{...plainButton,color:'inherit',background:'color-mix(in srgb, var(--danger) 20%, transparent)',padding:'1px 5px',borderRadius:3,fontSize:12,marginLeft:6}}>{b.adjustLabel}</button>}
+            <span>{icon && <><LineIcon name={icon}/>{' '}</>}<PrivateText text={b.text}/></span>{b.adjust && <button type="button" onClick={b.adjust} title={b.adjustTitle} style={{...plainButton,color:'inherit',background:'color-mix(in srgb, var(--danger) 20%, transparent)',padding:'1px 5px',borderRadius:3,fontSize:12,marginLeft:6}}>{b.adjustLabel}</button>}
         </span>
     </span>;
 }

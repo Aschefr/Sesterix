@@ -3,7 +3,7 @@ import {useState} from 'react';
 import {expect,waitFor} from 'storybook/test';
 import {BudgetHighlight,highlightBudget,highlightBudgetPeriod} from './BudgetHighlight';
 
-export default {title:'Budgets/Navigation highlight',component:BudgetHighlight} satisfies Meta<typeof BudgetHighlight>;
+export default {title:'Budgets/Navigation highlight',component:BudgetHighlight,parameters:{privacyExample:'article'}} satisfies Meta<typeof BudgetHighlight>;
 
 export const EnvelopeAndPeriod:StoryObj<typeof BudgetHighlight> = {
     render:function Fixture() {

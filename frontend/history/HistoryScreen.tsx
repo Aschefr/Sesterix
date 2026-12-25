@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import { Fragment } from 'react';
 import { historyRow, type HistoryAction, type HistoryRow } from './model';
 import {LineIcon} from '../layout/LineIcon';
@@ -40,7 +41,7 @@ export function HistoryScreen({ actions, offset, limit, lang, t, details, undo, 
                     <td className="col-history-date">{r.date?.toLocaleString()}</td>
                     <td className="col-history-action"><span className="badge" style={{ color: r.color, background: r.background, border: '1px solid ' + r.color }}>{r.type}</span></td>
                     <td className="col-history-entity">{r.entity}</td>
-                    <td className="col-history-detail">{r.detail}</td><td className="col-history-user">{r.user}</td>
+                    <td className="col-history-detail"><PrivateText text={r.detail}/></td><td className="col-history-user">{r.user}</td>
                     <td className="mobile-card-actions col-history-actions"><button className="btn btn-secondary" onClick={() => details(r.action.id)}>{t('history_detail_btn')}</button>
                         {r.action.is_undone ? <span>{t('history_undone')}</span> : <button className="btn btn-secondary" onClick={() => undo(r.action.id)}>{t('history_undo_btn')}</button>}
                     </td>
@@ -53,7 +54,7 @@ export function HistoryScreen({ actions, offset, limit, lang, t, details, undo, 
                 <div className="plist-day">{day.charAt(0).toUpperCase() + day.slice(1)}</div><div className="plist-group">
                     {rows.map(r => <div className={'plist-row' + (r.action.is_undone ? ' is-undone' : '')} key={r.action.id}
                         onClick={e => { const btn = e.currentTarget.querySelector('button'); if (btn) menu(r.action.id, btn); }}>
-                        <div className="plist-main"><div className="plist-l1"><span className="plist-label">{r.label}</span>
+                        <div className="plist-main"><div className="plist-l1"><span className="plist-label"><PrivateText text={r.label}/></span>
                             {r.amount && <span className="plist-amt privacy-blur">{r.amount}</span>}</div>
                             <div className="plist-l2"><span className={'plist-status ' + (r.action.is_undone ? 'is-muted' : r.tone)}><i aria-hidden="true" />{r.action.is_undone ? t('history_undone') : r.type}</span>
                                 <span>{r.entity}</span><span className="plist-time">{r.date?.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })}</span>

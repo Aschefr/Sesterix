@@ -19,7 +19,7 @@ function SessionNavigation() {
     </>;
 }
 
-export default {title: 'Écrans/Assistant/Navigation', component: SessionNavigation} satisfies Meta<typeof SessionNavigation>;
+export default {title: 'Écrans/Assistant/Navigation', component: SessionNavigation, parameters: {privacyExample: 'output'}} satisfies Meta<typeof SessionNavigation>;
 
 export const LateHistory: StoryObj<typeof SessionNavigation> = {
     play: async ({canvas, userEvent}) => {

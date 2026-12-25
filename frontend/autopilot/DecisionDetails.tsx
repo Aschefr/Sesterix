@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import type { ReactNode } from 'react';
 
 import { percentSign } from '../locale/punctuation';
@@ -257,7 +258,7 @@ export function DecisionDetails({ d, lang, changes, events, score, t }: AuditDet
                         {events.map((event, index) => (
                             <li key={index}>
                                 {event.date && <span className="ap-followup-at">{event.date}</span>}
-                                <span>{event.text}</span>
+                                <span><PrivateText text={event.text}/></span>
                             </li>
                         ))}
                     </ol>,

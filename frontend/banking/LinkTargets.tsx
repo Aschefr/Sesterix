@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import {useState} from 'react';
@@ -32,7 +33,7 @@ export function LinkTargets({transactions, accounts, selectedId, select, t}:Prop
                 cursor:'pointer',display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,transition:'all 0.15s ease'}}>
             <span style={{display:'flex',flexDirection:'column',gap:2,overflow:'hidden',flex:1}}>
                 <span style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
-                    <span style={{fontWeight:700,fontSize:12.5,color:'var(--text-main)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{tx.description}</span>
+                    <span style={{fontWeight:700,fontSize:12.5,color:'var(--text-main)',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}><PrivateText text={tx.description}/></span>
                     <span style={{fontSize:12,background:reconciled ? 'color-mix(in srgb, var(--success) 15%, transparent)' : 'color-mix(in srgb, var(--danger) 15%, transparent)',color:reconciled ? 'var(--success)' : 'var(--danger)',padding:'1px 5px',borderRadius:4,fontWeight:700}}>
                         <IconText text={reconciled ? '🟢 ' + t('ghost_link_status_reconciled') : '⚪ ' + t('ghost_link_status_unreconciled')}/>
                     </span>
@@ -45,7 +46,7 @@ export function LinkTargets({transactions, accounts, selectedId, select, t}:Prop
                     <span><LineIcon name="calendar-blank"/> {tx.date_operation?.slice(0,10)}</span>{tx.category && <span>• <LineIcon name="tag"/> {tx.category}</span>}
                 </span>
             </span>
-            <span style={{fontWeight:800,fontSize:13,color:'var(--text-main)',whiteSpace:'nowrap'}}>{(tx.amount || 0).toFixed(2)} €</span>
+            <span style={{fontWeight:800,fontSize:13,color:'var(--text-main)',whiteSpace:'nowrap'}}><span className="privacy-blur">{(tx.amount || 0).toFixed(2)} €</span></span>
         </button>;
     });
 }

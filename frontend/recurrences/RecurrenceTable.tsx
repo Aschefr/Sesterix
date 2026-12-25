@@ -73,7 +73,7 @@ function RecurrenceRow({ row, screen }: { row: Row; screen: TableProps }) {
                     <span className="rec-phone-only" title={t('col_progress')}>{reconciledCount}/{totalCount}</span>
                 </div>
             </td>
-            <td data-label={t('col_amount')} className="rec-c-amount" style={{ ...amount, fontWeight: 600, fontSize: 13 }}>{money(row.displayAmount)}</td>
+            <td data-label={t('col_amount')} className="rec-c-amount" style={{ ...amount, fontWeight: 600, fontSize: 13 }}><span className="privacy-blur">{money(row.displayAmount)}</span></td>
             <td data-label={t('col_total_annual')} className="rec-c-annual" style={{ ...amount, fontWeight: 700, fontSize: 14 }}><span className="privacy-blur">{money(row.totalAnnualAmount)}</span></td>
         </tr>
         <tr id={'details_row_' + id} className="rec-details-row" style={{ display: expanded.has(id) ? 'table-row' : 'none', background: 'var(--bg-sidebar)' }}>

@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import {useBankDialogFocus} from './useBankDialogFocus';
 import {createRef,useImperativeHandle,useRef,useState} from 'react';
@@ -84,7 +85,7 @@ function BalanceForm({model,save,close}:{model:AdjustmentModel;save:Save;close()
                             {window.i18n?.t('modal_adjust_opt_initial_desc', 'Ajuste le solde de départ du compte sans créer d\'opération fictive ni fausser vos graphiques de dépenses et budgets.') ?? 'Ajuste le solde de départ du compte sans créer d\'opération fictive ni fausser vos graphiques de dépenses et budgets.'}
                         </p>
                         <button id="btnAdjustInitialBalance" className="btn btn-primary" disabled={pending} onClick={() => void submit('initial_balance')} style={{alignSelf: 'flex-start', marginTop: '4px', fontSize: '12px', fontWeight: '700', padding: '6px 14px', borderRadius: '6px'}}>
-                            {buttonTitle('modal_adjust_opt_initial_btn')}
+                            <PrivateText text={buttonTitle('modal_adjust_opt_initial_btn')}/>
                         </button>
                     </div>
                     <div style={{background: 'var(--bg-surface, var(--bg-base))', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '10px'}}>
@@ -114,7 +115,7 @@ function BalanceForm({model,save,close}:{model:AdjustmentModel;save:Save;close()
                             </div>
                         </div>
                         <button id="btnAdjustCreateTx" className="btn btn-secondary" disabled={pending} onClick={() => void submit('transaction')} style={{alignSelf: 'flex-start', marginTop: '4px', fontSize: '12px', fontWeight: '700', padding: '6px 14px', borderRadius: '6px'}}>
-                            {buttonTitle('modal_adjust_opt_tx_btn')}
+                            <PrivateText text={buttonTitle('modal_adjust_opt_tx_btn')}/>
                         </button>
                     </div>
                 </div>

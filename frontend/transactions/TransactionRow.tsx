@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type { ComponentPropsWithoutRef, MouseEvent } from 'react';
@@ -109,7 +110,7 @@ export function TransactionRow({tx,anchor,s,highlight}: {tx:LedgerTransaction;an
     }} data-id={tx.id} id={anchor} className={[highlight, tx.reconciliation_date && 'reconciled-row', tx.is_skipped && 'skipped-row', toReconcile && 'to-reconcile-row', recurring ? 'recurrent-row' : 'non-recurrent-row'].filter(Boolean).join(' ')}>
         <td className="row-marker"/><td className="col-dateSaisie" data-label={t('dl_date_entry')}>{s.date(tx.date_saisie)}</td>
         <td className="col-date" data-label={t('dl_date_op')}>{s.overdue(tx) ? <span className="date-past-unreconciled" title={t('ledger_overdue')}>{s.date(tx.date_operation)}</span> : s.date(tx.date_operation)}</td>
-        <td className="col-desc" data-label={t('dl_description')} title={tx.description || ''}><span className="desc-text">{tx.description}</span>
+        <td className="col-desc" data-label={t('dl_description')} title={tx.description || ''}><span className="desc-text"><PrivateText text={tx.description}/></span>
             {(crossStatus === 'pending' || crossStatus === 'rejected') && <div className={'ledger-cross ledger-'+crossStatus}>{crossStatus === 'pending' ? '⏳' : '❌'} {t('cross_profile_'+crossStatus)}</div>}
             {tx.needs_review && <InlineRowAction className="badge ledger-review ledger-review-label" title={t('ledger_review_score').replace('{score}', String(confidence))}
                 onClick={e => s.review(tx.id,e)}><LineIcon name="magnifying-glass" size={14} /> {t('autopilot_review_action_btn')} ({confidence}%)</InlineRowAction>}</td>

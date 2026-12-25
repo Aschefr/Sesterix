@@ -25,7 +25,7 @@ const sidebar = {
     groups: [{ key: 'today', title: fr.chat_section_today, items: [{ id: 1, title: 'Budget familial', role: 'advisor' }] }],
     activeSessionId: 1,
 };
-export default { title: 'Écrans/Assistant', component: ChatScreen,
+export default { title: 'Écrans/Assistant', component: ChatScreen, parameters: {privacyExample: 'output, p'},
     args: { actions, sidebar, t: key => (fr as Record<string, string>)[key] ?? key } } satisfies Meta<typeof ChatScreen>;
 type Story = StoryObj<typeof ChatScreen>;
 

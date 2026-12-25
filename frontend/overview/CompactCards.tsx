@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import { renderContainer } from '../containerRoot';
 import type { WidgetStatus } from './cockpitAutopilot';
 import { SplitAmount, type InstallmentLink } from './GaugeCards';
@@ -33,8 +34,8 @@ function Envelopes({ title, rows, money }: EnvelopesModel) {
 function TodoRow({ icon, title, sub, tip, count, open }: { icon: string; title: string; sub?: string; tip?: string; count?: number; open(): void }) {
     return <button type="button" className="sx-todo-row" title={tip} onClick={open}>
         <span className="sx-todo-ico"><LineIcon name={icon} size={17} /></span>
-        <span className="sx-todo-text"><span className="sx-todo-title">{title}</span>
-            {sub && <span className="sx-todo-sub">{sub}</span>}</span>
+        <span className="sx-todo-text"><span className="sx-todo-title"><PrivateText text={title}/></span>
+            {sub && <span className="sx-todo-sub"><PrivateText text={sub}/></span>}</span>
         {!!count && <span className="sx-todo-count">{count > 99 ? '99+' : count}</span>}
         <LineIcon name="caret-right" size={14} className="sx-todo-caret" />
     </button>;

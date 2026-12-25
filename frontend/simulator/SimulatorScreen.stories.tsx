@@ -1,3 +1,4 @@
+import {wholeText} from '../../.storybook/wholeText';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn } from 'storybook/test';
 import fr from '../../static/i18n/fr.json';
@@ -29,7 +30,7 @@ export const Advanced: StoryObj<typeof SimulatorScreen> = {
     play: async ({ canvas, args, userEvent }) => {
         await userEvent.click(canvas.getByRole('button', { name: fr.sim_adv_level_hard }));
         await expect(args.advanced.setLevel).toHaveBeenCalledWith(1);
-        await expect(canvas.getByText('15,03 €/mois', { selector: 'strong' })).toBeVisible();
+        await expect(canvas.getByText(wholeText('15,03 €/mois'))).toBeVisible();
         await userEvent.click(canvas.getByRole('button', { name: /16%/ }));
         await expect(args.advice.apply).toHaveBeenCalledWith(16);
         await expect(canvas.getByText(/±3,50 €/)).toBeVisible();

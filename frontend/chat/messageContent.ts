@@ -1,3 +1,4 @@
+import {blurAmounts} from '../common/privateText';
 import type { EntityBadgeData, EntityReplyMarkup, Snapshot } from './entities';
 import {CHAT_SANITIZE_OPTIONS} from './chatSanitize';
 import {splitCaptureBlocks,type PurchaseCard} from './purchaseCaptures';
@@ -241,7 +242,7 @@ export function prepareReply(this: Host, msg: Message):ReplyContent {
                 : (window.i18n ? (window.i18n.t('chat_thinking_phase') || defaultPhase) : defaultPhase);
             if (passages.length) {
                 result.think = {title:thinkTitle,html:passages.map(passage =>
-                    `<div class="ai-think-passage">${DOMPurify.sanitize(marked.parse(passage),CHAT_SANITIZE_OPTIONS)}</div>`).join('')};
+                    `<div class="ai-think-passage">${DOMPurify.sanitize(blurAmounts(marked.parse(passage)),CHAT_SANITIZE_OPTIONS)}</div>`).join('')};
             }
             rawContent = rawContent.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, '').trimStart();
         }
@@ -255,7 +256,7 @@ export function prepareReply(this: Host, msg: Message):ReplyContent {
             // Tableaux défilants. Le nettoyage passe en dernier : après lui, le HTML n'est plus modifié
             const markup = marked.parse(rawContent)
                 .replace(/<table>([\s\S]*?)<\/table>/g, '<div class="chat-table-wrapper"><table class="chat-markdown-table">$1</table></div>');
-            displayContent = DOMPurify.sanitize(markup,CHAT_SANITIZE_OPTIONS);
+            displayContent = DOMPurify.sanitize(blurAmounts(markup),CHAT_SANITIZE_OPTIONS);
 
             // Smart fallback: extract closing questions ending with '?' if no explicit suggestions block
             if (suggestions.length === 0) {
@@ -387,7 +388,7 @@ export function prepareReply(this: Host, msg: Message):ReplyContent {
                 } else {
                     continue;
                 }
-                result.cards.push({action:actionObj,id:actionId,applied:isApplied,description:DOMPurify.sanitize(desc,{FORBID_TAGS:CHAT_SANITIZE_OPTIONS.FORBID_TAGS}),label:btnLabel,bank,showDiff});
+                result.cards.push({action:actionObj,id:actionId,applied:isApplied,description:DOMPurify.sanitize(blurAmounts(desc),{FORBID_TAGS:CHAT_SANITIZE_OPTIONS.FORBID_TAGS}),label:btnLabel,bank,showDiff});
             }
 
             // Check if assistant promised an action in text but no action card was emitted

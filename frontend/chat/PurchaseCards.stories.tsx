@@ -1,3 +1,4 @@
+import {wholeText} from '../../.storybook/wholeText';
 import type {Meta,StoryObj} from '@storybook/react-vite';
 import {expect,fn,screen,spyOn,waitFor,within} from 'storybook/test';
 import fr from '../../static/i18n/fr.json';
@@ -48,8 +49,8 @@ export const EverythingIsAppliedAtOnce:StoryObj<typeof PurchaseCards>={
     play:async({canvas,userEvent,args})=>{
         const request=applyAll();
         await expect(canvas.getByText('CB AMAZON PAYMENTS · Compte courant · débité le 10 déc.')).toBeVisible();
-        await expect(canvas.getByText(/Aucun débit de 29,99 €/)).toBeVisible();
-        await expect(canvas.getByText(/Les articles lus font 27,49 € mais la commande affiche 57,48 €/)).toBeVisible();
+        await expect(canvas.getByText(wholeText(/Aucun débit de 29,99 €/))).toBeVisible();
+        await expect(canvas.getByText(wholeText(/Les articles lus font 27,49 € mais la commande affiche 57,48 €/))).toBeVisible();
         // Un débit à désigner n'est retenu qu'une fois choisi
         await expect(canvas.getByText('Retenus : 1 sur 2')).toBeVisible();
         await userEvent.click(canvas.getByRole('radio',{name:/AMZN MKTP FR/}));

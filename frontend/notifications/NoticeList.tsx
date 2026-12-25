@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {EmojiIcon, IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import {useEffect,useState} from 'react';
@@ -29,8 +30,8 @@ function NoticeCard({notice:n,actions:p}:{notice:NoticeCardData;actions:Props}) 
         tabIndex={n.unread ? 0 : undefined} title={n.unread ? t('notif_btn_mark_read_tooltip') : undefined}
         style={n.unread ? {cursor:'pointer'} : undefined} onClick={() => {if (n.unread) p.read(n.id);}}
         onKeyDown={e => {if (n.unread && e.currentTarget === e.target && (e.key === 'Enter' || e.key === ' ')) {e.preventDefault(); p.read(n.id);}}}>
-        <div className="notif-card-header"><span className="notif-card-title" style={{color:n.unread ? 'var(--accent)' : 'var(--text-main)'}}>{n.title}</span><span className="notif-card-date">{n.date}</span></div>
-        <div className="notif-card-content">{n.content}</div>
+        <div className="notif-card-header"><span className="notif-card-title" style={{color:n.unread ? 'var(--accent)' : 'var(--text-main)'}}><PrivateText text={n.title}/></span><span className="notif-card-date">{n.date}</span></div>
+        <div className="notif-card-content"><PrivateText text={n.content}/></div>
         <div className="notif-card-footer">
             {n.archivedDate && <span className="notif-card-archived-meta">{n.archivedDate}</span>}
             <div className="notif-card-actions" onClick={e => e.stopPropagation()}>
@@ -56,7 +57,7 @@ function TransferCard({tx,p}:{tx:PendingTransfer;p:Props}) {
         </div>
         <div style={{fontSize:12.5,marginTop:6,lineHeight:1.4,color:'var(--text-main)'}}>
             <div><strong>{tx.from_account_name || 'Autre compte'}</strong> ➔ <strong>{tx.to_account_name || 'Ce compte'}</strong></div>
-            <div style={{fontSize:13.5,fontWeight:800,color:'var(--success)',marginTop:4}}>+{amt} €</div>
+            <div style={{fontSize:13.5,fontWeight:800,color:'var(--success)',marginTop:4}}><span className="privacy-blur">+{amt} €</span></div>
             {tx.origin_subject && <div style={{fontSize:11.5,color:'var(--text-muted)',marginTop:3,fontStyle:'italic'}}>« {tx.origin_subject} »</div>}
         </div>
         <div style={{display:'flex',gap:8,justifyContent:'flex-end',alignItems:'center',marginTop:10}} onClick={e => e.stopPropagation()}>

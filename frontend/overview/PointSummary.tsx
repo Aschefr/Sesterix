@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 export interface PointLink {
     view: string;
     focus?: {year?: number; template_ids?: number[]; tx_ids?: number[]};
@@ -24,8 +25,8 @@ export function PointSummary(props: SummaryProps) {
             return <li key={index} className={'ov-point-row' + (line.tone ? ' is-' + line.tone : '') + (link ? ' is-link' : '')}
                 role={link && 'button'} tabIndex={link && 0} data-point-link={link && index} onClick={go}
                 onKeyDown={go && (event => { if (event.key === ' ' || event.key === 'Enter') {event.preventDefault(); go();} })}>
-                <span className="ov-point-row-main"><span className="ov-point-row-text">{line.text}</span>
-                    {line.sub && <span className="ov-point-row-sub">{line.sub}</span>}</span>
+                <span className="ov-point-row-main"><span className="ov-point-row-text"><PrivateText text={line.text}/></span>
+                    {line.sub && <span className="ov-point-row-sub"><PrivateText text={line.sub}/></span>}</span>
                 {line.value && <span className="ov-point-row-value privacy-blur">{line.value}</span>}
             </li>;
         })}</ul>

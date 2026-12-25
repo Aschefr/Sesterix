@@ -29,7 +29,7 @@ function BulkChoices({rows,free,submit,t}:BulkProps) {
                 }}/>
             <span style={{flex:1,minWidth:0}}><span style={{display:'block',fontWeight:700,fontSize:13,color:'var(--text-main)'}}>{row.name}</span>
                 <span style={{display:'block',fontSize:12,color:'var(--text-muted)'}}>{row.description}</span></span>
-            <span style={{fontSize:12.5,fontWeight:700,whiteSpace:'nowrap',color:row.negative ? 'var(--danger)' : 'var(--success)'}}>{row.amount}</span>
+            <span style={{fontSize:12.5,fontWeight:700,whiteSpace:'nowrap',color:row.negative ? 'var(--danger)' : 'var(--success)'}}><span className="privacy-blur">{row.amount}</span></span>
         </label>)}</div>
         <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',paddingTop:4}}>
             <button type="button" id="mappingBulkBtn" className="btn btn-primary" onClick={()=>void draft.run(()=>submit(rows.filter(row=>selected.has(row.id)),{...draft.mapping}))} disabled={!count || draft.busy} style={{fontSize:13,padding:'8px 14px',borderRadius:8,fontWeight:700}}>
@@ -57,7 +57,7 @@ function MappingCard({remote:r,detected,linked,locals,create,t}:RowProps) {
             <div className="mapping-account-info"><div style={{fontWeight:700,fontSize:14,color:'var(--text-main)'}}>{r.label}</div>
                 <div style={{fontSize:12,color:'var(--text-muted)',display:'flex',gap:10,marginTop:2,flexWrap:'wrap'}}>
                     <span>{t('bank_sync_lbl_type')}: <strong>{r.type}</strong></span><span>{t('bank_sync_lbl_number')}: <strong>{r.id}</strong></span>
-                    <span>{t('bank_sync_lbl_balance')}: <strong style={{color:r.balance < 0 ? 'var(--danger)' : 'var(--success)'}}>{r.balance >= 0 && '+'}{r.balance.toFixed(2)} {r.currency || '€'}</strong></span>
+                    <span>{t('bank_sync_lbl_balance')}: <strong style={{color:r.balance < 0 ? 'var(--danger)' : 'var(--success)'}}><span className="privacy-blur">{r.balance >= 0 && '+'}{r.balance.toFixed(2)} {r.currency || '€'}</span></strong></span>
                 </div>
             </div>
             <div className="mapping-card-controls" style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
@@ -78,7 +78,7 @@ function MappingCard({remote:r,detected,linked,locals,create,t}:RowProps) {
                 <div style={{flex:1.5,minWidth:130}}><label style={fieldLabel} htmlFor={'qcType_'+r.id}>{t('bank_sync_custom_create_type')}</label>
                     <select id={'qcType_'+r.id} className="input-styled" disabled={draft.busy} value={type} onChange={e=>setType(e.currentTarget.value)} style={inputStyle}>{Object.entries(bankAccountTypes).map(([value,key]) => <option key={value} value={value}>{t(key)}</option>)}</select></div>
                 <div style={{flex:1,minWidth:100}}><label style={fieldLabel} htmlFor={'qcBal_'+r.id}>{t('bank_sync_custom_create_balance')}</label>
-                    <input id={'qcBal_'+r.id} type="number" step="0.01" className="input-styled" disabled={draft.busy} value={balance} onChange={e=>setBalance(e.currentTarget.value)} style={inputStyle}/></div>
+                    <input id={'qcBal_'+r.id} type="number" step="0.01" className="input-styled privacy-blur" disabled={draft.busy} value={balance} onChange={e=>setBalance(e.currentTarget.value)} style={inputStyle}/></div>
                 <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
                     <button type="button" className="btn btn-primary" disabled={draft.busy} onClick={()=>void draft.run(()=>create(r.id,r.currency || 'EUR',{name:accountName.trim(),type,balance:Number(balance)||0},{...draft.mapping}))} style={{...formButton,fontWeight:700}}>{t('bank_sync_custom_create_submit')}</button>
                     <button type="button" className="btn btn-secondary" onClick={() => setOpen(false)} style={formButton}>{t('bank_sync_custom_create_cancel')}</button>

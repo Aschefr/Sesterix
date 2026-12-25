@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {createContext,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {EntityError,EntityLoading,EntityPopover,type PopoverData} from './EntityPopover';
@@ -171,7 +172,7 @@ function EntityBadge({badge}:{badge:EntityBadgeData}) {
         onPointerEnter={event=>{if (event.pointerType !== 'touch') interactions?.open(event.currentTarget,badge,false);}}
         onPointerLeave={event=>{if (event.pointerType !== 'touch') interactions?.scheduleDismiss(event.currentTarget);}}
         onClick={event=>{event.stopPropagation();interactions?.open(event.currentTarget,badge,event.detail === 0);}}>
-        <span className="ai-entity-icon" aria-hidden="true">{badge.icon}</span><span className="ai-entity-label">{badge.label}</span>
+        <span className="ai-entity-icon" aria-hidden="true">{badge.icon}</span><span className="ai-entity-label"><PrivateText text={badge.label}/></span>
     </button>;
 }
 

@@ -38,8 +38,8 @@ export function ProjectionCards({ data, t }: { data: Projection | null; t: (key:
     const risk = data.is_overdraft_risk;
     return <div className="sim-kpi-grid">
         <Card title={t('sim_kpi_final_balance')} amount={data.simulated_final_balance} formatted={money(data.simulated_final_balance)}
-            badge={<span className={'sim-badge sim-badge-' + trend}>{money(diff, true)} ({diff > 0 ? '+' : ''}{data.percentage_difference}%)</span>}>
-            {t('sim_kpi_baseline')} <strong>{money(data.baseline_final_balance)}</strong>
+            badge={<span className={'sim-badge sim-badge-' + trend}><span><span className="privacy-blur">{money(diff, true)}</span> ({diff > 0 ? '+' : ''}{`${data.percentage_difference}%`})</span></span>}>
+            {t('sim_kpi_baseline')} <strong><span className="privacy-blur">{money(data.baseline_final_balance)}</span></strong>
         </Card>
         <Card title={t('sim_kpi_min_cash_overdraft')} amount={data.min_simulated_balance} formatted={money(data.min_simulated_balance)}
             border={'3px solid ' + (risk ? 'var(--danger)' : 'var(--success)')}
@@ -47,10 +47,10 @@ export function ProjectionCards({ data, t }: { data: Projection | null; t: (key:
                 <IconText text={risk ? '🚨 ' + t('sim_kpi_overdraft_detected').replace('{date}', data.first_overdraft_date ?? '') : '✅ ' + t('sim_kpi_overdraft_safe')}/>
             </span>}>
             {t('sim_kpi_min_date')} <strong>{data.min_simulated_date || '--'}</strong>
-            {risk && !!data.max_overdraft_amount && <> · {t('sim_kpi_max_overdraft_prefix')} <strong>-{money(data.max_overdraft_amount)}</strong></>}
+            {risk && !!data.max_overdraft_amount && <> · {t('sim_kpi_max_overdraft_prefix')} <strong><span className="privacy-blur">-{money(data.max_overdraft_amount)}</span></strong></>}
         </Card>
         <Card title={t('sim_kpi_avg_rest')} amount={data.avg_simulated_net} formatted={money(data.avg_simulated_net, true) + '/mois'}>
-            {t('sim_kpi_baseline')} <strong>{money(data.avg_baseline_net, true)}/mois</strong>
+            {t('sim_kpi_baseline')} <strong><span className="privacy-blur">{money(data.avg_baseline_net, true)}/mois</span></strong>
         </Card>
     </div>;
 }

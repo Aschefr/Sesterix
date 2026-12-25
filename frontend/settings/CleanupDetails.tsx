@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {EmojiIcon, IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import {useState, type CSSProperties, type ReactNode} from 'react';
@@ -53,12 +54,12 @@ export function ZeroedDetail({count,groups,currency,apply}:ZeroedProps) {
             {groups.map(g=><div key={g.transactions[0]?.id ?? g.template_description} style={{background:'var(--bg-body)',border:'1px solid var(--border-color)',borderRadius:10,overflow:'hidden'}}>
                 <div style={{padding:'10px 14px',background:'var(--bg-surface)',borderBottom:'1px solid var(--border-color)',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
                     <strong style={{fontSize:13,color:'var(--text-main)'}}><LineIcon name="arrows-clockwise"/> {g.template_description}</strong>
-                    <span style={{fontSize:12,color:'var(--success)',fontWeight:700}}>{g.fallback_amount != null && '→ Reprise à ' + currency(g.fallback_amount)}</span></div>
+                    <span style={{fontSize:12,color:'var(--success)',fontWeight:700}}>{g.fallback_amount != null && <>→ Reprise à <span className="privacy-blur">{currency(g.fallback_amount)}</span></>}</span></div>
                 <div>{g.transactions.map(tx=><label key={tx.id} style={{display:'flex',alignItems:'center',gap:10,padding:'6px 12px',fontSize:12,cursor:'pointer'}}>
                     <input type="checkbox" className="cleanup-zeroed-cb" value={tx.id} checked={!unchecked.includes(tx.id)} style={{accentColor:'var(--accent)'}}
                         onChange={e=>setUnchecked(e.target.checked ? unchecked.filter(id=>id!==tx.id) : [...unchecked,tx.id])}/>
                     <span style={{color:'var(--text-muted)'}}>{tx.date_operation}</span>
-                    <span style={{fontWeight:600,flex:1}}>{tx.description}</span><span style={{fontWeight:700}}>0,00 €</span>
+                    <span style={{fontWeight:600,flex:1}}><PrivateText text={tx.description}/></span><span className="privacy-blur" style={{fontWeight:700}}>0,00 €</span>
                 </label>)}</div></div>)}</div></Detail>;
 }
 
@@ -108,9 +109,9 @@ export function OrphanDetail({ count, groups, currency, apply }: OrphanProps) {
                         <label key={tx.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 12px', borderBottom: '1px solid var(--border-color)', cursor: 'pointer', fontSize: '12px' }}>
                             <input type="checkbox" className="cleanup-orphan-cb" value={tx.id} checked={selected.includes(tx.id)} onChange={event => toggle(tx.id, event.target.checked)} style={{ width: '16px', height: '16px', accentColor: 'var(--accent)' }} />
                             <span style={{ color: 'var(--text-muted)', minWidth: '80px' }}>{tx.date_operation?.split('T')[0] || '-'}</span>
-                            <span style={{ fontWeight: '600', flex: '1' }}>{tx.description}</span>
+                            <span style={{ fontWeight: '600', flex: '1' }}><PrivateText text={tx.description}/></span>
                             <span style={{ color: 'var(--text-muted)' }}>{tx.category}</span>
-                            <span style={{ fontWeight: '700', minWidth: '80px', textAlign: 'right' }}>{currency(tx.amount)}</span>
+                            <span style={{ fontWeight: '700', minWidth: '80px', textAlign: 'right' }}><span className="privacy-blur">{currency(tx.amount)}</span></span>
                         </label>
                     ))}</div>
                 </div>

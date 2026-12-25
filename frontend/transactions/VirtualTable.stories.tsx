@@ -14,7 +14,7 @@ function ScrollingTable() {
         <div className="story-scroll" style={{height:180, overflow:'auto'}}><table><VirtualRows id="storyTransactions" control={table} selector=".story-scroll" rowHeight={32} buffer={5}
             empty="Aucune opération" render={(row,_anchor,highlight) => <tr data-id={row.id} className={highlight}><td>Opération {row.id}</td></tr>}/></table></div></>;
 }
-export default {title:'Opérations/Défilement', component:ScrollingTable};
+export default {title:'Opérations/Défilement', component:ScrollingTable,parameters:{privacyExample:'.ledger-group-row'}};
 export const LongList: StoryObj<typeof ScrollingTable> = {
     play: async ({canvas, userEvent}) => {
         await expect(await canvas.findByText('Opération 0')).toBeVisible();

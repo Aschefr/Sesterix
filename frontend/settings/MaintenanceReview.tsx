@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import { useState, type ReactElement } from 'react';
@@ -75,7 +76,7 @@ export function RecurrenceReview({ kind, count, groups, t, money, closeTemplate,
                 <div style={{ padding: '10px 14px', background: 'var(--bg-surface)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ fontSize: 14 }}><LineIcon name="arrows-clockwise"/></span><strong style={{ fontSize: 13 }}>{group.template_description}</strong>
                     {orphan && group.is_closed && <span style={{ background: 'color-mix(in srgb, var(--danger) 15%, transparent)', color: 'var(--danger)', padding: '2px 8px', borderRadius: 4, fontSize: 12, fontWeight: 700, marginLeft: 8 }}>{t('badge_closed')}</span>}
-                    {!orphan && group.fallback_amount != null && <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--success-color)', fontWeight: 500 }}>→ {money(group.fallback_amount)}</span>}
+                    {!orphan && group.fallback_amount != null && <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--success-color)', fontWeight: 500 }}>→ <span className="privacy-blur">{money(group.fallback_amount)}</span></span>}
                     <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>{group.transactions.length} {orphan ? 'op.' : t('maintenance_convert_zeroed_ops')}</span>
                     {!orphan && <button type="button" className="wizard-close-tpl-btn" data-tpl-id={group.template_id} data-tpl-name={group.template_description}
                         title={t('maintenance_close_recurrence_tooltip')} disabled={closing !== null} onClick={() => closeGroup(group)}
@@ -87,9 +88,9 @@ export function RecurrenceReview({ kind, count, groups, t, money, closeTemplate,
                         onChange={e => { const checked = e.target.checked; setUnchecked(prev => { const next = new Set(prev); if (checked) next.delete(tx.id); else next.add(tx.id); return next; }); }} />
                     <span style={{ flex: 1, fontSize: 12, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                         <span style={{ color: 'var(--text-muted)', minWidth: 85 }}>{tx.date_operation.split('T')[0]}</span>
-                        <span style={{ fontWeight: 500, flex: 1, minWidth: 120 }}>{tx.description}</span>
+                        <span style={{ fontWeight: 500, flex: 1, minWidth: 120 }}><PrivateText text={tx.description}/></span>
                         <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{tx.category}</span>
-                        <span style={{ fontWeight: 700, minWidth: 80, textAlign: 'right' }}>{money(tx.amount)}</span>
+                        <span style={{ fontWeight: 700, minWidth: 80, textAlign: 'right' }}><span className="privacy-blur">{money(tx.amount)}</span></span>
                     </span></label>)}</div></div>)}
             {orphan && <div style={{ padding: 10, background: 'color-mix(in srgb, var(--danger) 6%, transparent)', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--danger) 20%, transparent)', marginTop: 8 }}>
                 <p style={{ fontSize: 12, color: 'var(--danger)', margin: 0, fontWeight: 500 }}><LineIcon name="warning"/> {t('maintenance_orphan_warning')}</p></div>}

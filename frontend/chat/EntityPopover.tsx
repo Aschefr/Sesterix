@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import {ChatSpinner} from './ChatSpinner';
 import type {CSSProperties} from 'react';
@@ -34,9 +35,9 @@ function RecentOperations({items,detailed,money,title}:{items:AmountRow[];detail
         <div style={{display:'flex',flexDirection:'column',gap:detailed ? 5 : 4}}>{items.map((item,i)=>
             <div key={i} style={{display:'flex',justifyContent:'space-between',alignItems:'center',fontSize:11,padding:detailed ? '2px 0' : undefined}}>
                 {detailed ? <div style={{display:'flex',flexDirection:'column',maxWidth:180,overflow:'hidden'}}>
-                    <span style={{...ellipsis,fontWeight:500}} title={item.description}>{item.description}</span><span style={{fontSize:9,color:muted}}>{item.date_operation || item.date}</span></div> :
-                    <span style={{...ellipsis,maxWidth:180}} title={item.description}>{item.description}</span>}
-                <span style={{fontWeight:600,color:item.is_income ? 'var(--success)' : 'var(--danger)',whiteSpace:detailed ? 'nowrap' : undefined}}>{item.is_income ? '+' : '-'}{money(Math.abs(item.amount))}</span></div>)}</div></div>;
+                    <span style={{...ellipsis,fontWeight:500}} title={item.description}><PrivateText text={item.description}/></span><span style={{fontSize:9,color:muted}}>{item.date_operation || item.date}</span></div> :
+                    <span style={{...ellipsis,maxWidth:180}} title={item.description}><PrivateText text={item.description}/></span>}
+                <span style={{fontWeight:600,color:item.is_income ? 'var(--success)' : 'var(--danger)',whiteSpace:detailed ? 'nowrap' : undefined}}><span className="privacy-blur">{item.is_income ? '+' : '-'}{money(Math.abs(item.amount))}</span></span></div>)}</div></div>;
 }
 
 export function EntityPopover({data,close,money,t,runAction=(run)=>run()}:{data:PopoverData;close():void;money:Format;t(key:string):string;runAction?(run:()=>void):void}) {
@@ -55,7 +56,7 @@ export function EntityPopover({data,close,money,t,runAction=(run)=>run()}:{data:
             {display:kind==='account' ? undefined : 'flex',flexDirection:'column',gap:6,background:'rgba(0,0,0,0.15)',padding:10,borderRadius:8,marginBottom:12}}>
             {fields.map((field,i)=><div key={field.label} style={b ? undefined : {display:'flex',justifyContent:'space-between',fontSize:11,marginBottom:kind==='account' && i===0 ? 4 : undefined}}>
                 <span style={{color:muted}}>{field.label} :</span>
-                <span style={{display:b ? 'block' : undefined,fontWeight:field.weight || 600,color:field.color || main}}>{field.value}</span></div>)}</div>}
+                <span style={{display:b ? 'block' : undefined,fontWeight:field.weight || 600,color:field.color || main}}><PrivateText text={field.value}/></span></div>)}</div>}
         {!!data.recent?.length && <RecentOperations items={data.recent} detailed={kind==='category'} money={money} title={t('chat_entity_recent_txs')}/>}
         {data.empty && <div style={{fontSize:11,color:muted,margin:'10px 0',fontStyle:'italic'}}>{data.empty}</div>}
         {/* Chaque bouton prend la largeur de son libellé ; trop long, il passe sur deux lignes dans le bouton (chat.css) */}

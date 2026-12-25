@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import {createRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
@@ -29,8 +30,8 @@ function GhostSummary({ghost,review,t}:{ghost:PendingOperation;review:boolean;t(
     return <><div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',flexWrap:'wrap',gap:8,marginBottom:6}}>
         <div style={{display:'flex',alignItems:'center',gap:6}}>
             <span className="badge ghost-badge" style={{background:review?'rgba(var(--accent-rgb), 0.2)':'color-mix(in srgb, var(--warning) 20%, transparent)',color:review?'var(--accent)':'var(--warning)',fontWeight:700,padding:'2px 6px',borderRadius:4,fontSize:12}}><IconText text={review?'📋 '+t('bank_sync_status_to_add'):'👻 '+t('ghost_badge')}/></span>
-            <span style={{fontWeight:700,fontSize:13,color:'var(--text-main)'}}>{ghost.description}</span>
-        </div><span style={{fontWeight:800,fontSize:14,color:signed>=0?'var(--accent-success, #10b981)':'var(--text-main, #f87171)'}}>{signed>=0?'+ ':'- '}{review?formatCurrency(amount):amount.toFixed(2)+' €'}</span>
+            <span style={{fontWeight:700,fontSize:13,color:'var(--text-main)'}}><PrivateText text={ghost.description}/></span>
+        </div><span style={{fontWeight:800,fontSize:14,color:signed>=0?'var(--accent-success, #10b981)':'var(--text-main, #f87171)'}}><span className="privacy-blur">{signed>=0?'+ ':'- '}{review?formatCurrency(amount):amount.toFixed(2)+' €'}</span></span>
     </div><div style={{display:'flex',gap:12,fontSize:12,color:'var(--text-muted)',flexWrap:'wrap'}}>
         <span><LineIcon name="calendar-blank"/> {ghost.date_operation?.slice(0,10)}</span><span>•</span><span><LineIcon name="credit-card"/> {ghost.account_name}</span>
         {ghost.raw_description && ghost.raw_description!==ghost.description && <><span>•</span><span style={{fontStyle:'italic'}}><LineIcon name="bank"/> {ghost.raw_description}</span></>}

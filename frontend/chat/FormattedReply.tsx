@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import {EntityMarkup} from './EntityInteractions';
 import {ChatSpinner} from './ChatSpinner';
@@ -27,8 +28,8 @@ function ActionDiff({card,actions}:{card:ActionCard;actions:ReplyActions}) {
     return <div className="ai-action-diff" data-diff-action-id={card.id} style={!rows.length ? undefined :
         {marginBottom:12,padding:'8px 10px',background:'rgba(255,255,255,0.04)',borderRadius:6}}>
         {rows.map((row,i)=><div key={i} style={{display:'flex',gap:8,alignItems:'baseline',flexWrap:'wrap',fontSize:12,marginBottom:4}}>
-            <span style={{fontWeight:600,minWidth:90}}>{row.label}</span><span style={{color:'var(--text-muted)',textDecoration:'line-through'}}>{row.before}</span>
-            <span aria-hidden="true">➔</span><span style={{color:'var(--accent)',fontWeight:600}}>{row.after}</span></div>)}</div>;
+            <span style={{fontWeight:600,minWidth:90}}>{row.label}</span><span style={{color:'var(--text-muted)',textDecoration:'line-through'}}><PrivateText text={row.before}/></span>
+            <span aria-hidden="true">➔</span><span style={{color:'var(--accent)',fontWeight:600}}><PrivateText text={row.after}/></span></div>)}</div>;
 }
 
 function BankSyncButton({card, actions, t}: {card:ActionCard; actions:ReplyActions; t:T}) {
@@ -114,14 +115,14 @@ export function FormattedReply({msg,actions,t}:{msg:Message;actions:ReplyActions
             }}><span>{reply.think.title}</span></summary><div className="ai-think-content" onClickCapture={onReplyClickCapture} dangerouslySetInnerHTML={{__html:reply.think.html}}/></details>}
         {reply.error!==undefined ? <div className="ai-error-box" style={{padding:'12px 16px',background:'color-mix(in srgb, var(--danger) 8%, transparent)',border:'1px solid color-mix(in srgb, var(--danger) 30%, transparent)',borderRadius:8,color:'var(--danger)',display:'flex',alignItems:'start',gap:10}}>
             <span style={{fontSize:18,lineHeight:1}}><LineIcon name="warning"/></span><div style={{flex:1}}><div style={{fontWeight:600,fontSize:13,marginBottom:4}} data-i18n="chat_request_failed">{t('chat_request_failed')}</div>
-            <div style={{fontSize:12,opacity:0.9}}>{reply.error}</div></div></div> : reply.text!==undefined ? <>{!!reply.captures?.length && <CaptureThumbs paths={reply.captures} t={t}/>}{reply.text}</> : <EntityMarkup html={reply.html} badges={reply.badges}/>}
+            <div style={{fontSize:12,opacity:0.9}}>{reply.error}</div></div></div> : reply.text!==undefined ? <>{!!reply.captures?.length && <CaptureThumbs paths={reply.captures} t={t}/>}<PrivateText text={reply.text}/></> : <EntityMarkup html={reply.html} badges={reply.badges}/>}
         {!!reply.purchases?.length && <PurchaseCards cards={reply.purchases} msg={msg} t={t}/>}
         {reply.cards.map(card=><Recommendation key={card.id} card={card} actions={actions} t={t}/>)}
         {reply.recover!==undefined && <Recovery id={reply.recover} actions={actions} t={t}/>}
         {!!reply.prompts.length && <div className="chat-suggestions-container"><div className="chat-suggestions-header"><span className="chat-suggestions-icon"><LineIcon name="sparkle"/></span>
             <span className="chat-suggestions-title" data-i18n="chat_suggestions_title">{t('chat_suggestions_title')}</span></div>
             <div className="chat-suggestions-list">{reply.prompts.map(({label,prompt},i)=><button key={i} type="button" className="chat-suggestion-chip" data-prompt={prompt}
-                onClick={()=>actions.sendQuickSuggestion(prompt)}><span className="chat-suggestion-chip-icon"></span>{' '}<span className="chat-suggestion-chip-text">{label}</span></button>)}</div></div>}</>;
+                onClick={()=>actions.sendQuickSuggestion(prompt)}><span className="chat-suggestion-chip-icon"></span>{' '}<span className="chat-suggestion-chip-text"><PrivateText text={label}/></span></button>)}</div></div>}</>;
     return <div data-message-content="" style={{display:'contents'}}>{msg.role!=='user' && msg.status ?
         <><div className="ai-status-indicator" style={{display:'inline-flex',alignItems:'center',gap:6,fontSize:12,color:'var(--accent)',padding:'4px 8px',background:'rgba(51,102,255,0.1)',borderRadius:8,marginBottom:8}}>
             <ChatSpinner size={10} style={{boxSizing:'border-box'}}/>{' '}<span>{msg.status}</span></div>

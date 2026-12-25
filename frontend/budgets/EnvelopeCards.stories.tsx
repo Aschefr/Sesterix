@@ -33,7 +33,7 @@ export const ManageSavings:StoryObj<typeof EnvelopeCard> = {
 const postAllocation=fn(async()=>true);
 export const InlineSavings:StoryObj<typeof EnvelopeCard> = {
     args:{card:{...card,savings:true,suggestion:undefined},actions:{...actions,showAllocationForm:fn(async()=>({
-        accounts:[{id:7,name:'Livret'}],hosted:{},money:(n:number)=>String(n),t:(key:string)=>key,submit:postAllocation,
+        accounts:[{id:7,name:'Livret'}],hosted:{},money:(n:number)=>n.toFixed(2)+' €',t:(key:string)=>key,submit:postAllocation,
     }))}},
     render:args=><AllocationProvider><EnvelopeCard {...args}/></AllocationProvider>,
     play:async({args,canvas,userEvent})=>{

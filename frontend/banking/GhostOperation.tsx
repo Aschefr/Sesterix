@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import {useBankAction} from './useBankAction';
 import type {CSSProperties} from 'react';
@@ -50,7 +51,7 @@ export function GhostOperation(props:Props) {
     </>;
     const description=<>
         <div style={{...align,gap:mobile ? 4 : 6,minWidth:mobile ? undefined : 0}}>
-            <span style={mobile ? undefined : {...ellipsis,fontWeight:600}} title={mobile ? undefined : g.description}>{g.description}</span>
+            <span style={mobile ? undefined : {...ellipsis,fontWeight:600}} title={mobile ? undefined : g.description}><PrivateText text={g.description}/></span>
             {origin && <span className="smart-origin-icon" title={origin.tip} style={{cursor:'help',fontSize:12,marginLeft:2}}>{origin.icon}</span>}
         </div>
         {g.raw_description && g.raw_description!==g.description && <div style={{fontSize:12,color:'var(--text-muted)',fontStyle:'italic',fontWeight:'normal',marginTop:2,opacity:0.85,...(!mobile && ellipsis)}}><LineIcon name="bank"/> {g.raw_description}</div>}
@@ -62,7 +63,7 @@ export function GhostOperation(props:Props) {
         : <span style={{color:'var(--text-muted)',fontSize:12,fontStyle:'italic'}}>{t('no_category')}</span>;
     if(mobile) return <div id={'ghostCard_'+g.csv_id} aria-busy={mutation.pending || undefined} className="ghost-mobile-card" style={{background:'var(--bg-surface)',border:'1px solid var(--border-color)',borderLeft,borderRadius:10,padding:'10px 12px',display:'flex',flexDirection:'column',gap:6,boxShadow:'var(--shadow-sm)',...activity}}>
         <div style={{...align,justifyContent:'space-between'}}><div style={{...align,gap:6}}>{badges}<span style={{fontSize:12,color:'var(--text-muted)'}}>{date}</span></div>
-            <span style={{fontSize:13,fontWeight:800,color:amountColor}}>{amount}</span></div>
+            <span style={{fontSize:13,fontWeight:800,color:amountColor}}><span className="privacy-blur">{amount}</span></span></div>
         <div style={{fontSize:13,fontWeight:600,color:'var(--text-main)',lineHeight:1.3}}>{description}</div>
         <div style={{...align,gap:6,flexWrap:'wrap',fontSize:12}}>{account}{category}</div><GhostActionsRow {...actionProps}/>
     </div>;

@@ -26,7 +26,7 @@ export function SetupSummary(props:SummaryProps) {
             </Section>
             <Section icon="bank" title={t('wizard_recap_accounts')}>
                 {props.accounts.length ? props.accounts.map(account => <div className="wizard-recap-item" key={account.id}>
-                    <span><WizardIcon name="bank" size={14}/> <strong>{account.name}</strong> <em>({account.type})</em></span><span>{account.balance}</span>
+                    <span><WizardIcon name="bank" size={14}/> <strong>{account.name}</strong> <em>({account.type})</em></span><span className="privacy-blur">{account.balance}</span>
                 </div>) : <p style={{color:'var(--text-muted)'}}>{t('wizard_no_accounts')}</p>}
             </Section>
             <Section icon="robot" title={t('autopilot_wizard_recap_title')}>

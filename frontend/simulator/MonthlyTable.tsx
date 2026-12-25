@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import { decimals, signed } from './amounts';
 
@@ -18,11 +19,11 @@ const icons: Record<string,string> = { holidays: '🎄', summer: '🏖️', back
 
 function Difference({ value, tp }: { value: number; tp: MonthlyTableProps['tp'] }) {
     return value !== 0 && <div className={'sim-table-diff ' + (value > 0 ? 'income' : 'expense')}
-        title={tp('sim_diff_vs_baseline_tooltip', { diff: signed(value) })}>{signed(value)} € vs base</div>;
+        title={tp('sim_diff_vs_baseline_tooltip', { diff: signed(value) })}><span className="privacy-blur">{signed(value)} €</span> vs base</div>;
 }
 
 function Impact({ value }: { value: number }) {
-    return <td className={value === 0 ? 'muted' : value > 0 ? 'income' : 'expense'}>{value === 0 ? empty : signed(value) + ' €'}</td>;
+    return <td className={value === 0 ? 'muted' : value > 0 ? 'income' : 'expense'}>{value === 0 ? empty : <PrivateText text={signed(value) + ' €'}/>}</td>;
 }
 
 function ForecastRow({ m, labels }: { m: ForecastMonth; labels: MonthlyTableProps }) {
@@ -47,18 +48,18 @@ function ForecastRow({ m, labels }: { m: ForecastMonth; labels: MonthlyTableProp
             {m.is_min_cash && <span className="sim-badge sim-minimum" title={t('sim_kpi_min_cash')}> {t('sim_badge_min_cash')}</span>}{' '}
             {m.simulated_end_balance < 0 && <span className="sim-badge sim-overdraft" title={t('sim_kpi_overdraft_title')}><LineIcon name="warning"/> {t('sim_badge_overdraft')}</span>}
         </td>
-        <td className="muted">{decimals.format(m.start_balance_simulated)} €</td>
-        <td className="income">{income}</td><td className="expense">{fixed}</td>
+        <td className="muted"><span className="privacy-blur">{decimals.format(m.start_balance_simulated)} €</span></td>
+        <td className="income"><PrivateText text={income}/></td><td className="expense"><PrivateText text={fixed}/></td>
         <td className="variable" title={details ? tp('sim_table_var_tooltip', { amount: decimals.format(m.baseline_variable || 0) }) + details : undefined}>
-            <div className="sim-table-variable"><span>{variable}</span>
+            <div className="sim-table-variable"><span><PrivateText text={variable}/></span>
                 {!!pct && <span className={'sim-badge ' + (pct > 0 ? 'sim-season-up' : 'sim-season-down')}
                     title={tp('sim_seas_var_tooltip', { pct: percent, factor: (m.seasonal_factor || 1).toFixed(2) })}>{percent}% {icons[m.seasonal_tag ?? ''] ?? '🍂'}</span>}
             </div>
-            {inflation && <div className="sim-table-inflation">(+{Math.round(m.baseline_inflation_delta)}€ infl.)</div>}
+            {inflation && <div className="sim-table-inflation">(<span className="privacy-blur">+{Math.round(m.baseline_inflation_delta)}€</span> infl.)</div>}
         </td>
         <Impact value={m.simulated_events_impact} />
-        <td className={m.simulated_net >= 0 ? 'income' : 'expense'} title={tooltip}>{net}</td>
-        <td className={m.simulated_end_balance < 0 ? 'expense' : ''}><div>{decimals.format(m.simulated_end_balance)} €</div><Difference value={m.difference} tp={tp} /></td>
+        <td className={m.simulated_net >= 0 ? 'income' : 'expense'} title={tooltip}><PrivateText text={net}/></td>
+        <td className={m.simulated_end_balance < 0 ? 'expense' : ''}><div><span className="privacy-blur">{decimals.format(m.simulated_end_balance)} €</span></div><Difference value={m.difference} tp={tp} /></td>
         <td>{m.events_applied?.length ? m.events_applied.map((e,i) => <span key={i} className="sim-badge sim-badge-neutral">{e}</span>) : empty}</td>
     </tr>;
 }
@@ -81,10 +82,10 @@ export function MonthlyTable(props: MonthlyTableProps) {
         <tbody>{months.map(m => <ForecastRow key={m.month} m={m} labels={props} />)}</tbody>
         <tfoot><tr>
             <td><LineIcon name="chart-bar"/> {t('sim_th_total')}</td>
-            <td className="muted">{decimals.format(months[0].start_balance_simulated)} €</td><td className="income">{signed(totals.income)} €</td>
-            <td className="expense">{signed(totals.fixed, '-')} €</td><td className="variable">{signed(totals.variable, '-')} €</td>
-            <Impact value={totals.events} /><td className={totals.net >= 0 ? 'income' : 'expense'}>{signed(totals.net)} €</td>
-            <td className={final.simulated_end_balance < 0 ? 'expense' : ''}><div>{decimals.format(final.simulated_end_balance)} €</div><Difference value={difference} tp={tp} /></td>
+            <td className="muted"><span className="privacy-blur">{decimals.format(months[0].start_balance_simulated)} €</span></td><td className="income"><span className="privacy-blur">{signed(totals.income)} €</span></td>
+            <td className="expense"><span className="privacy-blur">{signed(totals.fixed, '-')} €</span></td><td className="variable"><span className="privacy-blur">{signed(totals.variable, '-')} €</span></td>
+            <Impact value={totals.events} /><td className={totals.net >= 0 ? 'income' : 'expense'}><span className="privacy-blur">{signed(totals.net)} €</span></td>
+            <td className={final.simulated_end_balance < 0 ? 'expense' : ''}><div><span className="privacy-blur">{decimals.format(final.simulated_end_balance)} €</span></div><Difference value={difference} tp={tp} /></td>
             <td>{empty}</td>
         </tr></tfoot>
     </table>;

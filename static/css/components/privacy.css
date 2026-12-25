@@ -1,0 +1,32 @@
+/* Mode privé : montants qui ont déjà un nom à eux (cases, champs, graphiques).
+   Les autres portent la classe .privacy-blur (reset.css) ; dans une phrase, voir frontend/common/privateText.tsx.
+   Survol, appui ou saisie en cours : le montant redevient lisible. */
+body.privacy-mode :is(
+    #accInterestAmount, #accEditBalance, #accEditTargetBal, #overridePayAmount,
+    #wizAccBalance, #wizPayAmount, .wizard-account-balance,
+    .ghost-col-amount, .overview-tt-amt, #linkFinalAmount,
+    .review-amount-text, .review-amount-input, .import-amt,
+    .sxr-amt, .sxr-sheet-amount, .sxr-day > .num, .sxr-amount,
+    #op_amount, #op_original_amount, .ledger-original, .history-totals-amount,
+    #edit_amount, .wizard-row-amount, #newBudgetAmount, #allocAmount, #detailAllocAmount,
+    .purchase-amount, .purchase-items .num,
+    .sim-card-val, .sim-event-amount, #simEvAmount, .sim-sources-list strong,
+    .sim-adv-result-value, #simChartCanvas, #ovTrackingCanvas
+):not(:hover, :focus, :placeholder-shown) {
+    filter: blur(5px);
+    opacity: 0.7;
+}
+
+/* Aperçu d'un rapport : flouté à l'écran seulement, jamais sur le papier ni dans le PDF. */
+@media screen {
+    body.privacy-mode .export-page-content-wrapper:not(:hover) {
+        filter: blur(5px);
+    }
+}
+@media print {
+    body.privacy-mode #printContainer .privacy-blur {
+        filter: none;
+        opacity: 1;
+        transition: none;
+    }
+}

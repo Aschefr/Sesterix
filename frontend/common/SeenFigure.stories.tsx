@@ -26,7 +26,7 @@ function memory(seen:Record<string,Entry>) {
 let mem:ReturnType<typeof memory>;
 let changed=0;
 
-export default {title:'Commun/Dernier chiffre vu',component:Figure} satisfies Meta<typeof Figure>;
+export default {title:'Commun/Dernier chiffre vu',component:Figure,parameters:{privacyExample:'.amount, button'}} satisfies Meta<typeof Figure>;
 
 export const FirstTimeNoBadge:StoryObj<typeof Figure> = {
     args:{id:'cockpit:rav:all:2026-12-01',start:1268.15},

@@ -1,3 +1,4 @@
+import {wholeText} from '../../.storybook/wholeText';
 import type {Meta, StoryObj} from '@storybook/react-vite';
 import {expect, fireEvent, waitFor, within} from 'storybook/test';
 import {useLayoutEffect, useState} from 'react';
@@ -99,7 +100,7 @@ function Workflow({adjusted=false}:{adjusted?:boolean}) {
     </>;
 }
 
-export default {title:'Écrans/Récurrences/Actions de l’échéance',component:Workflow} satisfies Meta<typeof Workflow>;
+export default {title:'Écrans/Récurrences/Actions de l’échéance',component:Workflow,parameters:{privacyExample:'output'}} satisfies Meta<typeof Workflow>;
 type Story=StoryObj<typeof Workflow>;
 
 function menuTools({canvasElement,canvas,userEvent}:Parameters<NonNullable<Story['play']>>[0]) {
@@ -175,7 +176,7 @@ export const CancelCloseAndReopen:Story={
 
         await select('close_sub');
         dialog=within(await body.findByRole('dialog',{name:t('rec_close_title')}));
-        await expect(dialog.getByText('Music & books (-12.75)')).toBeVisible();
+        await expect(dialog.getByText(wholeText('Music & books (-12.75)'))).toBeVisible();
         await userEvent.click(dialog.getByRole('radio',{name:t('rec_close_option_custom')}));
         const date=dialog.getByLabelText(t('rec_close_option_custom'),{selector:'input[type=date]'});
         const closureDate='2026-03-15';

@@ -50,7 +50,7 @@ function ActionRow({ action, t }: { action: Action; t: Translate }) {
                 </span>
                 <span title={title} style={{ ...truncate, fontWeight:600, color:'var(--text-main)' }}>{title}</span>
             </div>
-            <span style={{ fontWeight:700, fontSize:12, color:amount > 0 ? 'var(--success, #10b981)' : 'var(--text-main)', whiteSpace:'nowrap', flexShrink:0, marginLeft:6 }}>{amount >= 0 && '+'}{amount.toFixed(2)} €</span>
+            <span style={{ fontWeight:700, fontSize:12, color:amount > 0 ? 'var(--success, #10b981)' : 'var(--text-main)', whiteSpace:'nowrap', flexShrink:0, marginLeft:6 }}><span className="privacy-blur">{amount >= 0 && '+'}{amount.toFixed(2)} €</span></span>
         </div>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8, fontSize:10.5, color:'var(--text-muted)', minWidth:0 }}>
             <span title={subtitle} style={truncate}><LineIcon name="tag"/> {subtitle}</span>

@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useEffect, useRef, useState} from 'react';
 import {LineIcon} from '../layout/LineIcon';
 import {formatCurrency} from '../common/format';
@@ -74,7 +75,7 @@ export function OccurrencesPhone(props: OccurrenceDetailsProps) {
             <div className="sxo-label"><span>{t('rec_phone_occurrences').replace('{year}', year ?? '')}</span>
                 <span>{saved === 'saving' ? '…' : saved === 'saved' ? t('btn_saved') : t('rec_phone_pointed').replace('{n}', String(pointed)).replace('{total}', String(transactions.length))}</span></div>
             {undo && <button type="button" className="sxo-undo" onClick={props.undo}><LineIcon name="arrow-counter-clockwise"/>
-                {t('rec_phone_undo').replace('{amount}', formatCurrency(last.oldAmount))}</button>}
+                <PrivateText text={t('rec_phone_undo').replace('{amount}', formatCurrency(last.oldAmount))}/></button>}
             <div className="sxo-list">
                 {transactions.map(tx => {
                     const {status, label, skipped, reconciled} = occurrenceStatus(tx, props);

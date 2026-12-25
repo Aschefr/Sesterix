@@ -1,3 +1,4 @@
+import {wholeText} from '../../.storybook/wholeText';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect } from 'storybook/test';
 import fr from '../../static/i18n/fr.json';
@@ -19,9 +20,9 @@ export const Decouvert: Story = {
         avg_simulated_net: 2.34, avg_baseline_net: -1.23 } },
     play: async ({ canvas }) => {
         await expect(canvas.getByText('987,65 €')).toBeVisible();
-        await expect(canvas.getByText('-12,35 € (-1.24%)')).toHaveClass('sim-badge-negative');
+        await expect(canvas.getByText(wholeText('-12,35 € (-1.24%)')).parentElement).toHaveClass('sim-badge-negative');
         await expect(canvas.getByText(/2026-12-15/)).toBeVisible();
         await expect(canvas.getByText('+2,34 €/mois')).toBeVisible();
-        await expect(canvas.getByText('-1,23 €/mois')).toBeVisible();
+        await expect(canvas.getByText(wholeText('-1,23 €/mois'))).toBeVisible();
     },
 };

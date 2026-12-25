@@ -117,7 +117,7 @@ export function RenewalWizard({initialYear,series,transactions,categories,bimont
             <td style={cell}><select id={'wiz_cat_'+row.id} className="inline-input" value={row.category} style={selectStyle} aria-label={t('col_category')} onChange={e=>changeCategory(row,e.target.value)}>
                 <option value="">{t('wizard_opt_no_category')}</option>{categoryNames(row).map(name=><option key={name} value={name}>{name}</option>)}
                 <option value="__new__" style={{color:'var(--primary-color)',fontWeight:'bold'}}>+ {t('wizard_opt_new_category')}</option></select></td>
-            <td style={cell}><input type="number" id={'wiz_amount_'+row.id} className="inline-input" aria-label={t('col_amount')} step=".01" value={row.amount} placeholder={isNew ? '0.00' : undefined} style={{width:100,fontSize:13,textAlign:'right'}} onChange={e=>patch(row.id,{amount:e.target.value})}/></td>
+            <td style={cell}><input type="number" id={'wiz_amount_'+row.id} className="inline-input wizard-row-amount" aria-label={t('col_amount')} step=".01" value={row.amount} placeholder={isNew ? '0.00' : undefined} style={{width:100,fontSize:13,textAlign:'right'}} onChange={e=>patch(row.id,{amount:e.target.value})}/></td>
             <td style={cell}><input type="number" id={'wiz_day_'+row.id} className="inline-input" aria-label={t('wizard_th_day')} min="1" max="31" value={row.day} style={{width:60,fontSize:13,textAlign:'center'}} onChange={e=>patch(row.id,{day:e.target.value})}/></td>
         </tr>;
     }

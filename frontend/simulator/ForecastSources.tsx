@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import {useState} from 'react';
 import { decimals } from './amounts';
@@ -19,15 +20,15 @@ function Profile({ data: d, t, scenarioLabel }: Labels & { data: SourceData }) {
     const percent = Math.round(weight * 100);
     const income = d.historical_real_income_avg || d.predicted_salary || 0;
     if (d.projection_profile === 'recommended') return <>
-        <span className="sim-profile-real"><LineIcon name="target"/> {d.other_income_avg && d.other_income_avg > 0
+        <span className="sim-profile-real"><LineIcon name="target"/> <PrivateText text={d.other_income_avg && d.other_income_avg > 0
             ? t('sim_transparency_recommended').replace('{other}', whole(d.other_income_avg))
-                .replace('{share}', String(Math.round((d.usual_income_share ?? 1) * 100))) : t('sim_transparency_recommended_no_other')}</span>
+                .replace('{share}', String(Math.round((d.usual_income_share ?? 1) * 100))) : t('sim_transparency_recommended_no_other')}/></span>
         {!!d.scenario?.level && <span style={{ fontWeight: 700 }}>{t('sim_adv_transparency_scenario').replace('{label}', scenarioLabel(d.scenario.level))}</span>}
     </>;
     if (!percent) return <span className="sim-profile-real"><LineIcon name="target"/> <strong>{t('sim_prudence_badge_100real')} :</strong>{' '}
-        {t('sim_transparency_real_profile').replace('{income}', whole(income)).replace('{fixed}', whole(d.historical_real_fixed_avg)).replace('{net}', whole(d.historical_real_net_avg))}</span>;
+        <PrivateText text={t('sim_transparency_real_profile').replace('{income}', whole(income)).replace('{fixed}', whole(d.historical_real_fixed_avg)).replace('{net}', whole(d.historical_real_net_avg))}/></span>;
     if (percent === 100) return <span className="sim-profile-conservative"><LineIcon name="shield-check"/> <strong>{t('sim_prudence_badge_100cons')} :</strong>{' '}
-        {d.predicted_salary && d.predicted_salary > 0 ? t('sim_transparency_conservative_profile').replace('{salary}', whole(d.predicted_salary)) : t('sim_transparency_conservative_no_salary')}</span>;
+        <PrivateText text={d.predicted_salary && d.predicted_salary > 0 ? t('sim_transparency_conservative_profile').replace('{salary}', whole(d.predicted_salary)) : t('sim_transparency_conservative_no_salary')}/></span>;
     const blend = (real = 0, conservative = 0) => whole((1 - weight) * real + weight * conservative);
     return <span className="sim-profile-blend">⚖️ <strong>{t('sim_transparency_blend_profile').replace('{real}', String(100 - percent)).replace('{cons}', String(percent))
         .replace('{income}', blend(income, d.predicted_salary)).replace('{fixed}', blend(d.historical_real_fixed_avg, d.monthly_data?.[0]?.baseline_expense))}</strong></span>;
@@ -55,9 +56,9 @@ export function ForecastSources({ data, open: initialOpen, toggle, t, scenarioLa
                         : <span>🍂 <strong>{t('sim_seasonality_title')} :</strong> {t('sim_seasonality_mode_disabled')}</span>}
                 {d.inflation_rate > 0 && <span><LineIcon name="chart-bar"/> {t('sim_transparency_inflation').replace('{rate}', (d.inflation_rate * 100).toFixed(1))}</span>}
                 {d.recent_history && <span>🌱 {t('sim_transparency_recent_history')}</span>}
-                {d.excluded_outliers_count > 0 && <span><LineIcon name="lightning"/> {t('sim_transparency_outliers').replace('{count}', String(d.excluded_outliers_count)).replace('{total}', decimals.format(d.excluded_outliers_total))}</span>}
-                {d.excluded_income_outliers_count > 0 && <span><LineIcon name="coins"/> {t('sim_transparency_income_outliers').replace('{count}', String(d.excluded_income_outliers_count)).replace('{total}', decimals.format(d.excluded_income_outliers_total))}</span>}
-                {d.variable_expense_stddev > 0 && <span><LineIcon name="sliders-horizontal"/> {t('sim_transparency_confidence')} (±{decimals.format(d.variable_expense_stddev)} €)</span>}
+                {d.excluded_outliers_count > 0 && <span><LineIcon name="lightning"/> <PrivateText text={t('sim_transparency_outliers').replace('{count}', String(d.excluded_outliers_count)).replace('{total}', decimals.format(d.excluded_outliers_total))}/></span>}
+                {d.excluded_income_outliers_count > 0 && <span><LineIcon name="coins"/> <PrivateText text={t('sim_transparency_income_outliers').replace('{count}', String(d.excluded_income_outliers_count)).replace('{total}', decimals.format(d.excluded_income_outliers_total))}/></span>}
+                {d.variable_expense_stddev > 0 && <span><LineIcon name="sliders-horizontal"/> <span>{t('sim_transparency_confidence')} (<span className="privacy-blur">±{decimals.format(d.variable_expense_stddev)} €</span>)</span></span>}
             </div>
         </div>
     </div>;

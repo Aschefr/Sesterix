@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {EmojiIcon, IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import type {CSSProperties} from 'react';
@@ -35,7 +36,7 @@ export function SegmentMenu({tx, closed, automation, money, t, busy, ...actions}
                     color:adjusted ? 'var(--accent)' : 'var(--warning)',padding:'1px 6px',borderRadius:4,marginLeft:6}}>
                     <IconText text={adjusted ? '⚡ '+t('rec_status_auto_adjusted') : '⏭️ '+t('rec_status_auto_skipped')}/></span>}
             </div>
-            <div style={{fontSize:12,fontWeight:600,color:'var(--text-main)',marginTop:4,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{tx.description}</div>
+            <div style={{fontSize:12,fontWeight:600,color:'var(--text-main)',marginTop:4,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}><PrivateText text={tx.description}/></div>
             <div style={{fontSize:12,color:'var(--text-muted)',marginTop:2}}><LineIcon name="calendar-blank"/> {date} • <span className="privacy-blur">{money(tx.amount)}</span></div>
             {review && <div className="rec-segment-banner review">
                 <strong><span><LineIcon name="warning"/></span><span>{t('rec_segment_uncertain').replace('{conf}', String(confidence))}</span></strong>

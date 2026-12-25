@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useEffect,useState} from 'react';
 import {LineIcon} from '../layout/LineIcon';
 import {CategoryTrigger} from '../categories/CategoryTrigger';
@@ -77,7 +78,7 @@ function Card({batch,index,t}:RowProps) {
     if(card.status==='incomplete') return <div className={'purchase-card '+(created ? 'done' : 'warn')}>
         <div className="purchase-head"><LineIcon name={created ? 'check' : 'warning'}/><b>{t('capture_incomplete_title')}</b>
             <span className="purchase-amount num">{money(card.amount)}</span></div>
-        <div className="purchase-sub">{window.i18n.tp('capture_incomplete',{sum:money(card.items_sum ?? 0),total:money(card.amount)})}</div>
+        <div className="purchase-sub"><PrivateText text={window.i18n.tp('capture_incomplete',{sum:money(card.items_sum ?? 0),total:money(card.amount)})}/></div>
         {card.candidates.length>0 && <div className="purchase-sub">{window.i18n.tp('capture_incomplete_paid',{payment:bankLine(card.candidates[0])})}</div>}
         {created && <Created t={t}/>}
         <CreateButton batch={batch} index={index} t={t}/></div>;
@@ -93,12 +94,12 @@ function Card({batch,index,t}:RowProps) {
             <span className="purchase-amount num">{card.status==='not_found' ? money(card.amount) : '−'+money(card.amount)}</span></Head>
         {card.status==='matched' && !done && <div className="purchase-sub">{bankLine(card.candidates[0])}</div>}
         {card.status==='noted' && <div className="purchase-sub">{window.i18n.tp('capture_noted',{description:card.candidates[0]?.description || '',date:day(card.candidates[0]?.date ?? null)}).replace('..','.')}</div>}
-        {card.status==='not_found' && !created && <div className="purchase-sub">{window.i18n.tp('capture_not_found',{amount:money(card.amount),date:day(card.date)})}</div>}
+        {card.status==='not_found' && !created && <div className="purchase-sub"><PrivateText text={window.i18n.tp('capture_not_found',{amount:money(card.amount),date:day(card.date)})}/></div>}
         {created && <Created t={t}/>}
         {done && !created && <div className="purchase-sub ok"><LineIcon name="check-circle"/> {result?.description
             ? window.i18n.tp(result.kept ? 'capture_applied_kept' : 'capture_applied',{description:result.description})
             : t('capture_applied_generic')}</div>}
-        {card.items.length>0 && <div className="purchase-items">{card.items.map((item,i)=><div key={i}><span title={item.label}>{item.label}</span>
+        {card.items.length>0 && <div className="purchase-items">{card.items.map((item,i)=><div key={i}><span title={item.label}><PrivateText text={item.label}/></span>
             {item.price!=null && <span className="num">{money(item.price)}</span>}</div>)}</div>}
         {editable && card.status==='ambiguous' && <fieldset disabled={batch.busy}>
             <legend>{t('capture_ambiguous')}</legend>

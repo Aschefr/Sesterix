@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import type {PayPeriodData,PeriodDirection} from './ledgerPayPeriod';
 export {fallbackStart,payPeriodData,type PayPeriodData,type Payment,type PeriodDirection} from './ledgerPayPeriod';
@@ -21,7 +22,7 @@ export function PayPeriod({ data, t, money, formatDate, navigate, skip }: Props)
     return <div className={'paycheck-widget-inner pay-period-' + kind}><div className="paycheck-widget-top">
         <div className="paycheck-widget-info"><div className="paycheck-widget-icon"><LineIcon name="calendar-blank"/></div><div className="paycheck-widget-text">
             <span className="paycheck-widget-title">{t('paycheck_widget_status_' + kind)}</span>
-            <span id="paycheckWidgetDesc" className="paycheck-widget-desc">{description}{data.oldest && kind !== 'history' &&
+            <span id="paycheckWidgetDesc" className="paycheck-widget-desc"><PrivateText text={description}/>{data.oldest && kind !== 'history' &&
                 t('paycheck_widget_unreconciled_suffix').replaceAll('{date}', format(data.oldest))}</span></div></div>
         <div className="paycheck-widget-nav"><div className="paycheck-nav-arrows">
             <button className="btn btn-sm" title={t('tooltip_prev_period')} disabled={!data.previous} onClick={() => navigate('prev')}><LineIcon name="caret-left"/></button>

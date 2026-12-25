@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import { useEffect, useState } from 'react';
 import { historyRow, money, snapshot, type HistoryAction } from './model';
 
@@ -51,7 +52,7 @@ export function HistoryDetail({ action, t, references, close }: Props) {
                     <table className="data-table"><thead><tr><th>{t('history_diff_col_field')}</th>
                         {diff && <th>{t('history_diff_col_old')}</th>}<th>{t(diff ? 'history_diff_col_new' : 'history_diff_col_value')}</th>
                     </tr></thead><tbody>{visible.map(k => <tr key={k} className={diff && !changed(k) ? 'unchanged-field-row' : ''}>
-                        <td>{k}</td>{diff && <td>{display(k, prev?.[k])}</td>}<td>{display(k, state[k])}</td>
+                        <td>{k}</td>{diff && <td><PrivateText text={display(k, prev?.[k])}/></td>}<td><PrivateText text={display(k, state[k])}/></td>
                     </tr>)}</tbody></table></> : t('history_no_state_details')}
             </>}</div>
             <div className="modal-actions"><button className="btn btn-secondary" onClick={close}>{t('btn_close')}</button></div>

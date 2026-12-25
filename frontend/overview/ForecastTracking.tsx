@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useLayoutEffect, useRef, useState} from 'react';
 import type {Chart as ChartInstance} from 'chart.js';
 import {useChartInspection} from '../common/useChartInspection';
@@ -98,13 +99,13 @@ export function ForecastTracking({model,t}: {model:TrackingProps; t(key:string):
             <h3 className="cockpit-tracking-title" title={model.hint}>{model.title}</h3>
             <button type="button" className="cockpit-tracking-info" title={model.hint} aria-label={model.hint} aria-expanded={hintOpen} onClick={() => setHintOpen(visible => !visible)}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
-            </button><span className={'cockpit-tracking-status is-' + model.status}>{model.statusText}</span>
+            </button><span className={'cockpit-tracking-status is-' + model.status}><PrivateText text={model.statusText}/></span>
         </div><button type="button" className="cockpit-tracking-toggle" aria-expanded={open} onClick={toggleOpen}>{t(open ? 'cockpit_track_hide' : 'cockpit_track_show')}</button></div>
-        {hintOpen && <p className="cockpit-tracking-hint">{model.hint}</p>}
-        {model.pace && <p className={'cockpit-tracking-pace is-' + model.pace.level}>{model.pace.text}</p>}
+        {hintOpen && <p className="cockpit-tracking-hint"><PrivateText text={model.hint}/></p>}
+        {model.pace && <p className={'cockpit-tracking-pace is-' + model.pace.level}><PrivateText text={model.pace.text}/></p>}
         {open && <><div className="cockpit-tracking-chart"><TrackingCanvas model={model.chart} label={model.title + ' : ' + model.statusText} t={t}/></div>
             <div className="cockpit-tracking-foot"><span className="cockpit-tracking-legend"><span className="cockpit-tracking-key is-real" />{t('cockpit_track_legend_real')}
-                <span className="cockpit-tracking-key is-forecast" />{t('cockpit_track_legend_forecast')}</span><span className="cockpit-tracking-note">{model.note}</span></div>
+                <span className="cockpit-tracking-key is-forecast" />{t('cockpit_track_legend_forecast')}</span><span className="cockpit-tracking-note"><PrivateText text={model.note}/></span></div>
             <p className="cockpit-tracking-explain">{t(model.exercise ? 'cockpit_track_explain_org' : 'cockpit_track_explain')}</p></>}
     </>;
 }

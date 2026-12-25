@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {createContext, Fragment, useContext, useRef, useState, type ReactNode} from 'react';
 import {SeenBadge, shownPercent, useSeenFigure} from '../common/seenFigure';
 import {BudgetIcon} from './BudgetIcon';
@@ -97,7 +98,7 @@ export function EnvelopeCard({card,actions}:{card:EnvelopeCardModel;actions:Enve
             <span className="bv-env-status privacy-blur">{card.status}</span></div>
         {card.change && <p className="bv-env-change privacy-blur">{card.change}</p>}
         {card.issue && <CardNote issue onClick={()=>actions.editBudget(card.id)}>{card.issue}</CardNote>}
-        {card.suggestion && <CardNote onClick={()=>actions.openReviewModalForBudget(card.id)}>{card.suggestion}</CardNote>}
+        {card.suggestion && <CardNote onClick={()=>actions.openReviewModalForBudget(card.id)}><PrivateText text={card.suggestion}/></CardNote>}
         {form && allocation && <AllocationForm {...form} inline close={allocation.close}/>}
     </article>;
 }

@@ -8,6 +8,8 @@ function PrintBreakdown({style}: {style: 'bars' | 'ring'}) {
 }
 
 const meta = {
+    // Dans l'application, ces graphiques vivent dans l'aperçu du rapport, flouté en bloc.
+    parameters: {privacyExample: '*'},
     title: 'Synthèse/Export imprimable',
     component: PrintBreakdown,
     beforeEach() {

@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useRef, useState} from 'react';
 import {Icon} from './AutomationSettings';
 import {ForecastLinkPrompt, type Forecast} from './ReviewQueue';
@@ -31,7 +32,7 @@ export function ForecastChoices({forecasts,select,link,t}:Choices & {t(key:strin
             return <div key={f.id} className="candidate-forecast-card" data-forecast-id={f.id} title={t('autopilot_override_forecast_select_title')}
                 onClick={choose} tabIndex={0} onKeyDown={e => {if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {e.preventDefault();choose();}}}
                 style={{padding:'10px 14px',background:active?'rgba(var(--accent-rgb), 0.08)':'var(--bg-surface)',border:'1px solid '+(active?'var(--accent)':'var(--border-color)'),borderRadius:8,display:'flex',justifyContent:'space-between',alignItems:'center',cursor:'pointer',transition:'all 0.15s ease',gap:14}}>
-                <div style={{flex:1,minWidth:0}}><div style={{...truncate,fontWeight:600,fontSize:13,color:'var(--text-main)'}}>{f.description}</div>
+                <div style={{flex:1,minWidth:0}}><div style={{...truncate,fontWeight:600,fontSize:13,color:'var(--text-main)'}}><PrivateText text={f.description}/></div>
                     <div style={{...truncate,fontSize:12,color:'var(--text-muted)',marginTop:1}}>{t('autopilot_override_forecast_candidate_due').replace('{date}',f.date_operation || f.date || '—').replace('{category}',f.category || '—')}</div>
                 </div>
                 <div className="candidate-forecast-action" style={{display:'flex',alignItems:'center',gap:10,flexShrink:0}}>

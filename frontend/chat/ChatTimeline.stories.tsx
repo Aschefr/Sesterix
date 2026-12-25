@@ -1,3 +1,4 @@
+import {wholeText} from '../../.storybook/wholeText';
 import type {Meta,StoryObj} from '@storybook/react-vite';
 import {expect,fn,waitFor,within} from 'storybook/test';
 import fr from '../../static/i18n/fr.json';
@@ -47,12 +48,12 @@ export const RestoreTimeline:StoryObj<typeof ChatTimeline> = {
             const scroll = fn();
             Object.defineProperty(messages, 'scrollTop', {configurable: true, get: () => 0, set: scroll});
             await userEvent.click(canvas.getByRole('button', {name: 'Restaurer'}));
-            await expect(canvas.getByText('Transport 12,75 €')).toBeVisible();
+            await expect(canvas.getByText(wholeText('Transport 12,75 €'))).toBeVisible();
             await expect(scroll).toHaveBeenCalledWith(173);
             await userEvent.click(canvas.getByRole('button', {name: 'Changer de vue'}));
             await expect(historyViewFor(args.chat)).toBeUndefined();
             await userEvent.click(canvas.getByRole('button', {name: 'Restaurer'}));
-            await expect(canvas.queryByText('Transport 12,75 €')).not.toBeInTheDocument();
+            await expect(canvas.queryByText(wholeText('Transport 12,75 €'))).not.toBeInTheDocument();
         } finally {
             if (previous == null) storage.removeItem('chatScrollPos_31');
             else storage.setItem('chatScrollPos_31', previous);

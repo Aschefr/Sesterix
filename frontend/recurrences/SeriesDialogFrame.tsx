@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import {useEffect, type ReactNode} from 'react';
 
@@ -24,7 +25,7 @@ export function SeriesDialogFrame({id, danger, title, description, closeLabel, c
                 <div style={{display:'flex',alignItems:'center',gap:12,flex:1,minWidth:0}}>
                     <div className={"modal-header-icon-badge "+(danger ? "badge-danger" : "badge-accent")}><LineIcon name={danger ? "x-circle" : "pencil-simple"}/></div>
                     <div className="modal-header-info"><h3 id={id+"Title"} className="modal-header-title">{title}</h3>
-                        <div className="modal-header-desc">{description}</div></div>
+                        <div className="modal-header-desc"><PrivateText text={description}/></div></div>
                 </div>
                 <button type="button" className="modal-close-btn" aria-label={closeLabel} title={closeLabel} onClick={close}>✕</button>
             </div>

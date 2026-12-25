@@ -34,7 +34,7 @@ const editorActions: BudgetActions = {
 };
 const translate = (key: string) => (fr as Record<string,string>)[key] ?? key;
 
-export default { title: 'Écrans/Budgets', component: BudgetsScreen, args: {
+export default { title: 'Écrans/Budgets', component: BudgetsScreen, parameters: {privacyExample: 'dl, p'}, args: {
     org: false, t: translate, back: fn(), actions: editorActions,
 } } satisfies Meta<typeof BudgetsScreen>;
 export const Tools: StoryObj<typeof BudgetsScreen> = {

@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import { useState } from 'react';
@@ -45,8 +46,8 @@ function MismatchRow({ m, currency }: { m: Mismatch; currency: Props['currency']
     const badgeStyle = { background: 'color-mix(in srgb, ' + color + ' 12%, transparent)', color, border: '1px solid color-mix(in srgb, ' + color + ' 25%, transparent)' };
     return <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
         <td style={{ padding: '6px 10px', color: 'var(--text-muted)', fontSize: '12px', whiteSpace: 'nowrap' }}>{m.date}</td>
-        <td style={{ padding: '6px 10px', fontWeight: '600', color: 'var(--text-main)', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.description}>{m.description}</td>
-        <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '700', whiteSpace: 'nowrap' }}>{currency(m.amount)}</td>
+        <td style={{ padding: '6px 10px', fontWeight: '600', color: 'var(--text-main)', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.description}><PrivateText text={m.description}/></td>
+        <td style={{ padding: '6px 10px', textAlign: 'right', fontWeight: '700', whiteSpace: 'nowrap' }}><span className="privacy-blur">{currency(m.amount)}</span></td>
         <td style={{ padding: '6px 10px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{typeLabel(m.current_type)}</td>
         <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>
             <span style={{ fontWeight: '600' }}>{m.category}</span>

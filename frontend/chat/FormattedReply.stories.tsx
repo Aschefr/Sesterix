@@ -1,3 +1,4 @@
+import {wholeText} from '../../.storybook/wholeText';
 import type {Meta,StoryObj} from '@storybook/react-vite';
 import {expect,fn,within} from 'storybook/test';
 import {prepareReply} from './messageContent';
@@ -23,7 +24,7 @@ export const ReviewAndFollowUp:StoryObj<typeof FormattedReply>={
 };
 export const ReasoningDisclosure: StoryObj<typeof FormattedReply> = {
     args: {actions: {...actions, prepareReply: () => ({
-        html: '', cards: [], prompts: [], think: {title: 'Raisonnement', html: '<p>Calcul de 12,75 €</p>'},
+        html: '', cards: [], prompts: [], think: {title: 'Raisonnement', html: '<p>Calcul de <span class="privacy-blur">12,75 €</span></p>'},
     })}},
     play: async ({canvas, userEvent}) => {
         const toggle = canvas.getByText('Raisonnement').closest('summary')!;
@@ -31,7 +32,7 @@ export const ReasoningDisclosure: StoryObj<typeof FormattedReply> = {
         toggle.focus();
         await userEvent.keyboard('{Enter}');
         await expect(details).toHaveAttribute('open');
-        await expect(canvas.getByText('Calcul de 12,75 €')).toBeVisible();
+        await expect(canvas.getByText(wholeText('Calcul de 12,75 €'))).toBeVisible();
         await userEvent.click(toggle);
         await expect(details).not.toHaveAttribute('open');
     },
@@ -57,7 +58,7 @@ export const EveryThinkingPassage: StoryObj<typeof FormattedReply> = {
         const done = canvas.getByTestId('done');
         await expect(within(done).getByText(/Phase de réflexion/)).toBeVisible();
         await expect(within(canvas.getByTestId('again')).getByText(/Réflexion en cours/)).toBeVisible();
-        await expect(within(done).getByText(/Reste 30,25 €/)).toBeVisible();
+        await expect(within(done).getByText(wholeText(/Reste 30,25 €/))).toBeVisible();
         await expect(within(done).getByText('Comparer au budget')).not.toBeVisible();
         await userEvent.click(within(done).getByText(/Phase de réflexion/));
         await expect(within(done).getByText('Comparer au budget')).toBeVisible();
@@ -113,7 +114,7 @@ export const StreamSubscription: StoryObj<typeof FormattedReply> = {
     play: async ({canvas,canvasElement,userEvent}) => {
         await expect(canvasElement.querySelector('.typing-indicator')).toBeVisible();
         await userEvent.click(canvas.getByText('Premier fragment'));
-        await expect(canvas.getByText('Solde 1250,75 €')).toBeVisible();
+        await expect(canvas.getByText(wholeText('Solde 1250,75 €'))).toBeVisible();
         await expect(canvas.getByText('Second message')).toBeVisible();
         await expect(canvasElement.querySelector('.typing-indicator')).toBeNull();
         await userEvent.click(canvas.getByText('Second fragment'));
@@ -143,7 +144,7 @@ export const FollowUpsDuringAnotherReply: StoryObj<typeof FormattedReply> = {
     play: async ({canvas}) => {
         await expect(within(canvas.getByTestId('earlier')).getByRole('button', {name: /Voir le budget transport/})).toBeVisible();
         await expect(within(canvas.getByTestId('current')).queryByRole('button', {name: /Voir le budget transport/})).toBeNull();
-        await expect(within(canvas.getByTestId('partial')).getByText(/Épargne 40,50 €/)).toBeVisible();
+        await expect(within(canvas.getByTestId('partial')).getByText(wholeText(/Épargne 40,50 €/))).toBeVisible();
         await expect(within(canvas.getByTestId('partial')).queryByText(/Voir l'épargne|suggestions/)).toBeNull();
     },
 };

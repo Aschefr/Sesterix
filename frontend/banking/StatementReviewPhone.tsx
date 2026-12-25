@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useEffect, useState} from 'react';
 import {LineIcon} from '../layout/LineIcon';
 import type {BankActions} from './BankDialogFrame';
@@ -100,7 +101,7 @@ export function StatementReviewPhone({view, bank, aiEnabled}:{view:StatementRevi
                         {pending && <button type="button" className="sxr-sel" role="checkbox" aria-checked={!tx._excluded} aria-label={t('review_phone_include')}
                             onClick={() => props.actions.toggleTxCheck(props.index, tx.csv_id, !!tx._excluded)}>{!tx._excluded && <LineIcon name="check-plain"/>}</button>}
                         <button type="button" className="sxr-op-main" onClick={() => setSheetId(tx.csv_id)}>
-                            <span className="sxr-mid"><span className="sxr-n">{tx.description || tx.raw_description}</span>
+                            <span className="sxr-mid"><span className="sxr-n"><PrivateText text={tx.description || tx.raw_description}/></span>
                                 <span className={'sxr-c'+(pick ? ' is-pick' : '')}>{detail}{view.scores && tx.is_reconciled && (tx.match_score ?? 0)>0 && <> · <span className="num">{tx.match_score}{percentSign()}</span></>}</span></span>
                             <span className="sxr-right"><span className={'sxr-amt num'+(debit ? '' : ' is-in')}>{debit ? '−' : '+'}{money(amount)}</span>
                                 <span className={'sxr-st is-'+status.tone}>{status.icon && <LineIcon name={status.icon}/>}{status.label}</span></span>
@@ -129,7 +130,7 @@ function Balance({balance:b, money, t, tp}:{balance:ReviewBalance; money(amount:
     }
     return <div className={'sxr-bal '+(b.kind==='file' ? 'is-file' : ok ? 'is-ok' : b.kind==='coming' ? 'is-wait' : 'is-gap')} title={b.title}>
         <span className="sxr-bal-ico"><LineIcon name={b.kind==='file' ? 'file-text' : ok ? 'check-circle' : b.kind==='coming' ? 'hourglass' : 'warning'}/></span>
-        <span className="sxr-grow"><span className="sxr-bal-t1">{title}</span>{detail && <span className="sxr-bal-t2 num">{detail}</span>}</span>
+        <span className="sxr-grow"><span className="sxr-bal-t1"><PrivateText text={title}/></span>{detail && <span className="sxr-bal-t2 num"><PrivateText text={detail}/></span>}</span>
         {b.adjust && <button type="button" className="sxr-soft" title={b.adjustTitle} onClick={b.adjust}>{(b.adjustLabel || '').replace(/^\p{Extended_Pictographic}️?\s*/u, '')}</button>}
     </div>;
 }

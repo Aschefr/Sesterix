@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import { useEffect, useRef, useState } from 'react';
@@ -15,11 +16,11 @@ function CandidateRow({ candidate: c, selected, t, choose }: { candidate: LinkCa
         border: '1px solid ' + (selected ? 'var(--accent)' : 'var(--border-color)'), background: selected ? 'rgba(var(--accent-rgb), 0.12)' : 'var(--bg-surface)', cursor: 'pointer', transition: 'all 0.15s ease'
     }} onClick={choose}>
         <div style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
-            <div style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.description}</div>
+            <div style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}><PrivateText text={c.description}/></div>
             <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 1 }}><LineIcon name="calendar-blank"/> {c.date_operation?.slice(0, 10) || '—'} • <LineIcon name="tag"/> {c.category || t('no_category')}
                 {c.holds_bank_line && <span title={t('link_candidate_held_tip')} style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--warning)', background: 'color-mix(in srgb, var(--warning) 12%, transparent)', border: '1px solid color-mix(in srgb, var(--warning) 30%, transparent)', borderRadius: 4, padding: '1px 5px', marginLeft: 6, whiteSpace: 'nowrap' }}>
-                    {t('link_candidate_held').replace('{amount}', Number(c.amount || 0).toFixed(2) + ' €')}</span>}</div></div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}><span style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--accent)' }}>{shownAmount(c).toFixed(2)} €</span>
+                    <PrivateText text={t('link_candidate_held').replace('{amount}', Number(c.amount || 0).toFixed(2) + ' €')}/></span>}</div></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}><span style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--accent)' }}><span className="privacy-blur">{shownAmount(c).toFixed(2)} €</span></span>
             <button type="button" aria-pressed={selected} className={'btn btn-sm ' + (selected ? 'btn-primary' : 'btn-secondary')} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 4 }}>{selected ? '✓ Choisi' : 'Choisir'}</button></div></div>;
 }
 export function OperationLinkPanel({ search, save, current, t }: Props) {
@@ -70,7 +71,7 @@ export function OperationLinkPanel({ search, save, current, t }: Props) {
             </div>
             <div id="op_link_confirm_box" ref={confirmation} style={{ display: target ? "block" : "none", marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(var(--accent-rgb),  0.08)', border: '1px solid var(--accent)' }}>
                 <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--accent)', marginBottom: '4px' }}>{t('op_link_confirm_title')}</div>
-                <div id="op_link_confirm_desc" style={{ fontSize: '12px', color: 'var(--text-main)', marginBottom: '8px', lineHeight: '1.4' }}>{target && <>Fusionner l'écriture bancaire <strong>« {source.description} »</strong> ({source.amount} €) avec la prévision <strong>« {target.description} »</strong> ({shownAmount(target).toFixed(2)} €).<br />
+                <div id="op_link_confirm_desc" style={{ fontSize: '12px', color: 'var(--text-main)', marginBottom: '8px', lineHeight: '1.4' }}>{target && <>Fusionner l'écriture bancaire <strong>« {source.description} »</strong> (<span className="privacy-blur">{source.amount} €</span>) avec la prévision <strong>« {target.description} »</strong> (<span className="privacy-blur">{shownAmount(target).toFixed(2)} €</span>).<br />
                     <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>L'écriture doublon créée par l'Auto-Pilote sera supprimée et les métadonnées bancaires rattachées à la prévision.</span></>}</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '10px' }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', cursor: 'pointer', userSelect: 'none' }}>

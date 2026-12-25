@@ -36,7 +36,7 @@ function EventRow({ event, account, controls }: { event: SimulationEvent; accoun
             </div>
         </td>
         <td style={{ textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle', fontWeight: 700, color, opacity: event.is_active ? undefined : 0.5 }}>
-            {income ? '+' : percent ? '' : '-'}{amount}{percent ? '%' : ' €'}
+            <span className={percent ? undefined : 'sim-event-amount'}>{income ? '+' : percent ? '' : '-'}{amount}{percent ? '%' : ' €'}</span>
         </td>
         <td style={{ width: 50, textAlign: 'right', whiteSpace: 'nowrap', verticalAlign: 'middle' }}>
             <button className="btn btn-ghost btn-xs" onClick={() => controls.edit(event.id)} title={t('sim_btn_edit')}><LineIcon name="pencil-simple"/></button>{' '}

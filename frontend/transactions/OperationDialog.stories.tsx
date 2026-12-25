@@ -7,7 +7,7 @@ import type {Meta, StoryObj} from '@storybook/react-vite';
 import {expect, fireEvent, fn, waitFor} from 'storybook/test';
 import {OperationDialog} from './OperationDialog';
 
-export default {title: 'Transactions/Operation dialog', component: OperationDialog} satisfies Meta<typeof OperationDialog>;
+export default {title: 'Transactions/Operation dialog', component: OperationDialog, parameters: {privacyExample: 'output'}} satisfies Meta<typeof OperationDialog>;
 export const ClearReconciliationDate: StoryObj<typeof OperationDialog> = {
     args: {form: {
         autoCategorizeCurrent: fn(),

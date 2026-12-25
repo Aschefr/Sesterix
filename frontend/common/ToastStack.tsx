@@ -1,3 +1,4 @@
+import {PrivateText} from './privateText';
 import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {removeToast, subscribeToasts, toastSnapshot, type ToastNotice} from './toastState';
 
@@ -47,7 +48,7 @@ export function ToastItem({notice, bottom, remove}: {notice: ToastNotice & {id: 
         style={{bottom, zIndex:undo ? 10010 : 30000, gap:undo ? 15 : 10, justifyContent:undo ? 'space-between' : undefined,
             cursor:undo ? undefined : 'pointer', background:bg, border:'1px solid '+color, color,
             transform:visible && !closing ? 'translateX(0)' : 'translateX(120%)'}}>
-        <span><span style={{fontSize:16}}>{icon}</span> {message}</span>
+        <span><span style={{fontSize:16}}>{icon}</span> <PrivateText text={message}/></span>
         {(undo || action) && <button type="button" className={undo ? 'toast-undo' : 'toast-action'} disabled={pending}
             onClick={event => { event.stopPropagation(); void activate(); }}>{pending ? '...' : undo?.label || action?.text || 'Annuler'}</button>}
         {report && <button type="button" className="toast-report" title={report.title}

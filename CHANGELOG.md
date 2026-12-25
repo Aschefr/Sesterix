@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - Bank vault: background statements count wrong master passwords like the unlock window does, and changing server erases the bank data kept by the device
 - Excel statements: a workbook too large to be a statement is refused with a clear message instead of blocking the server
 - Shared folder: a custom folder must be new, empty or already used by Sesterix, so that other files are never touched
+- Private mode: amounts are now blurred everywhere, including in the setup wizard, when linking a bank, when importing and reviewing a statement, in the simulator, the history, the notifications and the assistant's replies. The setup wizard has its own button to turn it on from the first screen. A report printed or exported to PDF no longer has blurred charts
 
 ## [1.23.3] - 2026-12-22
 

@@ -3,7 +3,7 @@ import {useState} from 'react';
 import {expect,waitFor} from 'storybook/test';
 import {FloatingHeader,useFloatingHeader} from './FloatingHeader';
 
-export default {title:'Navigation/Floating header',component:FloatingHeader} satisfies Meta<typeof FloatingHeader>;
+export default {title:'Navigation/Floating header',component:FloatingHeader,parameters:{privacyExample:'*'}} satisfies Meta<typeof FloatingHeader>;
 
 function ScheduleHeader() {
     const view=useFloatingHeader<HTMLDivElement>();

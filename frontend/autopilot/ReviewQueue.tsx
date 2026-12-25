@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import { useRef, useState } from 'react';
 
 export interface Forecast {
@@ -520,7 +521,7 @@ function ReviewRow({ item, mobile, t, money, date, validate, link, unlink, edit,
                                 <span data-i18n="autopilot_review_forecast_detected">
                                     {t('autopilot_review_forecast_detected')}
                                 </span>
-                                <strong style={{ color: 'var(--text-main)' }}>{bestCandidate.description}</strong>(
+                                <strong style={{ color: 'var(--text-main)' }}><PrivateText text={bestCandidate.description}/></strong>(
                                 <span className="privacy-blur" style={{ color: 'var(--accent)', fontWeight: '600' }}>
                                     {Number(bestCandidate.amount).toFixed(2)} €
                                 </span>

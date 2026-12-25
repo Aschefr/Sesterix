@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {EmojiIcon} from '../layout/IconText';
 import {ChartPeriods} from './ChartPeriods';
 import {createRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
@@ -62,7 +63,7 @@ export function InfoSheet({t}:{t(key:string):string}) {
                 {tile.rows?.map((row,i)=><div className="cockpit-info-sheet-row" key={i}>
                     <span className="cockpit-info-sheet-row-label">{row.label}</span>
                     <span className={'cockpit-info-sheet-row-value privacy-blur '+(row.valueClass || '')}>{row.value}</span></div>)}</div>
-            <div className="cockpit-info-sheet-text" id="ovSheetText" style={{display:tile.text?'block':'none'}}>{tile.text}</div>
+            <div className="cockpit-info-sheet-text" id="ovSheetText" style={{display:tile.text?'block':'none'}}><PrivateText text={tile.text}/></div>
             <div className="cockpit-info-sheet-actions">
                 <button className="cockpit-info-sheet-btn-secondary" id="ovSheetSecondaryBtn" style={{display:tile.onActionClick && tile.actionBtnText?'flex':'none'}}
                     onClick={()=>{close();tile.onActionClick?.();}}>{tile.actionBtnText && tile.actionBtnText+' ➔'}</button>

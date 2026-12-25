@@ -16,6 +16,7 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Coffre bancaire : les relevés en arrière-plan comptent les mauvais mots de passe maîtres comme la fenêtre de déverrouillage, et changer de serveur efface les données bancaires gardées par l'appareil
 - Relevés Excel : un classeur trop grand pour être un relevé est refusé avec un message clair au lieu de bloquer le serveur
 - Dossier partagé : un dossier personnalisé doit être nouveau, vide ou déjà utilisé par Sesterix, pour ne jamais toucher à d'autres fichiers
+- Mode privé : les montants sont maintenant floutés partout, y compris dans l'assistant de démarrage, la liaison d'une banque, l'import et la revue d'un relevé, le simulateur, l'historique, les notifications et les réponses de l'assistant. L'assistant de démarrage a son bouton pour l'activer dès le premier écran. Un rapport imprimé ou exporté en PDF n'a plus ses graphiques floutés
 
 ## [1.23.3] - 2026-12-22
 

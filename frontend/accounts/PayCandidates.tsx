@@ -15,7 +15,7 @@ export function PayCandidates({rows,select,t,date,money}:Props) {
                         color:selected?'#2ecc71':'#9ca3af',padding:'2px 6px',borderRadius:4,fontWeight:'bold',marginLeft:5,verticalAlign:'middle',cursor:'help'}}>
                     {t(selected?'label_selected':'label_rejected')}</span></>}
             </td>
-            <td style={{padding:8,textAlign:'right',fontWeight:'bold',color:'var(--color-income)'}}>{money(c.amount)}</td>
+            <td style={{padding:8,textAlign:'right',fontWeight:'bold',color:'var(--color-income)'}}><span className="privacy-blur">{money(c.amount)}</span></td>
             <td style={{padding:8,textAlign:'center'}}><button className="btn btn-primary" onClick={() => select(c.id)}
                 title={t('btn_apply')} style={{padding:'3px 8px',fontSize:12,borderRadius:4,background:'linear-gradient(135deg, #2ecc71, #27ae60)',
                     border:'none',boxShadow:'0 4px 10px rgba(46, 204, 113, 0.2)',fontWeight:'bold',color:'white'}}><LineIcon name="check"/></button></td>

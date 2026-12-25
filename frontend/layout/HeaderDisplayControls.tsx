@@ -3,6 +3,14 @@ import {useSyncExternalStore} from 'react';
 import type {DisplayPreferences} from './displayPreferences';
 import {LineIcon} from './LineIcon';
 
+/** Bouton du mode privé pour un écran qui couvre l'en-tête (assistant de démarrage). */
+export function PrivacySwitch({preferences}: {preferences: DisplayPreferences}) {
+    const {privacy} = useSyncExternalStore(preferences.subscribe, preferences.snapshot);
+    const label = translateUi('tooltip_hide_amounts','Masquer les montants');
+    return <button type="button" className={'wizard-skip-btn wizard-privacy-btn' + (privacy ? ' is-on' : '')} aria-pressed={privacy}
+        title={label} aria-label={label} onClick={() => preferences.toggle('privacy')}><LineIcon name={privacy ? 'eye-slash' : 'eye'} size={17}/></button>;
+}
+
 export function HeaderDisplayControls({preferences, mobile}: {preferences: DisplayPreferences; mobile?: boolean}) {
     const {compact, privacy} = useSyncExternalStore(preferences.subscribe, preferences.snapshot);
     return <>

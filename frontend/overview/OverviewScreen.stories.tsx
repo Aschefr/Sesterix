@@ -20,7 +20,7 @@ export default { title: 'Écrans/Cockpit', component: OverviewScreen, args: {
 } } satisfies Meta<typeof OverviewScreen>;
 export const Forecast: StoryObj<typeof OverviewScreen> = {
     play: async ({ canvas, userEvent }) => {
-        await expect(canvas.getByText('300 €')).toHaveClass('is-below');
+        await expect(canvas.getByText('300 €').closest('.is-below')).not.toBeNull();
         const toggle = canvas.getByRole('button', {name:fr.cockpit_track_hide});
         toggle.focus();
         await userEvent.keyboard('{Enter}');

@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useEffect, useRef, type ComponentProps} from 'react';
 import {CommittedInput} from '../CommittedInput';
 import {CategoryTrigger} from '../categories/CategoryTrigger';
@@ -31,7 +32,7 @@ export function ReviewSheet({tx, props, close}:{tx:ReviewOperation; props:RowPro
             <div className="sxr-grab"/>
             <div className="sxr-sheet-head">
                 <div className="sxr-grow">
-                    <div className="sxr-sheet-name" id="sxrSheetTitle">{tx.description || tx.raw_description}</div>
+                    <div className="sxr-sheet-name" id="sxrSheetTitle"><PrivateText text={tx.description || tx.raw_description}/></div>
                     <div className={'sxr-sheet-amount num'+(debit ? '' : ' is-in')}>{debit ? '−' : '+'}{money(amount)}</div>
                     <div className={'sxr-st is-'+status.tone}>{status.icon && <LineIcon name={status.icon}/>}{status.label}</div>
                 </div>
@@ -40,7 +41,7 @@ export function ReviewSheet({tx, props, close}:{tx:ReviewOperation; props:RowPro
             <div className="sxr-fields">
                 <label className="sxr-f"><span className="sxr-lab">{t('review_sheet_label')}</span>
                     {editable ? <SuggestInput key={tx.description} type="text" className="sxr-val sxr-input" list="bankSyncDescList" defaultValue={tx.description}
-                        onInput={event => actions.onSyncDescInput(index, id, event.currentTarget)}/> : <span className="sxr-val">{tx.description}</span>}</label>
+                        onInput={event => actions.onSyncDescInput(index, id, event.currentTarget)}/> : <span className="sxr-val"><PrivateText text={tx.description}/></span>}</label>
                 <div className="sxr-f"><span className="sxr-lab">{t('review_sheet_category')}</span>
                     {editable ? <>
                         <span className="sxr-val sxr-picker"><CategoryTrigger key={tx.category} picker={categoryPicker} options={{id:'sxrCat_'+id,value:tx.category || '',
@@ -54,8 +55,8 @@ export function ReviewSheet({tx, props, close}:{tx:ReviewOperation; props:RowPro
                     {editable ? <input key={tx.date_operation} type="date" className="sxr-val sxr-input num" defaultValue={tx.date_operation}
                         onChange={event => actions.updateTxDate(index, id, event.currentTarget.value)}/> : <span className="sxr-val num">{formatDate(tx.date_operation)}</span>}</label>
                 <label className="sxr-f"><span className="sxr-lab">{t('review_sheet_amount')}</span>
-                    {editable ? <CommittedInput type="number" step="0.01" inputMode="decimal" className="sxr-val sxr-input num" value={amount.toFixed(2)}
-                        onCommit={value => actions.updateTxAmount(index, id, value)}/> : <span className="sxr-val num">{money(amount)}</span>}
+                    {editable ? <CommittedInput type="number" step="0.01" inputMode="decimal" className="sxr-val sxr-input num sxr-amount" value={amount.toFixed(2)}
+                        onCommit={value => actions.updateTxAmount(index, id, value)}/> : <span className="sxr-val num sxr-amount">{money(amount)}</span>}
                     <span className="sxr-io">{t(debit ? 'review_sheet_out' : 'review_sheet_in')}</span></label>
             </div>
             {tx.raw_description && tx.raw_description!==tx.description && <p className="sxr-why"><LineIcon name="bank"/>

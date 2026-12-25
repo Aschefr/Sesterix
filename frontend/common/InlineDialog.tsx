@@ -1,3 +1,4 @@
+import {blurAmounts, PrivateText} from './privateText';
 import {useLayoutEffect, useRef, useState, type ReactElement} from 'react';
 import {flushSync} from 'react-dom';
 import {containerRoot} from '../containerRoot';
@@ -32,9 +33,9 @@ function Message({value}: {value: string | HTMLElement | ReactElement}) {
     if (value instanceof HTMLElement) return <div id="confirmMessage" ref={host} />;
     if (typeof value !== 'string') return <div id="confirmMessage">{value}</div>;
     if (value.includes('<') && window.DOMPurify) {
-        return <div id="confirmMessage" dangerouslySetInnerHTML={{__html: window.DOMPurify.sanitize(value)}} />;
+        return <div id="confirmMessage" dangerouslySetInnerHTML={{__html: window.DOMPurify.sanitize(blurAmounts(value))}} />;
     }
-    return <div id="confirmMessage">{value}</div>;
+    return <div id="confirmMessage"><PrivateText text={value}/></div>;
 }
 
 export function InlineDialog({dialog, open}: {dialog: Dialog; open: boolean}) {

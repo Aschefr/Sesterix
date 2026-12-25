@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useState} from 'react';
 import {CommittedInput} from '../common/CommittedInput';
 
@@ -66,17 +67,17 @@ export function AdvancedPanel(p: AdvancedProps) {
                     <button type="button" className="sim-adv-stop" onClick={() => p.setLevel(1)}>{t('sim_adv_level_hard')}</button>
                 </div>
                 <dl className="sim-adv-readout" id="simScenarioReadout">{rows.map(([title, hint, value]) =>
-                    <div key={title}><dt title={hint ? t(hint) : undefined}>{t(title)}</dt><dd>{value}</dd></div>)}</dl>
+                    <div key={title}><dt title={hint ? t(hint) : undefined}>{t(title)}</dt><dd><PrivateText text={value}/></dd></div>)}</dl>
                 {!twoSided && <p className="sim-adv-note">{t('sim_adv_favorable_unavailable')}</p>}
             </div>
             <div className="sim-adv-effort">
                 <div className="sim-adv-head"><label className="sim-adv-title" htmlFor="simVarAdjSlider">{t('sim_adv_effort_title')}</label>
-                    <span className="sim-adv-effort-value" id="simVarAdjBadge">{effort ? sign + Math.abs(effort) + ' % (' + sign + impact + ' €' + t('sim_adv_per_month') + ')' : '0 %'}</span></div>
+                    <span className="sim-adv-effort-value" id="simVarAdjBadge"><PrivateText text={effort ? sign + Math.abs(effort) + ' % (' + sign + impact + ' €' + t('sim_adv_per_month') + ')' : '0 %'}/></span></div>
                 <div className="sim-adv-slider-row"><span className="sim-adv-stop">−50 %</span><div className="sim-adv-track">
                     <input type="range" id="simVarAdjSlider" className="sim-range-input" min={Math.min(-50, effort)} max={30} step={5} value={effort}
                         onInput={e => p.inputEffort(e.currentTarget.value)} /></div><span className="sim-adv-stop">+30 %</span></div>
                 <div className="sim-adv-result"><span>{t('sim_adv_result_label').replace('{months}', String(p.horizon))}</span>
-                    <span className={'sim-adv-result-value' + (result < 0 ? ' is-negative' : '')} id="simAdvResultValue">{euro(result)}</span><span id="simAdvResultNote">{note}</span></div>
+                    <span className={'sim-adv-result-value' + (result < 0 ? ' is-negative' : '')} id="simAdvResultValue">{euro(result)}</span><span id="simAdvResultNote"><PrivateText text={note}/></span></div>
             </div>
         </div>
         <div className="sim-adv-bottom"><details className="sim-adv-details" open={detailsOpen} onToggle={e => {
@@ -88,8 +89,8 @@ export function AdvancedPanel(p: AdvancedProps) {
                 {!org && <label className="sim-adv-field">{t('sim_adv_purchases_label')}
                     <select id="simOutlierSelect" value={p.outliers} onChange={e => p.setOutliers(e.target.value)}>
                         <option value={4}>{t('sim_adv_purchases_exceptional')}</option><option value={2}>{t('sim_adv_purchases_unusual')}</option><option value={5}>{t('sim_adv_purchases_keep')}</option></select>
-                    <span className="sim-adv-field-hint" id="simOutlierHint">{data?.excluded_outliers_count ? t('sim_adv_excluded').replace('{count}', String(data.excluded_outliers_count))
-                        .replace('{amount}', euro(data.excluded_outliers_total)) : t('sim_adv_none_excluded')}</span></label>}
+                    <span className="sim-adv-field-hint" id="simOutlierHint"><PrivateText text={data?.excluded_outliers_count ? t('sim_adv_excluded').replace('{count}', String(data.excluded_outliers_count))
+                        .replace('{amount}', euro(data.excluded_outliers_total)) : t('sim_adv_none_excluded')}/></span></label>}
                 <label className="sim-adv-field">{t('sim_adv_income_label')}<select id="simIncomeModeSelect" value={p.income} onChange={e => p.setIncome(e.target.value)}>
                     {['auto','average','custom','none'].map(i => <option key={i} value={i}>{t('sim_adv_income_' + i)}</option>)}</select>
                     {p.income === 'custom' && <NumberSetting id="simCustomIncomeInput" label={t('sim_adv_income_custom')} step={50} value={p.customIncome} commit={p.setAmount} />}</label>

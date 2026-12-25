@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {LineIcon} from '../layout/LineIcon';
 import {useState} from 'react';
 import {containerRoot} from '../containerRoot';
@@ -72,13 +73,13 @@ export function QuickReviewDialog({data, close, edit, validate, link}: QuickRevi
                             <span style={{fontSize: '11.5px', color: 'var(--text-muted)', fontWeight: '600'}}>Opération enregistrée</span>
                             <span className="privacy-blur" style={{fontWeight: '800', fontSize: '15px', color: amtColor}}>{amtStr}</span>
                         </div>
-                        <div style={{fontWeight: '700', fontSize: '13.5px', color: 'var(--text-main)'}}>{tx.description || ''}</div>
+                        <div style={{fontWeight: '700', fontSize: '13.5px', color: 'var(--text-main)'}}><PrivateText text={tx.description || ''}/></div>
                         {differs && <div className="privacy-blur" style={{fontSize: '12px', fontWeight: '600', color: 'var(--warning)', marginTop: '3px'}}>{window.i18n ? window.i18n.t('autopilot_review_forecast_was').replace('{forecast}', formatCurrency(Math.abs(planned))) : ''}</div>}
                         <div style={{fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '3px'}}><LineIcon name="calendar-blank"/> {dateStr} • Catégorie : <span className="badge" style={{fontSize: '10.5px'}}>{tx.category || '—'}</span></div>
                         {tx.raw_description && tx.raw_description !== tx.description && (
                             <div style={{marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed var(--border-color)', fontSize: '11px', color: 'var(--text-muted)'}}>
                                 <span style={{fontWeight: '600'}}>{window.i18n ? window.i18n.t('autopilot_quick_review_bank_raw') : 'Libellé banque brut'} :</span>
-                                <code style={{fontFamily: 'monospace', background: 'rgba(0,0,0,0.06)', padding: '1px 4px', borderRadius: '3px', marginLeft: '4px'}}>{tx.raw_description}</code>
+                                <code style={{fontFamily: 'monospace', background: 'rgba(0,0,0,0.06)', padding: '1px 4px', borderRadius: '3px', marginLeft: '4px'}}><PrivateText text={tx.raw_description}/></code>
                             </div>
                         )}
                     </div>
@@ -89,7 +90,7 @@ export function QuickReviewDialog({data, close, edit, validate, link}: QuickRevi
                             </div>
                             <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
                                 <div>
-                                    <div style={{fontWeight: '600', fontSize: '13px', color: 'var(--text-main)'}}>{bestCandidate.description}</div>
+                                    <div style={{fontWeight: '600', fontSize: '13px', color: 'var(--text-main)'}}><PrivateText text={bestCandidate.description}/></div>
                                     <div style={{fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px'}}>Prévu : {bestCandidate.date_operation} • <span className="badge" style={{fontSize: '10px'}}>{bestCandidate.category || '—'}</span></div>
                                 </div>
                                 <div style={{display: 'flex', alignItems: 'center', gap: '8px'}}>

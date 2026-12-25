@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {BudgetIcon as Icon} from './BudgetIcon';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {CommittedInput} from '../CommittedInput';
@@ -41,7 +42,7 @@ function ProposalRow({proposal:p,index,actions,t,money}:Pick<Props,'actions'|'t'
         </div><div className="sg-meta privacy-blur">{meta}{p.exceptional && ' · '+t('sg_meta_oneoff')}</div>
         {p.categories.length>0 && !(p.categories.length===1 && p.categories[0].toLowerCase()===name.toLowerCase()) && <ul className="sg-cats">{p.categories.map(c=><li key={c} className="sg-cat"><span>{c}</span><span className="sg-cat-amt privacy-blur">{money(p.catAmounts[c] || 0)}</span>
             {!p.decisionId && <button type="button" className="sg-cat-x" aria-label={t('sg_remove_cat',{cat:c})} onClick={()=>actions.removeSuggestionCategory(index,c)}><Icon name="close" size={12}/></button>}</li>)}</ul>}
-        {hint && <p className="sg-hint">{hint}</p>}
+        {hint && <p className="sg-hint"><PrivateText text={hint}/></p>}
         {!!p.decisionId && <button type="button" className="sg-link sg-dismiss" onClick={()=>actions.dismissSuggestion(index)}><LineIcon name="x-circle" className="sg-dismiss-ico"/>{t('sg_dismiss')}</button>}</div>
     </li>;
 }

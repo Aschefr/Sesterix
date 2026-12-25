@@ -8,7 +8,7 @@ export default { title: 'Écrans/Récurrences/Tableau', component: RecurrenceTab
     templates: [{ id: 1, description: 'Train', category: 'Voyages', type: 'expense', frequency: 'monthly',
         totalAnnualAmount: -60, displayAmount: -30, progressPct: 50, reconciledCount: 1, totalCount: 2 }],
     categories: [{ name: 'Voyages', type: 'expense', is_closed: true }, { name: 'Transport', type: 'expense' }, { name: 'Salaire', type: 'income' }],
-    money: v => String(v), t: key => (fr as Record<string,string>)[key] ?? key, toggle: fn(), setSort: fn(),
+    money: v => v.toFixed(2) + ' €', t: key => (fr as Record<string,string>)[key] ?? key, toggle: fn(), setSort: fn(),
     colors: () => ({ border: '#e06050', text: 'currentColor', label: 'Dépense' }), changeCategory: fn(),
 } } satisfies Meta<typeof RecurrenceTable>;
 export const CategorizeAndSort: StoryObj<typeof RecurrenceTable> = {

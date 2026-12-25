@@ -9,7 +9,7 @@ export default {title:'Écrans/Analyses/Tableau par catégorie',component:Analyt
         totals_per_cat:{'Books <local>':16.25},totals_per_month:{'2026-01':22.5,'2026-02':-6.25},annual_by_cat:{'Books <local>':{'2026':16.25}},
         annual_totals_per_year:{'2026':16.25},inactive_by_cat:{'Old plan':{'2026':-1.25}}},
     t:key=>(en as Record<string,string>)[key] ?? key,money:value=>value.toFixed(2),monthLabel:key=>key,savedWidth:null,saveWidth:fn(),drill:fn(),setPreference:fn(),
-}} satisfies Meta<typeof AnalyticsTable>;
+},parameters:{privacyExample:'.gradient-label-value'}} satisfies Meta<typeof AnalyticsTable>;
 
 export const ReviewCategory:StoryObj<typeof AnalyticsTable> = {
     play:async ({canvas,userEvent,args})=>{
@@ -25,7 +25,7 @@ export const ReviewCategory:StoryObj<typeof AnalyticsTable> = {
         await userEvent.click(await canvas.findByRole('button',{name:'Réinitialiser (Proportionnel)'}));
         await expect(args.setPreference).toHaveBeenCalledWith('gradient','1.0');
         await fireEvent.change(canvas.getByRole('slider'),{target:{value:'0.75'}});
-        canvas.getByRole('button',{name:'Réinitialiser (Proportionnel)'}).focus();
+        (await canvas.findByRole('button',{name:'Réinitialiser (Proportionnel)'})).focus();
         await userEvent.keyboard('{Enter}');
         await expect(canvas.getByRole('slider')).toHaveValue('1');
         const color=canvas.getByTitle('Changer la couleur du tableau');

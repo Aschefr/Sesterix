@@ -13,6 +13,7 @@ import {organizationMembers} from '../settings/members';
 import {AutomationWalkthrough} from './AutomationWalkthrough';
 import {AutomationSetup} from './AutomationSetup';
 import {DemoBanner,SetupSummary} from './SetupSummary';
+import {PrivacySwitch} from '../layout/HeaderDisplayControls';
 
 const t = (key:string) => window.i18n.t(key);
 const navigate = (direction:number) => wizard._nav(direction);
@@ -101,7 +102,10 @@ export function SetupWizardWorkspace() {
         {phase === 'closed' ? <div className="demo-banner" id="demoModeBanner"><DemoBanner t={t}
             reset={() => void wizard.resetDemo()} keep={() => {sessionStorage.setItem('omni_demo_banner_hidden','1');setBanner(false);}}/></div>
             : createPortal(<div id="setupWizardOverlay" className={'wizard-overlay' + (phase !== 'opening' ? ' wizard-visible' : '') + (phase === 'closing' ? ' wizard-fade-out' : '')}>
-                <button id="wizardSkipBtn" className="wizard-skip-btn" onClick={dismiss}>✕ <span data-i18n="wizard_skip">{t('wizard_skip')}</span></button>
+                <div className="wizard-top-actions">
+                    {window.app?.displayPreferences && <PrivacySwitch preferences={window.app.displayPreferences}/>}
+                    <button id="wizardSkipBtn" className="wizard-skip-btn" onClick={dismiss}>✕ <span data-i18n="wizard_skip">{t('wizard_skip')}</span></button>
+                </div>
                 <div className="wizard-container">
                     <div className="wizard-progress" id="wizardProgress"><WizardProgress step={step} organisation={wizard._orgMode}/></div>
                     <div key={session + '-' + step} className="wizard-body wizard-step-enter" id="wizardBody"><Step step={step} automation={automation} mode={mode}/></div>

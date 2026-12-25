@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import { SheetIcon, usePhoneSheet } from '../PhoneSheet';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { HistoryDetail, type References } from './HistoryDetail';
@@ -44,7 +45,7 @@ export function HistoryPage({ services, ref }: { services: HistoryServices; ref?
                 if (!action) return;
                 const row = historyRow(action,t);
                 sheet.open({trigger, header:<>
-                    <div className="plist-sheet-top"><div className="plist-sheet-title">{row.label}</div>
+                    <div className="plist-sheet-top"><div className="plist-sheet-title"><PrivateText text={row.label}/></div>
                         {row.amount && <div className="plist-sheet-amt privacy-blur">{row.amount}</div>}</div>
                     <div className="plist-sheet-line"><span className={'plist-status ' + (action.is_undone ? 'is-muted' : row.tone)}>
                         {action.is_undone ? t('history_undone') : row.type}</span> · {row.entity}</div>

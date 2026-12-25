@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useState} from 'react';
 import {askReview,ReviewFrame} from './MaintenanceReview';
 import type {TypePreview,CategoryPreview} from './maintenanceActions';
@@ -15,7 +16,7 @@ export function TypeReview({preview,finish}:{preview:TypePreview;finish(value:st
     ] : null)}><div style={{maxHeight:'60vh',overflowY:'auto'}}>
         <h4>{t('maintenance_summary')}</h4><p>{preview.count} {t('maintenance_summary_desc')}</p>
         {!!preview.sample?.length && <table className="data-table"><tbody>{preview.sample.slice(0,5).map(tx =>
-            <tr key={tx.id}><td>{tx.date_operation}</td><td>{tx.description}</td><td>{tx.category}</td><td>{formatCurrency(tx.amount)}</td></tr>
+            <tr key={tx.id}><td>{tx.date_operation}</td><td><PrivateText text={tx.description}/></td><td>{tx.category}</td><td><span className="privacy-blur">{formatCurrency(tx.amount)}</span></td></tr>
         )}</tbody></table>}
         {!!shared.length && <><h4>{t('maintenance_cat_choice')}</h4><p>{t('maintenance_cat_choice_desc')}</p>
             {preview.affected_categories.map((category,index) => category.shared && <fieldset key={category.name}><legend>{category.name}</legend>
@@ -39,7 +40,7 @@ export function CategoryReview({preview,finish}:{preview:CategoryPreview;finish(
                     checked={types[index]===value} onChange={() => setTypes(previous => previous.map((type,j) => j===index ? value : type))}/>
                     {t(i===0?'maintenance_misplaced_cats_reclassify_to':'maintenance_misplaced_cats_keep').replace('{type}',t('type_'+value))}</label>)}
                 {!!category.sample?.length && <table className="data-table"><tbody>{category.sample.map((tx,i) =>
-                    <tr key={i}><td>{tx.date}</td><td>{tx.description}</td><td>{formatCurrency(tx.amount)}</td></tr>)}</tbody></table>}
+                    <tr key={i}><td>{tx.date}</td><td><PrivateText text={tx.description}/></td><td><span className="privacy-blur">{formatCurrency(tx.amount)}</span></td></tr>)}</tbody></table>}
             </fieldset>)}
             <label><input id="misplacedCatSyncAllTx" type="checkbox" checked={syncAll} onChange={event => setSyncAll(event.currentTarget.checked)}/>
                 {t('maintenance_misplaced_cats_sync_all_mismatches').replace('{count}',String(preview.total_tx_mismatches || 0))}</label>

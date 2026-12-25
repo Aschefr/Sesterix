@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {renderEditorOutlet} from './BudgetEditor';
 import {BudgetIcon} from './BudgetIcon';
 import {gaugeWidths} from './envelopeTotals';
@@ -75,7 +76,7 @@ export function SpendingDetail({budget,gauge:g,period,pinned,raise,update,pin,lo
         <div className="bv-env-foot"><span className="bv-env-meta">{budget.categories?.join(', ') || t('bv_detail_no_cats')}</span><span className="bv-env-status privacy-blur">{g.statusText}</span></div></div>
         <div className="bv-detail-controls"><label className="bv-detail-limit"><span>{t('bv_detail_limit')}</span>
             <CommittedInput type="number" className="inline-input privacy-blur" value={String(budget.budget_amount ?? '')} min={0} step="0.01" onCommit={value=>{update(value);}}/><span aria-hidden="true">€</span></label>
-            {raise!==undefined && <button className="btn btn-secondary bv-btn-compact" type="button" title={t('bv_detail_raise_hint')} onClick={()=>update(raise)}>{t('bv_detail_raise',{amount:money(raise)})}</button>}
+            {raise!==undefined && <button className="btn btn-secondary bv-btn-compact" type="button" title={t('bv_detail_raise_hint')} onClick={()=>update(raise)}><PrivateText text={t('bv_detail_raise',{amount:money(raise)})}/></button>}
             <span className="bv-detail-toggles"><button type="button" className="bv-toggle" aria-pressed={pinned} title={t('bv_pin_hint')} onClick={pin}><BudgetIcon name="pin" size={14}/><span>{t(pinned ? 'bv_pinned_short' : 'bv_pin')}</span></button>
                 <button type="button" className="bv-toggle" aria-pressed={!!budget.is_locked} title={t('bv_locked')} onClick={lock}><BudgetIcon name="lock" size={14}/><span>{t(budget.is_locked ? 'bv_locked_short' : 'bv_detail_lock')}</span></button></span></div></>;
 }

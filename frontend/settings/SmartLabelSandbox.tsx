@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import {useRef,useState} from 'react';
@@ -60,7 +61,7 @@ export function SmartLabelSandbox({actions,t}: {
             </div>
             <div style={{background: 'var(--bg-base)', padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--border-color)'}}>
                 <div style={{fontSize: '12px', color: 'var(--text-muted)', fontWeight: '700'}}>{t('smart_label_sandbox_res_name')}</div>
-                <div id="sandboxResName" style={{fontWeight: '700', color: 'var(--accent)', marginTop: '2px'}}>{result.description || response.raw}</div>
+                <div id="sandboxResName" style={{fontWeight: '700', color: 'var(--accent)', marginTop: '2px'}}><PrivateText text={result.description || response.raw}/></div>
             </div>
             <div style={{background: 'var(--bg-base)', padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--border-color)'}}>
                 <div style={{fontSize: '12px', color: 'var(--text-muted)', fontWeight: '700'}}>{t('smart_label_sandbox_res_cat')}</div>
@@ -78,7 +79,7 @@ export function SmartLabelSandbox({actions,t}: {
             <strong>{t('sandbox_operations_title')}</strong>
             <ul>{result.operations.map(item => <li key={item.id}>
                 <span>{new Date(item.date + 'T00:00').toLocaleDateString(document.documentElement.lang || undefined)}</span>
-                <b>{item.description}</b><span>{item.category}</span>
+                <b><PrivateText text={item.description}/></b><span>{item.category}</span>
             </li>)}</ul>
             <p>{t('sandbox_operations_hint')}</p>
         </div>}

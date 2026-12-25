@@ -49,7 +49,7 @@ declare global {
         Icon: typeof iconMarkup;
         app: {
             _initUI?():Promise<void>; _uiInitialized?:boolean; showRecoveryCode?(code:string):Promise<void>;
-            navigateToDiagnostics():void;
+            navigateToDiagnostics():void; displayPreferences?:import('./layout/displayPreferences').DisplayPreferences;
             scrollToBudget(id:number, view?:string):Promise<void>;
             scrollToBudgetSection(period:string, key?:string, view?:string):Promise<void>;
             _initUserSwitcher?(): void; _syncOrgUser?(renamed?: {from: string; to: string}): Promise<void>; _uiInitialized?: boolean; _showUserPicker?(): Promise<void>; updateNavToggles?(): void;

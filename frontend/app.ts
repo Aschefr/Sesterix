@@ -304,6 +304,8 @@ export class App {
 
             // ── Phase 8: Check if first launch / empty DB ──
             if (window.SetupWizard) {
+                // L'assistant porte son bouton du mode privé : le réglage doit être lu avant qu'il s'ouvre.
+                this.displayPreferences.load();
                 const wizardShown = await window.SetupWizard.checkAndShow();
                 if (wizardShown) {
                     // Reveal UI behind wizard (for theme consistency)

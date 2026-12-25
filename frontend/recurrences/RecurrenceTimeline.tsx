@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {FloatingHeader,useFloatingHeader} from '../layout/FloatingHeader';
 import {OccurrenceDetails,type OccurrenceDetailsProps} from './OccurrenceDetails';
 import {occurrenceFlags} from './series';
@@ -51,7 +52,7 @@ function MonthSegment({ txs, row, radius, screen }: { txs: Transaction[]; row: T
         data-tx-id={tx.id} data-template-id={row.id} onClick={evt => { evt.stopPropagation(); screen.showSegment(tx.id, row.id, evt.currentTarget); }}>
         <span className="gantt-segment-label" style={{ textDecoration: skipped ? 'line-through' : undefined }}>
             <span>{dayLabel(Number(date[2]), txs.length, screen.language)}</span>
-            <span style={{ fontSize: 12, opacity: 0.95, fontWeight: 600 }}>{amount}</span>
+            <span style={{ fontSize: 12, opacity: 0.95, fontWeight: 600 }}><span className="privacy-blur">{amount}</span></span>
         </span>
     </div>;
 }
@@ -88,7 +89,7 @@ export function RecurrenceTimeline(screen: TimelineProps) {
                         <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 10, cursor: 'help', zIndex: 3 }} title={palette.label} onClick={e => e.stopPropagation()} />
                         <div className="gantt-desc">
                             <span id={'chevron_' + row.id} style={{ display: 'inline-block', transition: 'transform 0.2s ease', transform: expanded.has(row.id) ? 'rotate(90deg)' : 'rotate(0deg)', fontSize: 12, color: 'var(--text-muted)', cursor: 'pointer' }}>❯</span>
-                            <span style={{ marginLeft: 5 }}>{row.description}</span>
+                            <span style={{ marginLeft: 5 }}><PrivateText text={row.description}/></span>
                             <div style={{ fontSize: 12, fontWeight: 'normal', color: 'var(--text-muted)', marginTop: 2 }}>{row.category || '--'} • {t('rec_' + row.frequency.toLowerCase()) || row.frequency} • <span className="privacy-blur" style={{ color: palette.text }}>{screen.money(row.displayAmount)}</span></div>
                         </div>
                         <div className="gantt-bar-container">{months.map(m => {

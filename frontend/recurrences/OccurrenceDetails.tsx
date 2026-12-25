@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {LineIcon} from '../layout/LineIcon';
@@ -144,9 +145,9 @@ function OccurrencesDesktop(props:OccurrenceDetailsProps) {
                 <span className="rec-occ-spacer"/>
                 <button type="button" className="btn btn-primary" onClick={props.save} disabled={saved==='saving'}>{saved==='saving' ? '…' : t('btn_save')}</button>
             </> : <>
-                <span className="rec-occ-sum num">{summary}{saved==='saved' && <span className="rec-occ-saved"><LineIcon name="check-plain"/>{t('btn_saved')}</span>}</span>
+                <span className="rec-occ-sum num"><PrivateText text={summary}/>{saved==='saved' && <span className="rec-occ-saved"><LineIcon name="check-plain"/>{t('btn_saved')}</span>}</span>
                 {undo && <button type="button" className="rec-occ-act" onClick={props.undo}><LineIcon name="arrow-counter-clockwise"/>
-                    {t('rec_phone_undo').replace('{amount}',formatCurrency(last.oldAmount))}</button>}
+                    <PrivateText text={t('rec_phone_undo').replace('{amount}',formatCurrency(last.oldAmount))}/></button>}
                 <span className="rec-occ-spacer"/>
                 <button type="button" className="rec-occ-act" onClick={props.edit}><LineIcon name="pencil-simple"/>{t('rec_occ_edit_series')}</button>
                 <button type="button" className="rec-occ-act" onClick={props.toggleClosed}><LineIcon name={closed ? 'lock-simple-open' : 'pause-circle'}/>{t(closed ? 'rec_phone_reopen' : 'rec_phone_close')}</button>

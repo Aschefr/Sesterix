@@ -1,3 +1,4 @@
+import {PrivateText} from '../common/privateText';
 import {IconText} from '../layout/IconText';
 import {LineIcon} from '../layout/LineIcon';
 import { useRef, useState } from 'react';
@@ -13,13 +14,13 @@ function OperationRow({ op, kind, currency }: { op: Operation; kind: 'suspicious
     if (kind === 'suspicious') return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 12px', background: 'var(--bg-surface)', borderRadius: '8px', border: '1px solid color-mix(in srgb, var(--warning) 35%, transparent)', fontSize: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <span style={{ color: 'var(--text-muted)', fontFamily: 'monospace', fontSize: '12px' }}>{op.date_operation}</span>
-            <strong style={{ color: 'var(--text-main)', fontSize: '12.5px' }}>{op.description}</strong>
+            <strong style={{ color: 'var(--text-main)', fontSize: '12.5px' }}><PrivateText text={op.description}/></strong>
             <span style={{ background: 'color-mix(in srgb, var(--warning) 20%, transparent)', color: 'var(--warning)', border: '1px solid color-mix(in srgb, var(--warning) 40%, transparent)', padding: '2px 7px', borderRadius: '4px', fontWeight: '700', fontSize: '12px' }}>
                 <LineIcon name="warning"/> Rattachée par erreur
             </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <strong style={{ color: 'var(--text-main)', fontSize: '13px' }}>{currency(op.amount)}</strong>
+            <strong style={{ color: 'var(--text-main)', fontSize: '13px' }}><span className="privacy-blur">{currency(op.amount)}</span></strong>
             <span style={{ background: 'color-mix(in srgb, var(--success) 15%, transparent)', color: 'var(--success)', border: '1px solid color-mix(in srgb, var(--success) 35%, transparent)', padding: '3px 8px', borderRadius: '6px', fontSize: '12px', fontWeight: '700' }}>
                 <LineIcon name="shield-check"/> Réelle • CONSERVÉE en compte
             </span>
@@ -28,10 +29,10 @@ function OperationRow({ op, kind, currency }: { op: Operation; kind: 'suspicious
     if (kind === 'confirmed') return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '7px 10px', background: 'var(--bg-surface)', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{ color: 'var(--text-muted)', fontFamily: 'monospace', fontSize: '12px' }}>{op.date_operation}</span>
-            <span style={{ color: 'var(--text-main)', fontWeight: '500' }}>{op.description}</span>
+            <span style={{ color: 'var(--text-main)', fontWeight: '500' }}><PrivateText text={op.description}/></span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <strong style={{ color: 'var(--text-main)', fontSize: '12.5px' }}>{currency(op.amount)}</strong>
+            <strong style={{ color: 'var(--text-main)', fontSize: '12.5px' }}><span className="privacy-blur">{currency(op.amount)}</span></strong>
             <span style={{ background: 'color-mix(in srgb, var(--success) 12%, transparent)', color: 'var(--success)', border: '1px solid color-mix(in srgb, var(--success) 25%, transparent)', padding: '2px 7px', borderRadius: '4px', fontSize: '12px', fontWeight: '600' }}>
                 <LineIcon name="shield-check"/> Réelle • CONSERVÉE
             </span>
@@ -40,10 +41,10 @@ function OperationRow({ op, kind, currency }: { op: Operation; kind: 'suspicious
     return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '6px 10px', background: 'var(--bg-surface)', borderRadius: '6px', border: '1px solid var(--border-color)', fontSize: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span style={{ color: 'var(--text-muted)', fontFamily: 'monospace', fontSize: '12px' }}>{op.date_operation}</span>
-            <span style={{ color: 'var(--text-main)', fontWeight: '500' }}>{op.description}</span>
+            <span style={{ color: 'var(--text-main)', fontWeight: '500' }}><PrivateText text={op.description}/></span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <strong style={{ color: 'var(--danger)', fontSize: '12px' }}>{currency(op.amount)}</strong>
+            <strong style={{ color: 'var(--danger)', fontSize: '12px' }}><span className="privacy-blur">{currency(op.amount)}</span></strong>
             <span style={{ background: 'color-mix(in srgb, var(--danger) 12%, transparent)', color: 'var(--danger)', border: '1px solid color-mix(in srgb, var(--danger) 25%, transparent)', padding: '2px 6px', borderRadius: '4px', fontSize: '12px', fontWeight: '600' }}>
                 <LineIcon name="trash"/> Prévision non pointée (sera supprimée)
             </span>
@@ -72,9 +73,9 @@ function TemplateCard({ tpl, selected, select, currency }: { tpl: Template; sele
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: '700', fontSize: '14px', color: 'var(--text-main)' }}>
                 <input type="checkbox" className="cleanup-abandoned-cb" value={tpl.id} checked={selected} onChange={event => select(event.target.checked)} style={{ width: '17px', height: '17px', accentColor: 'var(--accent)', cursor: 'pointer' }} />
-                <span>{tpl.description}</span>
+                <span><PrivateText text={tpl.description}/></span>
                 <span style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)', padding: '2px 8px', background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '6px' }}>
-                    {freqLabel} • {amtStr}
+                    {freqLabel} • <span className="privacy-blur">{amtStr}</span>
                 </span>
             </label>
             {phantomCount > 0 ? <span style={{ background: 'color-mix(in srgb, var(--danger) 15%, transparent)', color: 'var(--danger)', border: '1px solid color-mix(in srgb, var(--danger) 30%, transparent)', padding: '3px 9px', borderRadius: '6px', fontSize: '12px', fontWeight: '700' }}><LineIcon name="trash"/> {phantomCount} prévision(s) fantômes à purger</span> : <span style={{ background: 'color-mix(in srgb, var(--success) 12%, transparent)', color: 'var(--success)', padding: '3px 9px', borderRadius: '6px', fontSize: '12px', fontWeight: '600' }}>0 prévision en attente</span>}
