@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import BankConnection
+from app.models import BankConnection, Notification
 from app.schemas.bank_sync_schemas import (
     BankBackendInfo,
     BankConnectionCreate,
@@ -155,6 +155,12 @@ def update_connection(conn_id: int, data: BankConnectionUpdate, db: Session = De
     if data.label is not None:
         conn.label = data.label.strip()
     if data.account_mapping is not None:
+        if data.account_mapping and conn.account_mapping in (None, "", "{}", "null"):
+            # Premiers comptes associés : la banque a donc répondu, les échecs d'avant n'ont plus lieu d'être affichés
+            conn.last_error = conn.last_sync_status = None
+            db.query(Notification).filter(
+                Notification.type == "bank_sync_error", Notification.link_data.like(f'%"conn_id": {conn.id},%')
+            ).update({"is_read": True, "is_archived": True}, synchronize_session=False)
         conn.account_mapping = json.dumps(data.account_mapping)
     if data.is_active is not None:
         conn.is_active = data.is_active
@@ -237,7 +243,6 @@ def test_existing_connection(conn_id: int, req: SyncConnectionRequest, request: 
         conn.last_error = None
         conn.last_sync_at = datetime.now(timezone.utc)
         conn.last_sync_status = "success"
-        from app.models import Notification
         db.query(Notification).filter(
             Notification.type.in_(["bank_sync_error", "bank_sync_2fa"]),
             Notification.link_data.like(f'%"conn_id": {conn.id}%')
@@ -298,7 +303,6 @@ async def test_connection_stream(
             )
             from app.database import get_engine
             from sqlalchemy.orm import sessionmaker
-            from app.models import Notification
             eng = get_engine(active_pid)
             SessionProf = sessionmaker(autocommit=False, autoflush=False, bind=eng)
             worker_db = SessionProf()
@@ -377,7 +381,6 @@ def fetch_preview(conn_id: int, req: SyncConnectionRequest, request: Request, db
         conn.last_error = None
         conn.last_sync_status = "success"
         conn.last_sync_at = datetime.now(timezone.utc)
-        from app.models import Notification
         db.query(Notification).filter(
             Notification.type.in_(["bank_sync_error", "bank_sync_2fa"]),
             Notification.link_data.like(f'%"conn_id": {conn.id}%')
@@ -417,7 +420,6 @@ def commit_reviewed_sync(conn_id: int, data: Dict[str, Any], request: Request, d
                 conn.last_sync_status = "success"
                 conn.last_sync_at = datetime.now(timezone.utc)
                 conn.last_sync_count = res.get("imported", 0) + res.get("reconciled", 0)
-                from app.models import Notification
                 db.query(Notification).filter(
                     Notification.type.in_(["bank_sync_error", "bank_sync_2fa"]),
                     Notification.link_data.like(f'%"conn_id": {conn_id}%')
@@ -489,7 +491,7 @@ async def sync_connection_stream(
         worker_conn = None
         try:
             worker_conn = worker_db.query(BankConnection).filter(BankConnection.id == conn_id).first()
-            BankSyncService.sync_connection(
+            preview = BankSyncService.sync_connection(
                 db=worker_db,
                 connection=worker_conn,
                 master_password=pw,
@@ -501,11 +503,13 @@ async def sync_connection_stream(
                 worker_conn.last_error = None
                 worker_conn.last_sync_at = datetime.now(timezone.utc)
                 worker_conn.last_sync_status = "success"
-                from app.models import Notification
                 worker_db.query(Notification).filter(
                     Notification.type.in_(["bank_sync_error", "bank_sync_2fa"]),
                     Notification.link_data.like(f'%"conn_id": {conn_id}%')
                 ).update({"is_read": True, "is_archived": True}, synchronize_session=False)
+                if preview:
+                    from app.services.bank_sync.incomplete_history import report_incomplete_history
+                    report_incomplete_history(worker_db, worker_conn, preview)
                 worker_db.commit()
         except Exception as e:
             err_msg = clean_error_message(e)
@@ -514,7 +518,6 @@ async def sync_connection_stream(
                 worker_conn.last_sync_status = "error"
                 worker_conn.last_error = err_msg
                 try:
-                    from app.models import Notification
                     existing_err = worker_db.query(Notification).filter(
                         Notification.type == "bank_sync_error",
                         Notification.is_read == False,

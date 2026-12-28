@@ -533,7 +533,7 @@ class BankSyncService:
                 mapping = {}
 
         if not mapping:
-            raise Exception("Aucun compte Sesterix n'est associé à cette connexion. Veuillez configurer le mapping.")
+            raise Exception("Aucun compte n'est encore associé à cette connexion : cliquez sur « Associer » pour choisir les comptes à suivre.")
 
         w = _get_woob()
         storage = _get_woob_storage()
@@ -713,6 +713,7 @@ class BankSyncService:
                 prev_date = None
                 is_descending = True
                 consecutive_old_txs = 0
+                history_failed = False
                 try:
                     for tx in backend.iter_history(acc):
                         tx_date = getattr(tx, "date", None)
@@ -772,8 +773,12 @@ class BankSyncService:
                     # Relevé lu en entier : une ligne que la banque a renommée ou redatée garde son opération
                     from app.services.bank_sync.renamed_lines import follow_renamed_lines
                     follow_renamed_lines(db, history_raw, local_acc.id, f"woob_{connection.backend}_{remote_id}_", cutoff_date)
+                except NotImplementedError:
+                    logger.info(f"[BankSync] [{log_acc}] la banque ne donne pas d'historique pour ce compte")
                 except Exception as hist_err:
-                    logger.warning(f"[BankSync] Erreur lecture historique de {log_acc}: {hist_err}")
+                    history_failed = True
+                    logger.warning(f"[BankSync] Erreur lecture historique de {log_acc} après {len(history_raw)} opérations : {type(hist_err).__name__} {hist_err}")
+                history_cut = ("partial" if history_raw else "empty") if history_failed else None
 
                 # Lignes non traitées du relevé précédent, plus anciennes que ce que la banque vient de renvoyer :
                 # elles ne doivent pas se perdre, même si la banque remonte moins loin que demandé
@@ -1001,6 +1006,7 @@ class BankSyncService:
                     "account_type": local_acc.type,
                     "bank_balance": bank_balance,
                     "first_statement": is_first_statement,
+                    "history_cut": history_cut,
                     "local_reconciled_balance": local_reconciled_bal,
                     "is_suspicious_statement": fingerprint.get("is_suspicious", False),
                     "suspicious_fingerprint": fingerprint,

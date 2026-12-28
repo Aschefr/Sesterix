@@ -5,6 +5,7 @@ import {containerRoot} from '../containerRoot';
 import {bankApproval} from './BankApproval';
 import {controllerMethods} from '../controllerMethods';
 import type {Connection} from './BankSyncScreen';
+import {accountMapping} from '../accounts/accountMapping';
 import {errorMessage, type VaultState} from './vault';
 import type {bankDialogs} from './dialogs';
 import {openEventStream} from '../common/eventStream';
@@ -34,6 +35,7 @@ interface SyncHost {
     promptMasterPassword: typeof bankDialogs.promptMasterPassword;
     getCachedPreview(id: number): Cached | null;
     saveCachedPreview(id: number, data: Preview): void;
+    openMappingModal(id: number): Promise<void>;
     openReviewModal(id: number, data: Preview): Promise<void>;
 }
 
@@ -410,6 +412,12 @@ export const syncController = controllerMethods<SyncHost>()({
             } catch (_) {}
         }
         const conn = Array.isArray(this.connections) ? this.connections.find(c => c.id === connId) : null;
+        if (conn && !Object.keys(accountMapping(conn.account_mapping)).length) {
+            // La première connexion n'a pas abouti : la banque n'a encore donné aucun compte, un relevé échouerait
+            this.showToast(window.i18n.t('bank_sync_link_first'), 'info');
+            await this.openMappingModal(connId);
+            return;
+        }
         const cached = this.getCachedPreview(connId);
 
         let lastTime = 0;

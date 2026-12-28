@@ -70,3 +70,26 @@ export const WaitingForPhoneApproval: StoryObj<typeof BackgroundSyncButton> = {
         host._stopSyncPollingTracker();
     },
 };
+
+// Première connexion ratée : aucun compte n'est associé, « Synchroniser » mène au choix des comptes
+export const StatementWithoutLinkedAccount: StoryObj = {
+    beforeEach: () => {
+        const previous = {API: window.API, i18n: window.i18n};
+        Object.assign(window, {API: {get: fn(async () => ({is_running: false}))}, i18n: {t: (key: string) => (fr as Record<string, string>)[key]}});
+        return () => { Object.assign(window, previous); };
+    },
+    play: async () => {
+        const [showToast, startFreshSync, openMappingModal] = [fn(), fn(), fn()];
+        const host = (mapping: string | null) => Object.assign({}, syncController, {
+            connections: [{id: 1, is_active: true, account_mapping: mapping}], showToast, openMappingModal,
+            ensureModalsExist: fn(), getCachedPreview: () => null, _startFreshSync: startFreshSync,
+        }) as unknown as typeof syncController;
+        for (const none of [null, '{}']) await host(none).promptAndSync(1);
+        await expect(openMappingModal).toHaveBeenCalledTimes(2);
+        await expect(openMappingModal).toHaveBeenCalledWith(1);
+        await expect(showToast).toHaveBeenCalledWith(fr.bank_sync_link_first, 'info');
+        await expect(startFreshSync).not.toHaveBeenCalled();
+        await host('{"0001": 2}').promptAndSync(1);
+        await expect(startFreshSync).toHaveBeenCalledWith(1);
+    },
+};

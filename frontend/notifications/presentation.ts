@@ -1,6 +1,6 @@
 export interface NoticeLink {
     conn_id?:number; session_id?:number; message_id?:number; variant_index?:number;
-    conn_label?:string; filename?:string; error?:string; action?:string; view?:string;
+    conn_label?:string; filename?:string; error?:string; empty?:string[]; partial?:string[]; action?:string; view?:string;
     auto_committed?:number; auto_reconciled?:number; coming?:number; imported?:number;
     matches?:number; new_txs?:number; promoted?:number;
 }
@@ -37,6 +37,13 @@ export const noticePresentation = {
                 err = content.substring(content.indexOf(':') + 1).trim();
             }
             content = window.i18n ? window.i18n.tp('notif_bank_sync_failed_content', { label: connLabel, error: err || content }) : content;
+        }
+        // Historique coupé ou non reçu : le relevé a continué, certains comptes sont à redemander
+        else if (linkMeta.action === 'history_incomplete') {
+            const names = (list?: string[]) => (list || []).map(name => `« ${name} »`).join(', ');
+            title = `⚠️ ${window.i18n.tp('notif_history_incomplete_title', { label: linkMeta.conn_label || '' })}`;
+            content = [linkMeta.empty?.length && window.i18n.tp('notif_history_incomplete_empty', { accounts: names(linkMeta.empty) }),
+                linkMeta.partial?.length && window.i18n.tp('notif_history_incomplete_partial', { accounts: names(linkMeta.partial) })].filter(Boolean).join(' ');
         }
         // 2. Notification de synchronisation réussie
         else if (n.type === 'bank_sync' && (title.includes('Synchronisation') || title.includes('Sync ') || title.includes('Sync:'))) {

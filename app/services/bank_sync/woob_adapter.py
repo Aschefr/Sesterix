@@ -161,6 +161,13 @@ def _apply_module_hotfixes(w: Woob, backend_name: str, backend: Any = None):
         except Exception as e:
             logger.debug(f"[BankSync] Hotfix BoursoBank notice: {e}")
 
+    elif backend_name == "banquepopulaire":
+        try:
+            from app.services.bank_sync.banque_populaire import install as install_long_history
+            install_long_history(w.modules_loader.get_or_load_module(backend_name).klass.BROWSER)
+        except Exception as e:
+            logger.warning(f"[BankSync] Lecture longue de Banque Populaire non installée : {e}")
+
     elif backend_name == "cragr":
         try:
             # Fonction d'extraction ultra-résiliente de clientId dans l'arbre JSON

@@ -80,6 +80,10 @@ def get_auto_sync_cooldown_status(db: Session, profile_id: Optional[str] = None)
         }
 
 
+def _has_linked_accounts(conn: BankConnection) -> bool:
+    return bool(conn.account_mapping) and conn.account_mapping.strip() not in ("", "{}", "null")
+
+
 def due_connections(db: Session) -> List[BankConnection]:
     """Connexions pour lesquelles un relevé est nécessaire : associées à des comptes, et jamais
     relevées ou relevées depuis plus longtemps que l'intervalle choisi. Une tentative en échec compte
@@ -88,7 +92,7 @@ def due_connections(db: Session) -> List[BankConnection]:
     now = datetime.now(timezone.utc)
     due = []
     for conn in db.query(BankConnection).filter(BankConnection.is_active == True).all():
-        if not conn.account_mapping or conn.account_mapping.strip() in ("", "{}", "null"):
+        if not _has_linked_accounts(conn):
             continue
         last_sync = conn.last_sync_at
         if last_sync is None:
@@ -353,6 +357,9 @@ def execute_auto_sync_for_connection(
             )
             db.add(notif_guard)
 
+        from app.services.bank_sync.incomplete_history import report_incomplete_history
+        report_incomplete_history(db, conn, preview)
+
         conn.last_sync_at = datetime.now(timezone.utc)
         conn.last_sync_status = "auto_checked"
         conn.last_sync_count = auto_reconciled + auto_committed + matches + new_txs
@@ -540,6 +547,13 @@ def trigger_manual_auto_sync(
             return {
                 "ok": False,
                 "detail": "Aucune connexion bancaire active pour ce profil."
+            }
+
+        conn_ids = [c.id for c in active_conns if _has_linked_accounts(c)]
+        if not conn_ids:
+            return {
+                "ok": False,
+                "detail": "Aucun compte n'est encore associé à votre banque : cliquez sur « Associer » pour choisir les comptes à suivre."
             }
 
         # 2. Sans demande explicite : seulement si un relevé est nécessaire

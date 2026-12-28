@@ -1363,6 +1363,9 @@ def match_statement_lines(
     en place ; rend une correspondance (ou None) par ligne.
     """
     results: List[Optional[Dict[str, Any]]] = [None] * len(lines)
+    # Premier relevé d'un profil vide : une correspondance est toujours une opération en base, il n'y en a aucune
+    if db.query(Transaction.id).first() is None:
+        return results
     excluded_by_csv = excluded_by_csv or {}
     # Le relevé passe compte par compte : ce qui est déjà pris et ne l'a pas été par ce compte vient des autres
     seen_elsewhere = set(matched_ids) - (taken_transfers or set())
