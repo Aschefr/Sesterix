@@ -94,10 +94,13 @@ def _describe(db: Session, tx: Transaction) -> Dict[str, Any]:
             "account": account.name if account else "", "category": tx.category or ""}
 
 
-def _search(db: Session, amount: float, around: date, order_date: Optional[date], shop: str,
+def _search(db: Session, amount: float, around: Optional[date], order_date: Optional[date], shop: str,
             excluded: Set[int], today: date) -> List[Transaction]:
+    around = around or order_date
+    if not around:  # aucune date sur la capture : un achat récent, cherché sur son montant exact
+        return _candidates(db, amount, today - timedelta(days=UNDATED_DAYS), today + timedelta(days=DAYS_AFTER), shop, excluded, today)
     try:
-        start = min(d for d in (around, order_date) if d) - timedelta(days=DAYS_BEFORE)
+        start = min(around, order_date or around) - timedelta(days=DAYS_BEFORE)
         end = around + timedelta(days=DAYS_AFTER)
     except OverflowError:  # date aberrante lue sur la capture
         return []
@@ -162,7 +165,7 @@ def match_orders(db: Session, reading: Dict[str, Any], capture: str, today: Opti
         delivered = [group["date"] for group in groups if group["date"] and group.get("dated", True)]
         when = max(delivered) if delivered else order["order_date"]
         around = when if delivered or not when else max(when, when + min(today - when, timedelta(days=UNDATED_DAYS)))
-        rows = _search(db, order["total"], around, order["order_date"], shop, used, today) if when else []
+        rows = _search(db, order["total"], around, order["order_date"], shop, used, today)
         cards.append(settle("order", order, order["total"], when, all_items, rows) if rows
                      else card("order", order, "not_found", order["total"], when, all_items))
     return cards

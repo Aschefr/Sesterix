@@ -22,6 +22,8 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Rapport d'incident : il peut être envoyé par mail, depuis Configuration ou depuis une erreur de banque. Le message s'ouvre dans la messagerie, rien ne part tout seul. Le rapport est déjà joint avec Thunderbird sous Windows et dans l'application Android ; ailleurs, il est copié et se colle dans le message. Les montants, les numéros de compte et les libellés cités sont maintenant masqués aussi dans la partie du rapport qui vient du navigateur
 - Auto-Pilote : les opérations semblables de « À vérifier » (même commerçant, retraits, chèques) tiennent sur une ligne, à valider ou à corriger d'un coup. Après la correction d'une opération, l'Auto-Pilote propose le même nom et la même catégorie aux autres, avec le choix de chacune. Le tout s'annule en un seul geste
 - Noms des opérations : sans IA, un retrait d'espèces est reconnu quel que soit le distributeur et reprend le nom et la catégorie déjà choisis pour les autres retraits. Un chèque émis est nommé d'après son numéro
+- Relier un achat : une capture sans aucune date, avec plusieurs colis, ne provoque plus d'erreur. L'achat est alors cherché sur son montant exact dans les 30 derniers jours
+- Catégories : supprimer une catégorie en versant ses opérations dans une autre fonctionne aussi quand un même budget suit les deux, et la catégorie supprimée ne revient plus au relevé suivant
 
 ## [1.23.3] - 2026-12-22
 

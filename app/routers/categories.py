@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import List
 
 from app.database import get_db
-from app.models import Category, Transaction, RecurrenceTemplate, BudgetCategory
+from app.models import Category, Transaction, RecurrenceTemplate, BudgetCategory, BankLabelMapping
 from sqlalchemy import func
 from datetime import date
 from app.schemas.api_schemas import CategoryBase, CategoryOut
@@ -133,6 +133,7 @@ def update_category(cat_id: int, cat: CategoryBase, db: Session = Depends(get_db
         db.query(Transaction).filter(Transaction.category == old_name).update({"category": new_name})
         db.query(RecurrenceTemplate).filter(RecurrenceTemplate.category == old_name).update({"category": new_name})
         db.query(BudgetCategory).filter(BudgetCategory.category_name == old_name).update({"category_name": new_name})
+        db.query(BankLabelMapping).filter(BankLabelMapping.category == old_name).update({"category": new_name})
         
     # If type changed, cascade update to recurrence templates and transactions
     if old_type != new_type:
@@ -159,9 +160,17 @@ def delete_category(cat_id: int, reallocate_to: str = None, db: Session = Depend
     
     # If reallocation requested, update existing records
     if reallocate_to:
+        if reallocate_to == old_name or not db.query(Category.id).filter(Category.name == reallocate_to).first():
+            raise HTTPException(status_code=400, detail="Reallocation category not found")
         db.query(Transaction).filter(Transaction.category == old_name).update({"category": reallocate_to})
         db.query(RecurrenceTemplate).filter(RecurrenceTemplate.category == old_name).update({"category": reallocate_to})
+        # Budget qui suit déjà les deux catégories : une seule ligne reste
+        both = [b for (b,) in db.query(BudgetCategory.budget_id).filter(BudgetCategory.category_name == reallocate_to).all()]
+        db.query(BudgetCategory).filter(BudgetCategory.category_name == old_name,
+                                        BudgetCategory.budget_id.in_(both)).delete(synchronize_session=False)
         db.query(BudgetCategory).filter(BudgetCategory.category_name == old_name).update({"category_name": reallocate_to})
+        # Une ancienne règle de libellé recréerait la catégorie supprimée au prochain relevé
+        db.query(BankLabelMapping).filter(BankLabelMapping.category == old_name).update({"category": reallocate_to})
         
     db.delete(db_cat)
     action_id = record_action(db, "category", cat_id, "DELETE", old_snapshot, None)

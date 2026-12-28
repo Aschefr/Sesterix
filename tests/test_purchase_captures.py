@@ -802,3 +802,24 @@ def test_api_reports_errors_as_translation_keys(db, ready):
         assert client.post("/api/chat/purchase-captures/apply-all", json={"message_id": 1, "choices": []}).status_code == 422
     finally:
         app.dependency_overrides.clear()
+
+
+def test_an_order_in_two_parcels_without_any_date_does_not_fail(db):
+    """Capture coupée sous l'en-tête : ni date de commande ni date de livraison, deux colis."""
+    raw = {"shop": "", "orders": [{"order_date": "", "number": "", "total": 57.48, "groups": [
+        {"date": "", "items": [{"label": "Câble USB-C", "price": 27.49}]},
+        {"date": "", "items": [{"label": "Puzzle 1000 pièces", "price": 29.99}]}]}]}
+    assert {c["status"] for c in _cards(db, raw)} == {"not_found"}
+    _tx(db, 57.48, date(2026, 10, 1))                    # même montant, trop ancien
+    recent = _tx(db, 57.48, date(2026, 12, 12))
+    cards = _cards(db, raw)
+    assert [(c["status"], c["candidates"][0]["id"]) for c in cards] == [("matched", recent.id)]
+
+
+def test_a_dated_parcel_and_an_undated_one_without_an_order_date(db):
+    reading = {"shop": "", "orders": [{"order_date": None, "number": "", "total": 57.48, "complete": True, "items_sum": 57.48, "groups": [
+        {"date": date(2026, 12, 11), "items": [{"label": "Câble USB-C", "price": 27.49}], "sum": 27.49},
+        {"date": None, "items": [{"label": "Puzzle 1000 pièces", "price": 29.99}], "sum": 29.99}]}]}
+    first, second = _tx(db, 27.49, date(2026, 12, 11)), _tx(db, 29.99, date(2026, 12, 14))
+    cards = match_orders(db, reading, "uploads/captures/a.png", today=TODAY)
+    assert [c["candidates"][0]["id"] for c in cards] == [first.id, second.id]
