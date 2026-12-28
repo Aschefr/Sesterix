@@ -32,3 +32,12 @@ def test_release_version_bump_survives_powershell_quoting():
     assert block, "bloc de changement de version introuvable"
     assert '"' not in block.group(1)
     assert "app/main.py" in block.group(1)
+
+
+def test_the_desktop_build_carries_what_the_bank_modules_ask_for():
+    """Woob refuse une banque dont le composant n'a pas sa fiche d'installation, même si son code est là."""
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    metadata = re.search(r"for _dist in \(([^)]*)\)", SPEC.read_text(encoding="utf-8")).group(1)
+    for name in ("python-jose", "chompjs", "schwifty", "pycryptodomex"):
+        assert f"\n{name}==" in requirements
+        assert f"'{name}'" in metadata

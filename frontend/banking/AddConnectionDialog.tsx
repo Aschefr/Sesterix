@@ -15,20 +15,40 @@ interface AddConnectionProps {
     matches(values: (string | undefined)[], query: string): boolean;
     close(): void;
     importFile(): void;
+    loadFields(name: string): Promise<Backend>;
     save(backend: string, label: string, masterPassword: string, credentials: ConnectionCredentials): Promise<void>;
 }
 
-export function AddConnectionDialog({banks, unlocked, existing, days, t, matches, close, importFile, save}: AddConnectionProps) {
+export function AddConnectionDialog({banks, unlocked, existing, days, t, matches, close, importFile, loadFields, save}: AddConnectionProps) {
     const [choosingBank, setChoosingBank] = useState(false);
     const [query, setQuery] = useState('');
     const [backend, setBackend] = useState<Backend | null>(null);
+    const [ready, setReady] = useState(false);
+    const picked = useRef(0);
     const [error, setError] = useState<{message: string; report?: string}>();
     const [busy, setBusy] = useState(false);
     const submitting = useRef(false);
 
+    // Chaque banque a son formulaire (région, date de naissance…) : il n'est connu qu'une fois son module chargé
+    async function pick(bank: Backend | null) {
+        const turn = ++picked.current;
+        setError(undefined);
+        setReady(false);
+        setBackend(bank);
+        if (!bank) return;
+        try {
+            const full = await loadFields(bank.name);
+            if (turn !== picked.current) return;
+            setBackend(full);
+            setReady(true);
+        } catch (failure) {
+            if (turn === picked.current) setError({message: failure instanceof Error ? failure.message : t('bank_sync_error_default')});
+        }
+    }
+
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (!backend || submitting.current) return;
+        if (!backend || !ready || submitting.current) return;
         const form = new FormData(event.currentTarget);
         const label = String(form.get('connectionLabel') ?? '').trim();
         const password = String(form.get('masterPassword') ?? '');
@@ -38,9 +58,14 @@ export function AddConnectionDialog({banks, unlocked, existing, days, t, matches
         }
 
         const fields = backend.fields ?? [];
+        const missing = fields.find(field => field.required && field.type !== 'checkbox' && !String(form.get('cred_' + field.id) ?? '').trim());
+        if (missing) {
+            setError({message: t('bank_sync_field_required').replace('{field}', missing.label)});
+            return;
+        }
         const credentials: ConnectionCredentials = fields.length ? Object.fromEntries(fields.map(field => {
             const value = form.get('cred_' + field.id);
-            return [field.id, field.type === 'checkbox' ? value !== null : String(value ?? '').trim()];
+            return [field.id, field.type === 'checkbox' ? value !== null : field.type === 'password' ? String(value ?? '') : String(value ?? '').trim()];
         })) : {
             login: String(form.get('cred_login') ?? '').trim(),
             password: String(form.get('cred_password') ?? ''),
@@ -104,7 +129,7 @@ export function AddConnectionDialog({banks, unlocked, existing, days, t, matches
                     </div>
                     <input type="search" id="bankSearchInput" autoFocus className="input-styled" placeholder={t('bank_sync_search_placeholder')} value={query} onChange={event => setQuery(event.currentTarget.value)}/>
                     <div id="backendsGrid" style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(180px,1fr))',gap:10,maxHeight:240,overflowY:'auto',marginTop:14}}>
-                        {visibleBanks.map(bank => <button type="button" key={bank.name} className="btn btn-secondary backend-card" onClick={() => { setError(undefined); setBackend(bank); }}>
+                        {visibleBanks.map(bank => <button type="button" key={bank.name} className="btn btn-secondary backend-card" onClick={() => void pick(bank)}>
                             <LineIcon name="bank"/> {bank.description || bank.name}
                         </button>)}
                         {!visibleBanks.length && <div>{t('bank_sync_no_banks_found')}</div>}
@@ -113,10 +138,12 @@ export function AddConnectionDialog({banks, unlocked, existing, days, t, matches
                 {backend && <fieldset id="stepCredentials" disabled={busy} style={{border:0,margin:0,padding:0,minWidth:0}}>
                     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}>
                         <h4>{t('bank_sync_credentials_title')}</h4>
-                        <button type="button" className="btn btn-secondary" onClick={() => setBackend(null)}>{t('bank_sync_change_bank_btn')}</button>
+                        <button type="button" className="btn btn-secondary" onClick={() => void pick(null)}>{t('bank_sync_change_bank_btn')}</button>
                     </div>
                     <p id="selectedBankBanner" style={{padding:"10px 14px",background:"rgba(var(--accent-rgb), 0.1)",border:"1px solid rgba(var(--accent-rgb), 0.25)",borderRadius:10,margin:"14px 0 16px",fontSize:13,fontWeight:600,color:"var(--accent)"}}><LineIcon name="bank"/> <strong>{backend.description || backend.name}</strong> ({backend.name})</p>
-                    <div style={{marginBottom:14}}>
+                    {!ready && !error && <p role="status">{t('loading')}</p>}
+                    {!ready && error && <button type="button" className="btn btn-secondary" onClick={() => void pick(backend)}><LineIcon name="arrows-clockwise"/> {t('bank_sync_btn_retry')}</button>}
+                    {ready && <><div style={{marginBottom:14}}>
                         <label htmlFor="connLabelInput" style={{display:"block",fontSize:13,fontWeight:600,marginBottom:6}}>{t('bank_sync_conn_label')}</label>
                         <input autoFocus type="text" id="connLabelInput" name="connectionLabel" className="input-styled" defaultValue={backend.description || backend.name} placeholder={t('bank_sync_conn_label_placeholder')}/>
                     </div>
@@ -129,7 +156,7 @@ export function AddConnectionDialog({banks, unlocked, existing, days, t, matches
                             <p style={{fontSize:12,color:'var(--text-muted)',margin:'0 0 8px',lineHeight:1.4}}>{t(existing ? 'bank_sync_enter_master_pw' : 'bank_sync_master_pw_desc')}</p>
                             <input id="connMasterPwInput" name="masterPassword" type="password" className="input-styled" placeholder={t('bank_sync_master_pw_field')} autoComplete={existing ? 'current-password' : 'new-password'}/>
                         </>}
-                    </div>
+                    </div></>}
                     {error && <div id="addBankErrorMsg" role="alert" style={{marginTop:10,padding:'8px 12px',border:'1px solid color-mix(in srgb, var(--danger) 25%, transparent)',borderRadius:8}}>
                         {error.report ? <ConnectionError message={error.message} report={error.report} close={close} t={t}/> : error.message}
                     </div>}
@@ -137,7 +164,7 @@ export function AddConnectionDialog({banks, unlocked, existing, days, t, matches
             </div>
             <div className="modal-footer-pinned">
                 <button type="button" className="btn btn-secondary" disabled={busy} onClick={close}>{t('bank_sync_cancel')}</button>
-                {backend && <button type="submit" id="btnSaveConnection" className="btn btn-primary" disabled={busy}>{t('bank_sync_save_btn')}</button>}
+                {backend && <button type="submit" id="btnSaveConnection" className="btn btn-primary" disabled={busy || !ready}>{t('bank_sync_save_btn')}</button>}
             </div>
         </form>
     </BankDialogFrame>;

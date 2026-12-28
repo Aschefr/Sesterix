@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BackgroundDataPlugin.class);
         registerPlugin(ShareTargetPlugin.class);
+        registerPlugin(ReportMailPlugin.class);
         super.onCreate(savedInstanceState);
         deleteOldPhotos();
     }

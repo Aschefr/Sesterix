@@ -67,7 +67,7 @@ export function DiagnosticsPanel({actions}: {actions: typeof diagnosticsPanel}) 
                     </span>
                 </div>
                 <p style={{color: 'var(--text-muted)', fontSize: '13px', lineHeight: '1.5', marginBottom: '16px'}} data-i18n="config_diag_desc">
-                    {window.i18n?.t('config_diag_desc') || 'Sesterix fonctionne sans aucun serveur externe ni télémétrie. En cas de comportement inattendu ou de bug, vous pouvez générer un rapport technique 100% anonymisé (sans aucune donnée financière personnelle ni chemin local) prêt à être collé dans une Issue GitHub.'}
+                    {window.i18n.t('config_diag_desc')}
                 </p>
                 <div style={{marginBottom: '15px'}}>
                     <label htmlFor="diag_user_note" style={{display: 'block', fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', marginBottom: '6px'}} data-i18n="config_diag_note_label">
@@ -76,7 +76,10 @@ export function DiagnosticsPanel({actions}: {actions: typeof diagnosticsPanel}) 
                     <textarea id="diag_user_note" value={note} onChange={event => { currentNote.current=event.currentTarget.value;setNote(currentNote.current); }} className="inline-input" rows={2} style={{width: '100%', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px', fontSize: '13px', resize: 'vertical', boxSizing: 'border-box'}} placeholder={window.i18n?.t('config_diag_note_placeholder') || 'Ex: Le solde prévisionnel ne s\'actualise pas après rapprochement...'}></textarea>
                 </div>
                 <div style={{display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginBottom: '12px'}}>
-                    <button className="btn btn-primary" onClick={() => actions.copyReport(note)} style={{display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: '700', padding: '8px 16px', borderRadius: '8px'}}>
+                    <button className="btn btn-primary" onClick={() => actions.mailReport(note)} style={{display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: '700', padding: '8px 16px', borderRadius: '8px'}}>
+                        <LineIcon name="envelope-simple"/> {window.i18n.t('config_diag_mail_btn')}
+                    </button>
+                    <button className="btn btn-secondary" onClick={() => actions.copyReport(note)} style={{display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px'}}>
                         <span data-i18n="config_diag_copy_btn">{window.i18n?.t('config_diag_copy_btn') || 'Copier le rapport d\'incident'}</span>
                     </button>
                     <button className="btn btn-secondary" onClick={() => actions.openGitHub(note)} style={{display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px'}}>
@@ -89,6 +92,9 @@ export function DiagnosticsPanel({actions}: {actions: typeof diagnosticsPanel}) 
                         <span data-i18n="config_diag_clear_btn">{window.i18n?.t('config_diag_clear_btn') || 'Vider les logs'}</span>
                     </button>
                 </div>
+                <p style={{color: 'var(--text-muted)', fontSize: '12.5px', lineHeight: '1.5', margin: '0 0 12px'}}>
+                    {window.i18n.t('config_diag_mail_hint')} <a href={window.i18n.t('config_diag_privacy_url')} target="_blank" rel="noopener noreferrer">{window.i18n.t('config_diag_privacy_link')}</a>
+                </p>
                 <div id="diag_preview_container" style={{display: preview === null ? 'none' : 'block', marginTop: '15px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '14px'}}>
                     <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px'}}>
                         <span style={{fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)'}} data-i18n="config_diag_preview_title">{window.i18n?.t('config_diag_preview_title') || 'Aperçu du Markdown Anonymisé'}</span>

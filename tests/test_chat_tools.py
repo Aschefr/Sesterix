@@ -37,7 +37,7 @@ def db_session():
     # 3. Paycheck override for testing
     today = date.today()
     next_month_pay = date(today.year, today.month, 28)
-    if next_month_pay <= today:
+    if next_month_pay < today:
         m = today.month + 1 if today.month < 12 else 1
         y = today.year if today.month < 12 else today.year + 1
         next_month_pay = date(y, m, 28)

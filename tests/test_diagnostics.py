@@ -235,3 +235,11 @@ def test_bank_sync_journal_is_not_pushed_out_by_the_rest_of_the_app():
 
     clear_diagnostic_buffers()
     assert get_diagnostic_report()["bank_sync_logs"] == []
+
+
+def test_report_privacy_cases_shared_with_the_browser():
+    """Les mêmes exemples sont vérifiés dans frontend/diagnostics/ReportPrivacy.stories.tsx."""
+    import json
+    from pathlib import Path
+    for case in json.loads((Path(__file__).parent / "report_privacy_cases.json").read_text(encoding="utf-8")):
+        assert sanitize_text(case["in"]) == case["out"]

@@ -1,4 +1,11 @@
 import {copyReportText} from './copyReportText';
+import {composeReportMail} from './reportMail';
+import {maskNote, sanitizeReportText} from './sanitize';
+
+/** typed : description tapée par la personne. Sinon c'est un message d'erreur, nettoyé comme le reste. */
+export interface ReportNote {typed?: boolean}
+const cleanNote = (note: string, {typed}: ReportNote) => (typed ? maskNote : sanitizeReportText)(note.trim());
+
 interface FrontendIncident {
     type: string; timestamp: string; message?: string; detail?: string; filename?: string;
     lineno?: number; colno?: number; stack?: string | null; endpoint?: string; status?: number;
@@ -91,7 +98,11 @@ export const errorReporter = {
         this.recordBreadcrumb('SYSTEM', 'App initialized');
     },
 
-    recordFrontendError(errObj: FrontendIncident) {
+    recordFrontendError(incident: FrontendIncident) {
+        const errObj = {...incident};
+        for (const field of ['message', 'detail', 'filename', 'endpoint', 'stack'] as const) {
+            if (errObj[field]) errObj[field] = this.sanitize(errObj[field]);
+        }
         this._frontendErrors.unshift(errObj);
         if (this._frontendErrors.length > this._maxItems) {
             this._frontendErrors.pop();
@@ -123,36 +134,22 @@ export const errorReporter = {
     },
 
     recordApiError(endpoint: string, status: number, detail: unknown) {
+        // Sans les paramètres : une recherche porte un libellé
+        let path = endpoint;
+        try { path = new URL(endpoint, window.location.href).pathname; } catch { /* adresse illisible */ }
         this.recordFrontendError({
             type: 'API_HTTP_ERROR',
-            endpoint: this.sanitize(endpoint),
+            endpoint: path,
             status: status,
-            detail: this.sanitize(typeof detail === 'string' ? detail : JSON.stringify(detail)),
+            detail: typeof detail === 'string' ? detail : JSON.stringify(detail),
             timestamp: new Date().toISOString()
         });
-        this.recordBreadcrumb('API_FAIL', `HTTP ${status} on ${endpoint}`);
+        this.recordBreadcrumb('API_FAIL', `HTTP ${status} on ${path}`);
     },
 
-    sanitize(text: unknown) {
-        if (!text || typeof text !== 'string') return '';
-        let s = text;
-        // 1. Mask User Home Directory paths (Windows / Unix / macOS)
-        s = s.replace(/[A-Za-z]:\\Users\\[^\\]+\\/gi, '~/app/');
-        s = s.replace(/[A-Za-z]:\/Users\/[^/]+\//gi, '~/app/');
-        s = s.replace(/\/(?:home|Users)\/[^/]+\//g, '~/app/');
-        // 2. Mask Emails
-        s = s.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[EMAIL]');
-        // 3. Mask IPv4
-        s = s.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[IP]');
-        // 4. Mask IBANs
-        s = s.replace(/\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b/g, '[IBAN_ANONYMIZED]');
-        // 5. Mask Passwords / Keys / Tokens
-        s = s.replace(/(password|master_password|secret|token|api_key|auth)=[^&\s]+/gi, '$1=***');
-        s = s.replace(/"(password|master_password|secret|token|api_key|auth)"\s*:\s*"[^"]+"/gi, '"$1": "***"');
-        return s;
-    },
+    sanitize: sanitizeReportText,
 
-    async generateMarkdownReport(userNote = '') {
+    async generateMarkdownReport(userNote = '', options: ReportNote = {}) {
         let backendDiag: Diagnostics = {};
         try {
             backendDiag = await API.get<Diagnostics>('/api/diagnostics/report');
@@ -173,7 +170,7 @@ export const errorReporter = {
         md += `**App Version:** \`v${sys.app_version || '1.0.84'}\`  \n`;
         md += `**Execution Mode:** \`${sys.execution_mode || 'Unknown'}\`  \n`;
         md += `**Operating System:** \`${sys.os_name || 'Unknown'} ${sys.os_release || ''} (${sys.architecture || ''})\`  \n`;
-        md += `**Runtimes:** \`Python ${sys.python_version || 'N/A'}\` | \`SQLite ${sys.sqlite_version || 'N/A'}\` | \`Browser: ${this.sanitize(userAgent)}\`  \n`;
+        md += `**Runtimes:** \`Python ${sys.python_version || 'N/A'}\` | \`SQLite ${sys.sqlite_version || 'N/A'}\` | \`Browser: ${userAgent}\`  \n`;
         md += `**UI Context:** Current View: \`${currentView}\` | Screen: \`${screenSize}\` | Active Profile: \`${activeProfile}\`  \n`;
 
         const feat = sys.features || {};
@@ -182,7 +179,7 @@ export const errorReporter = {
 
         if (userNote && userNote.trim()) {
             md += `#### 💬 User Description of the Issue\n`;
-            md += `> ${this.sanitize(userNote.trim()).replace(/\n/g, '\n> ')}\n\n`;
+            md += `> ${cleanNote(userNote, options).replace(/\n/g, '\n> ')}\n\n`;
         }
 
         // Recent Frontend Errors
@@ -243,7 +240,7 @@ export const errorReporter = {
                     statusBadge = 'ℹ️ Never synced';
                 }
 
-                md += `- **${c.label}** (\`${c.backend}\`): ${statusBadge} | Status: \`${c.last_sync_status || 'idle'}\` | Last sync: \`${c.last_sync_at || 'Never'}\`\n`;
+                md += `- **${c.backend}**: ${statusBadge} | Status: \`${c.last_sync_status || 'idle'}\` | Last sync: \`${c.last_sync_at || 'Never'}\`\n`;
                 if (c.last_error) {
                     md += `  > ⚠️ *Last Error:* \`${c.last_error}\`\n`;
                 }
@@ -285,14 +282,14 @@ export const errorReporter = {
             md += `\`\`\`\n\n`;
         }
 
-        md += `---\n*(Note: This report has been automatically sanitized to remove personal accounts, absolute paths, and financial transaction values)*\n`;
+        md += `---\n*(Note: amounts, account numbers, quoted labels, addresses and local paths are masked automatically)*\n`;
 
         return md;
     },
 
-    async copyReportToClipboard(userNote = '') {
+    async copyReportToClipboard(userNote = '', options: ReportNote = {}) {
         try {
-            const report = await this.generateMarkdownReport(userNote);
+            const report = await this.generateMarkdownReport(userNote, options);
             await copyReportText(report);
             const successMsg = window.i18n?.t('diag_copied_toast') || '📋 Rapport copié dans le presse-papier ! Vous pouvez le coller dans une Issue GitHub.';
             if (typeof showToast === 'function') {
@@ -310,10 +307,21 @@ export const errorReporter = {
         }
     },
 
-    async openGitHubIssue(userNote = '') {
+    async mailReport(userNote = '', options: ReportNote = {}) {
         try {
-            const report = await this.generateMarkdownReport(userNote);
-            const title = encodeURIComponent('[Bug Report] ' + (userNote ? userNote.substring(0, 50) : 'Incident report'));
+            const report = await this.generateMarkdownReport(userNote, options);
+            const how = await composeReportMail(report, cleanNote(userNote, options));
+            showToast(window.i18n.t('diag_mail_toast_' + how), 'info', 12000);
+        } catch (e) {
+            console.error('[Diagnostics] Échec de la préparation du mail :', e);
+            showToast(window.i18n.t('diag_mail_failed'), 'error', 12000);
+        }
+    },
+
+    async openGitHubIssue(userNote = '', options: ReportNote = {}) {
+        try {
+            const report = await this.generateMarkdownReport(userNote, options);
+            const title = encodeURIComponent('[Bug Report] ' + (cleanNote(userNote, options).substring(0, 50) || 'Incident report'));
             // GitHub refuse une adresse trop longue : le rapport complet reste disponible par « Copier »
             const maxBody = 6000;
             const body = encodeURIComponent(report.length > maxBody ? report.slice(0, maxBody) + '\n\n*(Report truncated: use "Copy" for the full report)*\n' : report);

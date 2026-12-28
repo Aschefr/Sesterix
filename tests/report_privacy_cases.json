@@ -1,0 +1,16 @@
+[
+ {"in": "Montant 1 234,56 € refusé", "out": "Montant [AMOUNT] refusé"},
+ {"in": "solde -12.50 EUR", "out": "solde [AMOUNT]"},
+ {"in": "Compte 'Livret Exemple' introuvable", "out": "Compte '***' introuvable"},
+ {"in": "Libellé « L'ATELIER » refusé", "out": "Libellé «***» refusé"},
+ {"in": "FR14 2004 1010 0505 0001 3M02 606 refusé", "out": "[IBAN_ANONYMIZED] refusé"},
+ {"in": "FR1420041010050500013M02606", "out": "[IBAN_ANONYMIZED]"},
+ {"in": "compte 00099887760.", "out": "compte [NUMBER]."},
+ {"in": "écrire à alice@example.org depuis 192.0.2.10", "out": "écrire à [EMAIL] depuis [IP]"},
+ {"in": "GET https://banque.example/espace/clients?session=abc", "out": "GET https://banque.example/[…]"},
+ {"in": "token=abcdef&x=1", "out": "token=***&x=1"},
+ {"in": "/home/alice/data/x.db", "out": "~/app/data/x.db"},
+ {"in": "Module requires python package \"exemple\" but not installed.", "out": "Module requires python package \"exemple\" but not installed."},
+ {"in": "25.0s (47 ops) sur 12 mois", "out": "25.0s (47 ops) sur 12 mois"},
+ {"in": "L'opération n'existe plus", "out": "L'opération n'existe plus"}
+]

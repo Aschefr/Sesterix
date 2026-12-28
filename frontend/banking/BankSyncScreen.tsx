@@ -20,6 +20,7 @@ export interface ConnectionsProps {
     mapping: (id: number) => void;
     remove: (id: number) => void;
     copy: (detail: string) => void;
+    mail: (detail: string) => void;
     issue: (detail: string) => void;
     diagnostics: () => void;
 }
@@ -63,6 +64,7 @@ export function ConnectionList(p: ConnectionsProps) {
                     <div className="bank-connection-diag-actions"><BankButton primary className="btn-diag-action" icon="📱" label={t('bank_sync_btn_validate_2fa')} onClick={() => p.sync(conn.id)} /></div></div>}
                 {level === 'error' && <div className="bank-connection-error-box"><div className="bank-connection-error-text"><LineIcon name="warning"/> {error}</div>
                     <div className="bank-connection-diag-actions">
+                        <BankButton className="btn-diag-action" icon={<LineIcon name="envelope-simple"/>} label={t('diag_btn_mail')} title={t('config_diag_mail_btn')} onClick={() => p.mail(diagnostic + ' - ' + error)} />
                         <BankButton className="btn-diag-action" icon="📋" label={t('diag_btn_copy')} title={t('diag_btn_copy_tooltip')} onClick={() => p.copy(diagnostic + ' - ' + error)} />
                         <BankButton className="btn-diag-action" icon="🐙" label={t('diag_btn_issue')} title={t('diag_btn_issue_tooltip')} onClick={() => p.issue(diagnostic)} />
                         <BankButton className="btn-diag-action" icon="⚙️" label={t('diag_btn_diag')} title={t('diag_btn_diag_tooltip')} onClick={p.diagnostics} /></div></div>}

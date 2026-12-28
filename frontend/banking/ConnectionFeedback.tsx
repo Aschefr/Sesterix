@@ -20,6 +20,7 @@ export function ConnectionError({message,report,close,retry,t}:ErrorProps & {t(k
         <div style={{color:'var(--text-main)',fontSize:12.5,lineHeight:1.4,marginBottom:retry ? 14 : 8}}>{message}</div>
         <div style={{display:'flex',gap:retry ? 8 : 6,flexWrap:'wrap',alignItems:'center',paddingTop:retry ? 10 : 6,borderTop:'1px dashed color-mix(in srgb, var(--danger) 20%, transparent)'}}>
             {retry && <button type="button" className="btn btn-primary" style={{fontSize:12,padding:'5px 12px',borderRadius:6,fontWeight:600}} onClick={retry}><LineIcon name="arrows-clockwise"/> {t('bank_sync_btn_retry')}</button>}
+            <button type="button" className="btn btn-secondary" style={secondary} onClick={() => void window.ErrorReporter?.mailReport(report+' - '+message)}><LineIcon name="envelope-simple"/> {t('config_diag_mail_btn')}</button>
             <button type="button" className="btn btn-secondary" style={secondary} title={t('bank_sync_btn_copy_report')} onClick={() => window.ErrorReporter?.copyReportToClipboard(report+' - '+message)}><LineIcon name="clipboard-text"/> {t('bank_sync_btn_copy_report')}</button>
             <button type="button" className="btn btn-secondary" style={secondary} title={t('bank_sync_btn_github_issue')} onClick={() => window.ErrorReporter?.openGitHubIssue(report)}> {t('bank_sync_btn_github_issue')}</button>
         </div>

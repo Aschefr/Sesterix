@@ -7,7 +7,7 @@ import { BankSyncScreen, type ConnectionsProps } from './BankSyncScreen';
 const services: ConnectionsProps = {
     connections: [], unlocked: false, t: key => (fr as Record<string, string>)[key] ?? key,
     add: fn(), importFile: fn(), sync: fn(), statement: fn(), mapping: fn(), remove: fn(),
-    copy: fn(), issue: fn(), diagnostics: fn(),
+    copy: fn(), mail: fn(), issue: fn(), diagnostics: fn(),
 };
 export default { title: 'Écrans/Synchronisation bancaire', component: BankSyncScreen, args: { services, syncAll: fn() } } satisfies Meta<typeof BankSyncScreen>;
 type Story = StoryObj<typeof BankSyncScreen>;

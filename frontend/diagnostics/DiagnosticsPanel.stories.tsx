@@ -6,7 +6,7 @@ import {DiagnosticsPanel,requestDiagnosticsFocus} from './DiagnosticsPanel';
 import {errorReporter} from './errorReporter';
 
 const t=(key:string) => (en as Record<string,string>)[key] ?? key;
-const actions={copyReport:fn(async (_note:string) => true),openGitHub:fn(async (_note:string) => {}),
+const actions={mailReport:fn(async (_note:string) => {}),copyReport:fn(async (_note:string) => true),openGitHub:fn(async (_note:string) => {}),
     refreshPreview:fn(async (note:string) => '## Report '+note),clearLogs:fn(async () => {})};
 export default {title:'Configuration/Diagnostics',component:DiagnosticsPanel,args:{actions},beforeEach() {
     const prev=window.i18n;window.i18n={...prev,t} as typeof prev;
@@ -26,6 +26,8 @@ export const ReportActions:StoryObj<typeof DiagnosticsPanel> = {
         await expect(actions.refreshPreview).toHaveBeenCalledTimes(3);
         await userEvent.click(canvas.getByText(en.config_diag_copy_btn));
         await expect(actions.copyReport).toHaveBeenCalledWith('Local & offline only');
+        await userEvent.click(canvas.getByRole('button',{name:en.config_diag_mail_btn}));
+        await expect(actions.mailReport).toHaveBeenCalledWith('Local & offline only');
         await userEvent.click(canvas.getByText(en.config_diag_github_btn));
         await expect(actions.openGitHub).toHaveBeenCalledWith('Local & offline only');
         await userEvent.click(canvas.getByText(en.config_diag_hide_preview));

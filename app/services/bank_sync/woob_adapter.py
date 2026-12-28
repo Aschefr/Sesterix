@@ -8,6 +8,7 @@ import importlib
 import logging
 import os
 import pathlib
+import re
 import sys
 import threading
 import time
@@ -422,28 +423,40 @@ CRAGR_CAISSES_CHOICES = {
 }
 
 
-def _inspect_module_fields(w: Woob, module_name: str) -> List[BackendConfigField]:
-    """Inspecte la configuration d'un module pour générer les champs du formulaire UI."""
+# Modules que Sesterix ne peut pas faire marcher : les trois premiers pilotent un navigateur (selenium), le dernier
+# déclare un composant et en utilise un autre du même nom. Les proposer mènerait toujours à une erreur.
+UNSUPPORTED_MODULES = frozenset({"americanexpress", "hsbchk", "sogecartenet", "apivie"})
+
+# Réponses à une demande de la banque (code reçu, captcha), jamais demandées à l'ajout de la connexion
+_ANSWER_FIELDS = frozenset({"resume", "request_information", "code", "email_code", "otp", "digital_key", "rotating_password", "captcha_response"})
+
+
+def _inspect_module_fields(w: Woob, module_name: str, strict: bool = False) -> List[BackendConfigField]:
+    """Inspecte la configuration d'un module pour générer les champs du formulaire UI.
+    strict : lever l'erreur au lieu de rendre des champs génériques, où il peut manquer une région ou une date."""
     fields = []
     try:
         mod = w.modules_loader.get_or_load_module(module_name)
         config = getattr(mod, "config", {})
         for key, val_obj in config.items():
-            if key in ["resume", "request_information", "code", "email_code", "otp", "digital_key", "rotating_password"]:
-                # Champs transient/2FA, non demandés au formulaire initial
+            val_type = type(val_obj).__name__.lower()
+            if key in _ANSWER_FIELDS or "transient" in val_type:
                 continue
 
-            val_type = type(val_obj).__name__.lower()
             field_type = "text"
-            if "password" in val_type or "password" in key.lower() or "secret" in key.lower() or "pin" in key.lower():
+            if getattr(val_obj, "masked", None) is False and key.lower() in ("login", "username"):
+                field_type = "text"
+            elif "password" in val_type or "password" in key.lower() or "secret" in key.lower() or "pin" in key.lower():
                 field_type = "password"
             elif "bool" in val_type:
                 field_type = "checkbox"
 
             choices_dict = None
-            if hasattr(val_obj, "choices") and val_obj.choices:
+            if field_type != "checkbox" and hasattr(val_obj, "choices") and val_obj.choices:
                 field_type = "select"
-                choices_dict = {str(k): str(v) for k, v in val_obj.choices.items()}
+                choices = val_obj.choices
+                choices_dict = {str(k): str(v) for k, v in (choices.items() if isinstance(choices, dict) else ((c, c) for c in choices))
+                                if "do not use" not in str(v).lower()}
             elif module_name == "cragr" and key == "website":
                 field_type = "select"
                 choices_dict = CRAGR_CAISSES_CHOICES
@@ -463,6 +476,8 @@ def _inspect_module_fields(w: Woob, module_name: str) -> List[BackendConfigField
                 default=default
             ))
     except Exception as e:
+        if strict:
+            raise
         logger.debug(f"[BankSync] Erreur inspection champs {module_name}: {e}")
         # Fallback générique si le module n'est pas encore installé
         fields = [
@@ -480,6 +495,22 @@ def _inspect_module_fields(w: Woob, module_name: str) -> List[BackendConfigField
             ))
 
     return fields
+
+
+def get_bank_backend(name: str) -> Optional[BankBackendInfo]:
+    """Une banque et les champs qu'elle demande vraiment. Son module est installé s'il manque : sans lui, le formulaire
+    ne connaît que l'identifiant et le mot de passe. None si la banque n'est pas dans la liste."""
+    bank = next((b for b in get_all_bank_backends() if b.name == name), None)
+    if bank is None:
+        return None
+    w = get_woob()
+    refresh_index_if_due(w)
+    try:
+        w.repositories.install(name)
+    except Exception as e:
+        # Déjà à jour, ou dépôt injoignable : le module présent suffit, sinon l'inspection le dira
+        logger.debug(f"[BankSync] Module install notice ({name}): {e}")
+    return bank.model_copy(update={"is_installed": True, "fields": _inspect_module_fields(w, name, strict=True)})
 
 
 def get_all_bank_backends(force_refresh: bool = False) -> List[BankBackendInfo]:
@@ -510,7 +541,7 @@ def get_all_bank_backends(force_refresh: bool = False) -> List[BankBackendInfo]:
     for name, info in mods_info.items():
         caps = getattr(info, "capabilities", []) or []
         cap_names = [c if isinstance(c, str) else getattr(c, "__name__", str(c)) for c in caps]
-        if not any("Bank" in c or "CapBank" in c for c in cap_names):
+        if name in UNSUPPORTED_MODULES or not any("Bank" in c or "CapBank" in c for c in cap_names):
             continue
 
         desc = getattr(info, "description", name) or name
@@ -642,6 +673,11 @@ def clean_error_message(e: Exception) -> str:
         elif exc_name == "FormNotFound":
             return "Formulaire d'authentification introuvable. Votre banque peut demander une action préalable sur son application mobile ou bloquer temporairement les accès automatisés."
         return f"Erreur de communication avec la banque ({exc_name})."
+
+    # 2 bis. Composant absent de cette installation
+    missing = re.search(r'requires python package "([^"]+)"|No module named \'([^\']+)\'', msg)
+    if missing:
+        return f"Cette banque ne peut pas être utilisée avec cette version de Sesterix : il manque un composant ({missing.group(1) or missing.group(2)})."
 
     # 3. Mot de passe incorrect
     if "BrowserIncorrectPassword" in msg or "bad login" in msg_lower or "identifiant ou mot de passe incorrect" in msg_lower:

@@ -101,6 +101,15 @@ function Invoke-SidecarSmokeTest {
     Start-Sleep -Milliseconds 500
     Remove-Item -Recurse -Force $dataDir -ErrorAction SilentlyContinue
 
+    if ($healthy) {
+        # Les banques, avec ce que contient ce moteur : un composant oublie ne se voit qu'a l'ajout de la banque
+        $env:OMNIBANK_DATA_DIR = $dataDir
+        try { & $Exe --check-bank-modules | ForEach-Object { Write-Host "  $_" } }
+        finally { if ($null -eq $previous) { Remove-Item Env:OMNIBANK_DATA_DIR -ErrorAction SilentlyContinue } else { $env:OMNIBANK_DATA_DIR = $previous } }
+        if ($LASTEXITCODE -ne 0) { $healthy = $false; $reason = "des banques ne se chargent pas (liste ci-dessus)" }
+        Remove-Item -Recurse -Force $dataDir -ErrorAction SilentlyContinue
+    }
+
     if (-not $healthy) {
         Write-Host "ERREUR : smoke test du backend en echec : $reason." -ForegroundColor Red
         if (Test-Path $StderrLog) {

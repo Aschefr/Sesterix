@@ -7,10 +7,14 @@ COPY requirements.txt .
 COPY package.json .
 COPY latest.json .
 
-# Installer les dependances, avec les correctifs de securite Debian publies depuis l'image de base
+# Installer les dependances, avec les correctifs de securite Debian publies depuis l'image de base.
+# chompjs (modules bancaires) n'existe tout pret que pour amd64 : ailleurs il est compile, puis le compilateur est retire
 RUN apt-get update && apt-get upgrade -y && apt-get install -y nginx gpgv && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir --upgrade pip setuptools wheel \
-    && pip install --no-cache-dir -r requirements.txt
+    && if [ "$(dpkg --print-architecture)" = amd64 ]; then pip install --no-cache-dir -r requirements.txt; else \
+        apt-get update && apt-get install -y --no-install-recommends gcc g++ libc6-dev \
+        && pip install --no-cache-dir -r requirements.txt \
+        && apt-get purge -y gcc g++ libc6-dev && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*; fi
 
 # Compte sans privileges du moteur (uvicorn) ; PUID/PGID peuvent changer ses identifiants au demarrage
 RUN useradd --uid 1000 --user-group --create-home --home-dir /home/sesterix --shell /usr/sbin/nologin sesterix

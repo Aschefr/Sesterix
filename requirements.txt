@@ -16,3 +16,10 @@ openpyxl==3.1.5
 cryptography==50.0.2
 segno==1.6.6
 woob==3.7
+# Composants demandés par des modules bancaires woob, qui ne les installent pas eux-mêmes : Banque Populaire, Caisse
+# d'Épargne, Crédit Coopératif et BTP Banque (python-jose, chompjs), Société Générale (schwifty), Nef, HSBC et Esalia
+# (pycryptodomex). Liste contrôlée par run_server.py --check-bank-modules.
+python-jose==3.5.0
+chompjs==1.4.1
+schwifty==2026.11.4
+pycryptodomex==3.24.2

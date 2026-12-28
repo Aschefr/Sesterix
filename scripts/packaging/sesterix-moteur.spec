@@ -2,7 +2,7 @@
 import json
 import os
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_data_files
+from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_data_files, copy_metadata
 from PyInstaller.utils.win32.versioninfo import (
     FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo,
 )
@@ -34,6 +34,17 @@ yaml_datas, yaml_binaries, yaml_hiddenimports = collect_all('yaml')
 unidecode_datas, unidecode_binaries, unidecode_hiddenimports = collect_all('unidecode')
 lxml_datas, lxml_binaries, lxml_hiddenimports = collect_all('lxml')
 
+# Composants des modules bancaires, téléchargés après l'installation : PyInstaller ne peut pas les deviner. Woob lit aussi
+# leur fiche d'installation (copy_metadata) avant de charger une banque.
+bank_datas, bank_binaries, bank_hiddenimports = [], [], []
+for _package in ('jose', 'chompjs', 'schwifty', 'Cryptodome'):
+    _d, _b, _h = collect_all(_package, filter_submodules=lambda name: '.SelfTest' not in name)
+    bank_datas += _d
+    bank_binaries += _b
+    bank_hiddenimports += _h
+for _dist in ('python-jose', 'chompjs', 'schwifty', 'pycryptodomex'):
+    bank_datas += copy_metadata(_dist)
+
 datas = [
     ('../../static', 'static'),
     ('../../CHANGELOG.md', '.'),
@@ -42,7 +53,7 @@ datas = [
     ('../../app/services/simulator_presets.json', 'app/services'),
     ('../../app/knowledge', 'app/knowledge'),
     ('../../docker/woob-keyring', 'woob-keyring'),
-] + woob_datas + pycountry_datas + html2text_datas + yaml_datas + unidecode_datas + lxml_datas
+] + woob_datas + pycountry_datas + html2text_datas + yaml_datas + unidecode_datas + lxml_datas + bank_datas
 
 hiddenimports = list(set(
     woob_hiddenimports
@@ -51,6 +62,7 @@ hiddenimports = list(set(
     + yaml_hiddenimports
     + unidecode_hiddenimports
     + lxml_hiddenimports
+    + bank_hiddenimports
     + [
         'woob.capabilities.bank',
         'woob.capabilities.bank.base',
@@ -84,7 +96,7 @@ hiddenimports = list(set(
 a = Analysis(
     ['../../run_server.py'],
     pathex=[],
-    binaries=woob_binaries + pycountry_binaries + html2text_binaries + yaml_binaries + unidecode_binaries + lxml_binaries,
+    binaries=woob_binaries + pycountry_binaries + html2text_binaries + yaml_binaries + unidecode_binaries + lxml_binaries + bank_binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

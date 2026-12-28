@@ -80,6 +80,7 @@ class DiagnosticLogHandler(logging.Handler):
 
 def sanitize_text(text: str) -> str:
     """
+    Same rules as frontend/diagnostics/sanitize.ts: tests/report_privacy_cases.json is checked on both sides.
     Sanitizes sensitive information from text:
     - Replaces user home directories (e.g. C:\\Users\\Name or /home/name) with ~/app/
     - Masks potential emails with [EMAIL]
@@ -118,7 +119,7 @@ def sanitize_text(text: str) -> str:
 
     # 4. Mask IBANs
     sanitized = re.sub(r'\b[A-Z]{2}\d{2}(?:[ \u00a0]?[A-Z0-9]{4}){2,7}(?:[ \u00a0]?[A-Z0-9]{1,4})?\b', r'[IBAN_ANONYMIZED]', sanitized)
-    sanitized = re.sub(r'(?<![\w.])\d{8,}(?![\w.])', r'[NUMBER]', sanitized)
+    sanitized = re.sub(r'(?<![\w.])\d{8,}(?!\w|\.\d)', r'[NUMBER]', sanitized)
 
     # Amounts in euros (simulator, statement logs): "4321.09 €", "-1 250,75 €", "12.50 EUR"
     sanitized = re.sub(r'-?\d(?:[\d \u00a0\u202f]{0,30}\d)?(?:[.,]\d+)?[ \u00a0\u202f]?(?:€|EUR\b)', r'[AMOUNT]', sanitized)

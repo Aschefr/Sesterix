@@ -31,6 +31,7 @@ from app.services.bank_sync_service import (
     clean_error_message,
     deliver_2fa_response,
     get_all_bank_backends,
+    get_bank_backend,
     register_2fa_session,
     unregister_2fa_session,
 )
@@ -60,6 +61,21 @@ def get_active_sync_status(profile_id: Optional[str] = None):
 def get_backends(force_refresh: bool = False):
     """Retourne la liste complète des backends bancaires disponibles (96+) et leurs champs de configuration."""
     return get_all_bank_backends(force_refresh=force_refresh)
+
+
+@router.get("/backends/{name}", response_model=BankBackendInfo)
+def get_backend(name: str):
+    """Retourne une banque avec les champs exacts de son formulaire (région, date de naissance…)."""
+    try:
+        bank = get_bank_backend(name)
+    except Exception as e:
+        logger.warning(f"[BankSync] Champs de '{name}' indisponibles : {e}")
+        if "python package" in str(e) or "No module named" in str(e):
+            raise HTTPException(status_code=501, detail=clean_error_message(e))
+        raise HTTPException(status_code=503, detail="Le formulaire de cette banque n'a pas pu être chargé. Vérifiez la connexion à Internet, puis réessayez.")
+    if bank is None:
+        raise HTTPException(status_code=404, detail="Banque inconnue.")
+    return bank
 
 
 @router.get("/connections", response_model=List[BankConnectionOut])

@@ -84,6 +84,7 @@ export const bankConnections = controllerMethods<ConnectionHost & typeof bankDia
             sync: id => this.promptAndSync(id), statement: id => this.openLastStatementModal(id),
             mapping: id => this.openMappingModal(id), remove: id => this.deleteConnection(id),
             copy: detail => window.ErrorReporter?.copyReportToClipboard(detail),
+            mail: detail => void window.ErrorReporter?.mailReport(detail),
             issue: detail => window.ErrorReporter?.openGitHubIssue(detail),
             diagnostics: () => window.app.navigateToDiagnostics(),
         };
@@ -108,6 +109,7 @@ export const bankConnections = controllerMethods<ConnectionHost & typeof bankDia
         addConnectionDialog.current?.open({
             loadBanks: async () => { await this.loadBackends(); return this.backends; },
             banks: this.backends,
+            loadFields: name => API.get<Backend>('/api/bank-sync/backends/' + encodeURIComponent(name)),
             unlocked: !!this.vaultStatus?.is_unlocked,
             existing: !!this.connections.length,
             days: this.vaultStatus?.remaining_days || 0,
