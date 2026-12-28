@@ -176,6 +176,7 @@ def detect_candidate_recurring_expenses(
     for tpl in active_templates:
         clean_desc = get_clean_merchant(tpl.description)
         active_tpl_signatures.add((clean_desc, round(float(tpl.amount or 0.0), 2)))
+    template_ids = {tpl_id for (tpl_id,) in db.query(RecurrenceTemplate.id)}
 
     # Déterminer le début du cycle de paie en cours (1 mois avant next_pay_date)
     cycle_start_date = next_pay_date - relativedelta(months=1)
@@ -197,6 +198,10 @@ def detect_candidate_recurring_expenses(
     candidates: List[Dict[str, Any]] = []
 
     for (clean_merchant, amt), group_txs in grouped.items():
+        # Dernière opération rangée dans une récurrence : elle décide seule de la suite. Ouverte, ses échéances sont
+        # déjà déduites ; close (dernière mensualité payée, abonnement arrêté), plus rien n'est attendu.
+        if group_txs[-1].recurrence_id in template_ids:
+            continue
         # Ignorer si un template actif existe déjà pour ce montant et ce marchand
         if (clean_merchant, amt) in active_tpl_signatures:
             continue

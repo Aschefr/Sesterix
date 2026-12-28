@@ -431,3 +431,29 @@ def test_autopilot_benchmark_end_to_end_4_months(test_db):
         Transaction.date_operation >= date(2026, 12, 1)
     ).all()
     assert len(dec_alma) == 0, "Aucune transaction Alma ne doit exister au Mois 4"
+
+
+@pytest.mark.parametrize("closed,current_amount", [(True, 80.0), (False, 85.0)])
+def test_operations_of_a_recurrence_are_not_anticipated_a_second_time(test_db, closed, current_amount):
+    """Récurrence terminée (dernière mensualité un peu différente) ou prix changé : l'ancien montant n'est plus
+    attendu. Sans récurrence, la même série reste anticipée."""
+    from app.services import stats_cache
+    acc = Account(name="Courant", type="Compte courant", initial_balance=1000.0)
+    tpl = RecurrenceTemplate(description="Cuisine en 4 fois", amount=current_amount, type="expense_fixed", category="Maison",
+                             frequency="Monthly", day_of_month=10, is_closed=closed, max_occurrences=4 if closed else None)
+    test_db.add_all([acc, tpl])
+    test_db.commit()
+    tpl.from_account_id = acc.id
+    txs = [Transaction(date_saisie=day, date_operation=day, reconciliation_date=day, amount=amount, description="Cuisine en 4 fois",
+                       type="expense_fixed", from_account_id=acc.id, recurrence_id=tpl.id)
+           for day, amount in ((date(2026, 8, 10), 80.0), (date(2026, 9, 10), 80.0), (date(2026, 10, 10), 80.0), (date(2026, 11, 10), 81.0))]
+    test_db.add_all(txs)
+    test_db.commit()
+    stats_cache.invalidate()
+    assert detect_candidate_recurring_expenses(test_db, acc.id, date(2026, 11, 20), date(2026, 11, 28)) == []
+    for tx in txs:
+        tx.recurrence_id = None
+    test_db.delete(tpl)
+    test_db.commit()
+    stats_cache.invalidate()
+    assert [c["amount"] for c in detect_candidate_recurring_expenses(test_db, acc.id, date(2026, 11, 20), date(2026, 11, 28))] == [80.0]

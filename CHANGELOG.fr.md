@@ -24,6 +24,7 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Noms des opérations : sans IA, un retrait d'espèces est reconnu quel que soit le distributeur et reprend le nom et la catégorie déjà choisis pour les autres retraits. Un chèque émis est nommé d'après son numéro
 - Relier un achat : une capture sans aucune date, avec plusieurs colis, ne provoque plus d'erreur. L'achat est alors cherché sur son montant exact dans les 30 derniers jours
 - Catégories : supprimer une catégorie en versant ses opérations dans une autre fonctionne aussi quand un même budget suit les deux, et la catégorie supprimée ne revient plus au relevé suivant
+- Reste à vivre : une récurrence terminée (dernière mensualité payée) n'est plus déduite comme si une nouvelle mensualité allait arriver
 
 ## [1.23.3] - 2026-12-22
 

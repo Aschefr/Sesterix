@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - Transaction names: without AI, a cash withdrawal is recognised whatever the ATM, and takes the name and category already chosen for the other withdrawals. A cheque you wrote is named after its number
 - Link a purchase: a capture without any date and with several parcels no longer fails. The purchase is then searched by its exact amount over the last 30 days
 - Categories: deleting a category while moving its transactions to another one also works when one budget follows both, and the deleted category no longer comes back with the next statement
+- Left to spend: a finished recurring operation (last instalment paid) is no longer deducted as if another instalment were coming
 
 ## [1.23.3] - 2026-12-22
 
