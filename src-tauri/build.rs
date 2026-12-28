@@ -5,7 +5,7 @@ fn main() {
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(&[
                 "get_app_version", "hello_status", "hello_enable", "hello_unlock", "hello_disable",
-                "set_ui_language", "autostart_status", "autostart_set",
+                "set_ui_language", "autostart_status", "autostart_set", "report_mail",
             ])),
     )
     .expect("failed to run tauri-build");

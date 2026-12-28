@@ -23,6 +23,7 @@ from app.schemas.bank_sync_schemas import (
     BackendConfigField,
     BankBackendInfo,
 )
+from app.services.bank_sync.virtual_keyboard import install as install_digit_reading
 from app.services.bank_sync.woob_trust import (
     index_path,
     install_woob_guards,
@@ -53,6 +54,7 @@ def get_woob() -> Woob:
     global _WOOB_INSTANCE
     with _WOOB_LOCK:
         if _WOOB_INSTANCE is None:
+            install_digit_reading()
             _WOOB_INSTANCE = Woob()
         w = _WOOB_INSTANCE
     if not w.repositories.repositories:
@@ -655,6 +657,10 @@ def clean_error_message(e: Exception) -> str:
         if "crédit agricole" in msg_lower or "cragr" in msg_lower:
             return "Interruption temporaire du service bancaire : les serveurs du Crédit Agricole semblent actuellement indisponibles ou en cours de maintenance. Veuillez réessayer plus tard."
         return "Interruption temporaire du service bancaire : le serveur de votre banque est actuellement indisponible ou en maintenance. Veuillez réessayer plus tard."
+
+    if exc_name == "VirtKeyboardError":
+        return ("Le clavier virtuel de la banque n'a pas été reconnu : son affichage a sans doute changé. Rien n'a été "
+                "envoyé à la banque. Une mise à jour de Sesterix est nécessaire ; le rapport peut être envoyé par mail.")
 
     # 2. Cas de message vide ou générique
     if not msg or msg in ("{}", "''", '""', "None"):

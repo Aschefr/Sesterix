@@ -3,6 +3,7 @@
 mod app_dirs;
 mod tray;
 mod update_flow;
+mod report_mail;
 mod windows_hello;
 
 use tauri::Manager;
@@ -336,6 +337,7 @@ fn main() {
             windows_hello::hello_enable,
             windows_hello::hello_unlock,
             windows_hello::hello_disable,
+            report_mail::report_mail,
         ])
 
         .setup(move |app| {

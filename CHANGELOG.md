@@ -17,8 +17,8 @@ All notable changes to this project will be documented in this file.
 - Excel statements: a workbook too large to be a statement is refused with a clear message instead of blocking the server
 - Shared folder: a custom folder must be new, empty or already used by Sesterix, so that other files are never touched
 - Private mode: amounts are now blurred everywhere, including in the setup wizard, when linking a bank, when importing and reviewing a statement, in the simulator, the history, the notifications and the assistant's replies. The setup wizard has its own button to turn it on from the first screen. A report printed or exported to PDF no longer has blurred charts
-- Banks: Banque Populaire, Caisse d'Épargne, Société Générale, Crédit Coopératif, BTP Banque, Nef, HSBC Épargne Entreprise, Esalia and Suravenir can now be added. The form asks right away for what the bank requires (region, date of birth) instead of failing afterwards. Four modules that cannot work are no longer offered
-- Incident report: it can be sent by email, from Settings or from a bank error. The message opens in the mail app, nothing is sent on its own. Amounts, account numbers and quoted labels are now also masked in the part of the report that comes from the browser
+- Banks: Banque Populaire, Caisse d'Épargne, Société Générale, Crédit Coopératif, BTP Banque, Nef, HSBC Épargne Entreprise, Esalia and Suravenir can now be added. The form asks right away for what the bank requires (region, date of birth) instead of failing afterwards. The on-screen keypad of Banque Populaire and Caisse d'Épargne is recognised again. Four modules that cannot work are no longer offered
+- Incident report: it can be sent by email, from Settings or from a bank error. The message opens in the mail app, nothing is sent on its own. The report is already attached with Thunderbird on Windows and in the Android app; elsewhere it is copied, to be pasted into the message. Amounts, account numbers and quoted labels are now also masked in the part of the report that comes from the browser
 
 ## [1.23.3] - 2026-12-22
 

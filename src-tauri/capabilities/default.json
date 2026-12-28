@@ -15,7 +15,8 @@
     "allow-hello-disable",
     "allow-set-ui-language",
     "allow-autostart-status",
-    "allow-autostart-set"
+    "allow-autostart-set",
+    "allow-report-mail"
   ],
   "remote": {
     "urls": [

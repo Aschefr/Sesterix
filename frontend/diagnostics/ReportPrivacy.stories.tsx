@@ -65,3 +65,31 @@ export const MailOpensEvenWhenCopyIsRefused: StoryObj = {
         } finally { window.API = previous.api; window.i18n = previous.i18n; click.mockRestore(); copy.mockRestore(); fallback.mockRestore(); }
     },
 };
+
+/** Appli Windows : rapport joint par Thunderbird ; sinon le lien de mail et la copie. */
+export const WindowsAttachesTheReport: StoryObj = {
+    play: async () => {
+        const previous = {api:window.API, i18n:window.i18n, tauri:window.__TAURI_INTERNALS__};
+        const calls: string[] = [];
+        let accepted: unknown = true;
+        window.API = {...window.API, isAndroidApp:() => false} as typeof window.API;
+        window.i18n = {...window.i18n, t:(key: string) => key} as typeof window.i18n;
+        window.__TAURI_INTERNALS__ = {invoke:async (command: string, args: Record<string, unknown>) => {
+            calls.push(command);
+            if (command !== 'report_mail') return null;
+            await expect(args.report).toBe(REPORT);
+            if (accepted instanceof Error) throw accepted;
+            return accepted;
+        }} as unknown as typeof window.__TAURI_INTERNALS__;
+        const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+        try {
+            await expect(await composeReportMail(REPORT, 'Exemple')).toBe('attached');
+            await expect(calls).toEqual(['report_mail']);
+            for (accepted of [false, new Error('commande absente')]) {
+                calls.length = 0;
+                await expect(await composeReportMail(REPORT, 'Exemple')).toBe('copied');
+                await expect(calls).toEqual(['report_mail', 'plugin:shell|open']);
+            }
+        } finally { window.API = previous.api; window.i18n = previous.i18n; window.__TAURI_INTERNALS__ = previous.tauri; copy.mockRestore(); }
+    },
+};

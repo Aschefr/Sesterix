@@ -9,6 +9,7 @@ from typing import List, Tuple
 from woob.core import Woob
 from woob.core.repositories import PrintProgress
 
+from app.services.bank_sync.virtual_keyboard import DIGITS, digit_png, read_digits
 from app.services.bank_sync.woob_adapter import UNSUPPORTED_MODULES, _inspect_module_fields
 
 
@@ -30,4 +31,6 @@ def check_bank_modules() -> Tuple[int, List[str]]:
                 _inspect_module_fields(w, name, strict=True)
             except Exception as e:
                 failures.append(f"{name} : {e}")
+        if read_digits({digit: digit_png(digit) for digit in DIGITS}) != {digit: digit for digit in DIGITS}:
+            failures.append("clavier virtuel : chiffres non reconnus")
         return len(names), failures

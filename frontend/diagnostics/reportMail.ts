@@ -29,7 +29,7 @@ export function mailLink(report: string, note: string, ending: string) {
 }
 
 /** Prépare le message dans la messagerie de la personne : rien ne part sans elle.
- *  « attached » : rapport joint (appli Android). « copied » : un lien de mail ne peut rien joindre, le rapport est copié et se colle dans le message.
+ *  « attached » : rapport joint (appli Android, Thunderbird sous Windows). « copied » : un lien de mail ne peut rien joindre, le rapport est copié et se colle dans le message.
  *  « opened » : la copie a été refusée. */
 export async function composeReportMail(report: string, note: string): Promise<'attached' | 'copied' | 'opened'> {
     const t = (key: string) => window.i18n.t(key);
@@ -39,10 +39,16 @@ export async function composeReportMail(report: string, note: string): Promise<'
         await ReportMail.compose({to: REPORT_ADDRESS, subject, body, fileName: `sesterix-rapport-${day}.txt`, report});
         return 'attached';
     }
+    const tauri = window.__TAURI_INTERNALS__;
+    if (tauri) {
+        // Appli Windows : rapport joint quand la messagerie l'accepte (Thunderbird)
+        const attached = await tauri.invoke('report_mail', {...mailDraft(report, note, t('diag_mail_attached')), report}).catch(() => false);
+        if (attached === true) return 'attached';
+    }
     // Un navigateur peut refuser la copie : le message s'ouvre quand même et dit où prendre le rapport
     const copied = await copyReportText(report).then(() => true, () => false);
     const url = mailLink(report, note, t(copied ? 'diag_mail_paste' : 'diag_mail_paste_later'));
-    if (window.__TAURI_INTERNALS__) await window.__TAURI_INTERNALS__.invoke('plugin:shell|open', {path: url});
+    if (tauri) await tauri.invoke('plugin:shell|open', {path: url});
     else {
         const link = document.createElement('a');
         link.href = url;

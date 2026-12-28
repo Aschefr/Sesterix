@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-mail"
+description = "Enables the report_mail command without any pre-configured scope."
+commands.allow = ["report_mail"]
+
+[[permission]]
+identifier = "deny-report-mail"
+description = "Denies the report_mail command without any pre-configured scope."
+commands.deny = ["report_mail"]
