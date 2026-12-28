@@ -271,7 +271,6 @@ STRONG_CATEGORIES: List[Tuple[str, Tuple[str, ...], Tuple[str, ...]]] = [
      ("carburant", "essence", "gazole")),
     ("Péages et parking", ("peage", "peages", "autoroute", "autoroutes", "aprr", "sanef", "fulli", "ulys", "bip go"),
      ("peage", "autoroute")),
-    ("Retraits", ("retrait dab", "retrait especes", "dab"), ("retrait", "especes")),
     ("Impôts", ("dgfip", "finances publiques", "direction generale des finances", "tresor public"),
      ("impot", "taxe", "fiscal")),
 ]
@@ -285,6 +284,9 @@ def strong_category_for(db: Session, text: str, tx_type: Optional[str] = None) -
     raw_clean = _clean_token_str(text)
     if not raw_clean:
         return None
+    from .bank_movements import is_cash_withdrawal, withdrawal_names
+    if is_cash_withdrawal(text, tx_type):
+        return withdrawal_names(db)[1:]
     tokens = set(raw_clean.split())
     padded = f" {raw_clean} "
     for name, triggers, user_words in STRONG_CATEGORIES:

@@ -559,6 +559,11 @@ class AutopilotReviewItem(BaseModel):
     created_at: Optional[str] = None
     candidate_forecasts: List[Dict[str, Any]] = []
     ai_pending: bool = False  # l'IA est en train de compléter cette opération
+    similar_key: Optional[str] = None  # commune aux opérations semblables, regroupées à l'écran
+
+
+class AutopilotReviewManyRequest(BaseModel):
+    ids: List[int] = Field(..., max_length=5000)
 
 
 class AutopilotReviewUpdateRequest(BaseModel):

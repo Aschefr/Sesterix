@@ -21,6 +21,9 @@ type Confirmation = Common & {
     focusOnOpen?: boolean;
     /** Longue revue (listes, choix) : page entière sur téléphone, avec ✕ et barre de boutons en bas. */
     page?: boolean;
+    /** Rouge par défaut ; « primary » quand rien n'est supprimé. */
+    tone?: 'primary';
+    okDisabled?: boolean;
     finish(value: boolean): void;
 };
 type Dialog = Prompt | Confirmation;
@@ -85,7 +88,7 @@ export function InlineDialog({dialog, open}: {dialog: Dialog; open: boolean}) {
                     onClick={() => dialog.kind === 'prompt' ? dialog.finish(null) : dialog.finish(false)}>
                     {dialog.cancelLabel}
                 </button>}
-                <button id={prefix + 'Ok'} className={prompt ? 'btn btn-primary' : 'btn btn-danger'} disabled={!prompt && !!dialog.busy} onClick={accept}>
+                <button id={prefix + 'Ok'} className={dialog.kind === 'prompt' || dialog.tone === 'primary' ? 'btn btn-primary' : 'btn btn-danger'} disabled={dialog.kind !== 'prompt' && (!!dialog.busy || !!dialog.okDisabled)} onClick={accept}>
                     {dialog.okLabel}
                 </button>
             </div>

@@ -4,6 +4,7 @@ import type {LedgerTransaction} from '../transactions/TransactionRow';
 import {decisionTransactionId,notifyDecisionChanges,type Decision} from './feed';
 import {overridePanel,type OverrideSession,type OverrideValues} from './OverridePanel';
 import type {ReviewItem} from './ReviewQueue';
+import {proposeSimilar} from './SimilarDialog';
 
 interface Host {
     linkReviewItem(txId:number,forecastId:number):Promise<void>;
@@ -65,6 +66,8 @@ async function saveOverride(host:Host, target:OverrideTarget, values:OverrideVal
     } finally {
         notifyDecisionChanges();
     }
+    if (!forecastId) void proposeSimilar(review ? target.id
+        : decisionTransactionId(host._decisions?.find(decision => decision.id === target.id)));
     return true;
 }
 

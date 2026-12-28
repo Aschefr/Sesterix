@@ -17,6 +17,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.models import BankLabelMapping, Transaction
+from .bank_movements import is_cash_withdrawal
 from .gateway import gateway_of_label
 from .normalization import _GENERIC_TOKENS, _tokenize, is_multi_category_merchant, normalize_raw_label
 
@@ -47,6 +48,7 @@ class KnownName:
     # Dernière opération validée par l'utilisateur : (nom entier, catégorie). Sert à reconnaître une prévision
     confirmed: Optional[Tuple[str, Optional[str]]]
     trusted: bool = False           # la plus récente ne doit rien à l'Auto-Pilote : saisie, importée ou validée à la main
+    cash: bool = False              # retraits : la ville du distributeur ne nomme pas un commerçant
     operation_ids: List[int] = field(default_factory=list)
     tokens: set = field(default_factory=set)
     sig: set = field(default_factory=set)
@@ -169,6 +171,7 @@ def _known_name(key: Tuple[str, Optional[bool]], ops: List[Any]) -> KnownName:
         amounts=(min(amounts), max(amounts)),
         confirmed=(checked.description.strip(), checked.category) if checked else None,
         trusted=_not_automatic(ops[0]),
+        cash=income is False and is_cash_withdrawal(ops[0].raw_description),
         operation_ids=[o.id for o in ops], tokens=tokens, sig=tokens - _GENERIC_TOKENS,
     )
 

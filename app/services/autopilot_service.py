@@ -2984,6 +2984,10 @@ def get_review_queue(db: Session, profile_id: Optional[str] = None) -> List[Dict
     from app.services.autopilot_followup import undone_forecast_ids_by_line
     refused = undone_forecast_ids_by_line(db, [t.csv_id for t in txs])
 
+    from app.services.similar_operations import key_of
+    from app.services.smart_label.places import place_words
+    places = place_words(db)
+
     results = []
     for t in txs:
         acc_id = t.from_account_id or t.to_account_id
@@ -3011,7 +3015,10 @@ def get_review_queue(db: Session, profile_id: Optional[str] = None) -> List[Dict
             "confidence_score": t.confidence_score,
             "created_at": t.created_at.isoformat() if t.created_at else None,
             "candidate_forecasts": candidates,
-            "ai_pending": t.id in ai_pending
+            "ai_pending": t.id in ai_pending,
+            # Une opération à relier à une prévision garde sa propre ligne
+            "similar_key": None if candidates or t.id in unlink_by_tx or t.reconciliation_date is None
+            else key_of(t, places),
         })
     return results
 
@@ -3447,6 +3454,43 @@ def validate_review_transaction(
     return {"success": True, "id": tx.id}
 
 
+def mark_decisions_corrected(db: Session, tx: Transaction, before_snap: Dict[str, Any]) -> None:
+    """Le journal de l'Auto-Pilote retient que l'utilisateur a corrigé `tx`, et ce qu'elle était avant."""
+    dlogs = db.query(AutopilotDecisionLog).filter(
+        AutopilotDecisionLog.entity_type == "transaction",
+        AutopilotDecisionLog.entity_id == tx.id,
+        AutopilotDecisionLog.is_undone == False,
+        AutopilotDecisionLog.action.in_(list(_VALIDATED_ACTION))
+    ).order_by(AutopilotDecisionLog.id.desc()).all()
+    for dlog in dlogs:
+        dlog.action = _VALIDATED_ACTION[dlog.action]
+        dlog.confidence_score = 100.0
+        dlog_snap = {}
+        if dlog.raw_snapshot:
+            try:
+                dlog_snap = json.loads(dlog.raw_snapshot)
+            except Exception:
+                pass
+        orig_cat = before_snap.get("category")
+        orig_desc = before_snap.get("description")
+        orig_amt = before_snap.get("amount")
+        dlog_snap["user_override"] = {
+            "is_overridden": True,
+            "original_category": orig_cat,
+            "new_category": tx.category,
+            "category_changed": bool(orig_cat != tx.category),
+            "original_description": orig_desc,
+            "new_description": tx.description,
+            "description_changed": bool(orig_desc != tx.description),
+            "original_amount": orig_amt,
+            "new_amount": tx.amount,
+            "amount_changed": bool(orig_amt is not None and abs(float(orig_amt) - float(tx.amount)) > 0.001),
+            "original_reason": dlog_snap.get("decision_reason"),
+            "overridden_at": datetime.utcnow().isoformat()
+        }
+        dlog.raw_snapshot = json.dumps(dlog_snap)
+
+
 @grouped_action
 def update_review_transaction(
     db: Session,
@@ -3469,7 +3513,7 @@ def update_review_transaction(
             profile_id=profile_id
         )
 
-    from app.models import Transaction, AutopilotDecisionLog
+    from app.models import Transaction
     from app.services.history_service import record_action, snapshot_entity
     from app.services.smart_label_service import ensure_category_exists
 
@@ -3509,39 +3553,7 @@ def update_review_transaction(
     db.flush()
     after_snap = snapshot_entity(tx)
 
-    dlogs = db.query(AutopilotDecisionLog).filter(
-        AutopilotDecisionLog.entity_type == "transaction",
-        AutopilotDecisionLog.entity_id == tx.id,
-        AutopilotDecisionLog.is_undone == False,
-        AutopilotDecisionLog.action.in_(list(_VALIDATED_ACTION))
-    ).order_by(AutopilotDecisionLog.id.desc()).all()
-    for dlog in dlogs:
-        dlog.action = _VALIDATED_ACTION[dlog.action]
-        dlog.confidence_score = 100.0
-        dlog_snap = {}
-        if dlog.raw_snapshot:
-            try:
-                dlog_snap = json.loads(dlog.raw_snapshot)
-            except Exception:
-                pass
-        orig_cat = before_snap.get("category")
-        orig_desc = before_snap.get("description")
-        orig_amt = before_snap.get("amount")
-        dlog_snap["user_override"] = {
-            "is_overridden": True,
-            "original_category": orig_cat,
-            "new_category": tx.category,
-            "category_changed": bool(orig_cat != tx.category),
-            "original_description": orig_desc,
-            "new_description": tx.description,
-            "description_changed": bool(orig_desc != tx.description),
-            "original_amount": orig_amt,
-            "new_amount": tx.amount,
-            "amount_changed": bool(orig_amt is not None and abs(float(orig_amt) - float(tx.amount)) > 0.001),
-            "original_reason": dlog_snap.get("decision_reason"),
-            "overridden_at": datetime.utcnow().isoformat()
-        }
-        dlog.raw_snapshot = json.dumps(dlog_snap)
+    mark_decisions_corrected(db, tx, before_snap)
 
     record_action(
         db,

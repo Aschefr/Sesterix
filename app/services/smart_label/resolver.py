@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models import BankLabelMapping, Category, Transaction
 from .ai_guard import validate_ai_suggested_name
+from .bank_movements import is_cash_withdrawal, withdrawal_names
 from .categories import (
     count_real_categories,
     is_fallback_category,
@@ -140,7 +141,8 @@ def resolve_smart_label(
             auto_fallback_category=auto_fallback_category,
         )[raw_str]
     exact_rule = db.query(BankLabelMapping).filter(BankLabelMapping.raw_pattern == pattern).first()
-    if known and known["match_score"] >= 1.0:
+    is_cash = is_cash_withdrawal(raw_str, tx_type)
+    if known and known["match_score"] >= 1.0 and not (is_cash and known.get("is_provisional")):
         return _backed_by_rule(known, exact_rule)
     named = carried_labels(db, tx_type)
     if exact_rule and not _still_useful(exact_rule, named):
@@ -236,6 +238,13 @@ def resolve_smart_label(
             "is_provisional": is_provisional,
             "is_multi_category": False
         }
+
+    # Retrait d'espèces : même traitement que par lot
+    if is_cash:
+        return resolve_smart_labels_batch(
+            db, [raw_str], use_ai_fallback=False, tx_types={raw_str: tx_type} if tx_type else None,
+            auto_fallback_category=auto_fallback_category,
+        )[raw_str]
 
     # 1.2 Match partiel sur l'ensemble des règles
     all_rules = [r for r in db.query(BankLabelMapping).all() if _still_useful(r, named)]
@@ -407,7 +416,7 @@ def resolve_smart_label(
     # Une opération encore à vérifier n'apprend rien : sa catégorie de repli ne doit pas se propager à 100 % de confiance
     recent_txs = [
         tx for tx in all_recent_txs
-        if not tx.needs_review
+        if not tx.needs_review and not is_cash_withdrawal(tx.raw_description, tx.type)
         and tx.category
         and is_category_compatible_with_tx_type(cat_type_map.get(tx.category), tx_type)
         and (cat_type_map.get(tx.category) != 'transfer' if tx_type != 'transfer' else True)
@@ -521,7 +530,10 @@ def _name_from_operations(db, raw_str, pattern, p_tokens, p_sig, tx_type, amount
                           places) -> Optional[Dict[str, Any]]:
     """Nom et catégorie repris des opérations de même libellé, ou d'un libellé très proche (voir operation_names)."""
     best, best_score = None, 0.0
+    cash = is_cash_withdrawal(raw_str, tx_type)
     for k in known_names(db):
+        if k.cash != cash:  # la ville d'un distributeur n'est pas un commerçant, ni l'inverse
+            continue
         if tx_type and k.income is not None and k.income != (tx_type == "income"):
             continue
         score = _compute_match_score_precomputed(pattern, p_tokens, p_sig, k.pattern, k.tokens, k.sig, places)
@@ -628,7 +640,7 @@ def resolve_smart_labels_batch(
     # Une opération encore à vérifier n'apprend rien : sa catégorie de repli ne doit pas se propager à 100 % de confiance
     recent_txs = [
         tx for tx in all_recent_txs
-        if not tx.needs_review
+        if not tx.needs_review and not is_cash_withdrawal(tx.raw_description, tx.type)
         and (not tx.category or cat_type_map.get(tx.category) not in ('expense_fixed', 'transfer'))
     ]
 
@@ -674,6 +686,7 @@ def resolve_smart_labels_batch(
         hybrid_keywords = {name.lower(): name for (name,) in db.query(Category.name).filter(
             (Category.is_closed == False) | (Category.is_closed == None)).all() if name}  # noqa: E711, E712
 
+    cash = None  # nom et catégorie des retraits, lus une fois pour tout le lot
     for raw in raw_labels:
         if not raw or not str(raw).strip():
             continue
@@ -702,7 +715,8 @@ def resolve_smart_labels_batch(
         known = None
         if not _matches_exception(pattern, p_tokens, p_sig, exceptions, places):
             known = _name_from_operations(db, raw_str, pattern, p_tokens, p_sig, flow, raw_amount, cat_type_map, places)
-        if known and known["match_score"] >= 1.0:
+        is_cash = is_cash_withdrawal(raw_str, flow)
+        if known and known["match_score"] >= 1.0 and not (is_cash and known.get("is_provisional")):
             results[raw_str] = _backed_by_rule(known, rule_by_pattern.get(pattern))
             continue
 
@@ -766,6 +780,21 @@ def resolve_smart_labels_batch(
                     "is_provisional": is_provisional,
                     "is_multi_category": False
                 }
+            continue
+
+        # 1.5 Retrait d'espèces : il ne reste du libellé que la ville du distributeur, à ne pas rapprocher d'un commerçant
+        if is_cash and not _ignored_by_rule(pattern, p_tokens, p_sig, rule_by_pattern, rule_data, places):
+            cash_name, cash_category, cash_new = cash = cash or withdrawal_names(db)
+            results[raw_str] = {
+                "description": cash_name,
+                "category": cash_category,
+                "source": "keyword",
+                "confidence": _STRONG_CONFIDENCE,
+                "mapping_id": None,
+                "is_manual": False,
+                "is_multi_category": False,
+                "smart_is_new_category": cash_new,
+            }
             continue
 
         # 2. Match partiel règles

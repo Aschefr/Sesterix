@@ -165,3 +165,34 @@ export const SansLiaisonPasDeDelier: StoryObj<typeof ReviewQueue> = {
         await expect(canvas.queryByRole('button', { name: fr.autopilot_feed_btn_unlink })).toBeNull();
     },
 };
+
+// Premier relevé sans IA : les opérations semblables tiennent sur une ligne, validée ou corrigée d'un coup
+const shop = (id: number, key: string, name: string, category = 'Courses') => ({
+    id, date_operation: '2026-12-' + String(id % 28 + 1).padStart(2, '0'), amount: 10, type: 'expense_var', similar_key: key,
+    description: name, raw_description: 'CB ' + name.toUpperCase(), category, confidence_score: 60,
+});
+export const OperationsSemblables: StoryObj<typeof ReviewQueue> = {
+    args: {
+        validateMany: fn(async () => {}),
+        items: [
+            shop(1, 'expense:ACME', 'Acme Sport', 'Sport'), shop(2, 'expense:ACME', 'Acme Sport', 'Sport'),
+            ...Array.from({ length: 5 }, (_, i) => shop(10 + i, 'expense:FRESHMART', 'FreshMart Ville' + i, i ? 'Courses' : 'Divers')),
+            ...Array.from({ length: 60 }, (_, i) => shop(100 + i, 'expense:SEUL' + i, 'Commerce ' + i)),
+        ],
+    },
+    play: async ({ canvas, args, userEvent }) => {
+        const groups = canvas.getAllByRole('button', { name: /opérations semblables/ });
+        await expect(groups).toHaveLength(2);
+        await expect(groups[0]).toHaveTextContent(/^FreshMart5 opérations/);
+        await expect(groups[0].closest('.ap-review-group')).toHaveTextContent('2 catégories');
+        await expect(canvas.getAllByRole('button', { name: fr.autopilot_review_btn_confirm })).toHaveLength(50);
+        await userEvent.click(groups[1]);
+        await expect(canvas.getAllByRole('button', { name: fr.autopilot_review_btn_confirm })).toHaveLength(52);
+        await userEvent.click(canvas.getByRole('button', { name: /^Valider les 5$/ }));
+        await expect(args.validateMany).toHaveBeenCalledWith([10, 11, 12, 13, 14], false);
+        await userEvent.click(canvas.getAllByRole('button', { name: fr.autopilot_review_btn_edit })[0]);
+        await expect(args.edit).toHaveBeenCalledWith(10);
+        await userEvent.click(canvas.getByRole('button', { name: /10 opérations de plus/ }));
+        await expect(canvas.queryByRole('button', { name: /de plus/ })).toBeNull();
+    },
+};

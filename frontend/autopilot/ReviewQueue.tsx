@@ -1,5 +1,5 @@
 import {PrivateText} from '../common/privateText';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 
 export interface Forecast {
     category?:string; date_operation?:string; date?:string;
@@ -23,6 +23,8 @@ export interface ReviewItem {
     unlink_decision_id?: number | null;
     unlink_manual?: boolean;
     ai_pending?: boolean;
+    /** Commune aux opérations semblables (même commerçant, retraits, chèques) ; absente quand la ligne reste seule. */
+    similar_key?: string | null;
     candidate_forecasts?: Forecast[];
 }
 export interface ReviewProps {
@@ -32,7 +34,8 @@ export interface ReviewProps {
     money(value: number): string;
     date(value: string): string;
     validate(id: number): Promise<void>;
-    validateMany?(ids: number[]): Promise<void>;
+    /** ask : demander confirmation avant (oui par défaut) */
+    validateMany?(ids: number[], ask?: boolean): Promise<void>;
     link(id: number, forecast: number): Promise<void>;
     /** Défait la liaison à une prévision proposée par l'Auto-Pilote (même geste que « Délier » dans son journal) */
     unlink?(decision: number, manual: boolean): Promise<void>;
@@ -644,6 +647,67 @@ function ReviewRow({ item, mobile, t, money, date, validate, link, unlink, edit,
 }
 
 const BULK_MIN_CONFIDENCE = 70;
+const SINGLES_PAGE = 50;
+
+export interface ReviewGroup { key: string; items: ReviewItem[] }
+/** Opérations semblables rassemblées (les plus nombreuses d'abord), puis celles qui restent seules, dans l'ordre reçu. */
+export function groupReviewItems(items: ReviewItem[]): { groups: ReviewGroup[]; singles: ReviewItem[] } {
+    const byKey = new Map<string, ReviewItem[]>();
+    for (const item of items) {
+        if (!item.similar_key || item.ai_pending) continue;
+        const known = byKey.get(item.similar_key);
+        if (known) known.push(item);
+        else byKey.set(item.similar_key, [item]);
+    }
+    const groups = [...byKey].filter(([, list]) => list.length >= 2)
+        .map(([key, list]) => ({ key, items: list })).sort((a, b) => b.items.length - a.items.length);
+    const grouped = new Set(groups.flatMap((group) => group.items));
+    return { groups, singles: items.filter((item) => !grouped.has(item)) };
+}
+
+/** « Station Villeneuve » et « Station Morvance » : « Station », leurs premiers mots communs ; à défaut, le premier nom. */
+function groupName(items: ReviewItem[]) {
+    const names = items.map((item) => (item.description || item.raw_description || '').split(' '));
+    const shared = names[0].findIndex((word, i) => names.some((name) => name[i] !== word));
+    return names[0].slice(0, shared < 1 ? undefined : shared).join(' ');
+}
+
+function GroupHead({ group, open, busy, toggle, validate, edit, t, money, date }: Pick<ReviewProps, 't' | 'money' | 'date' | 'edit'> & {
+    group: ReviewGroup; open: boolean; busy: boolean; toggle(): void; validate(): void;
+}) {
+    const { items } = group;
+    const count = String(items.length);
+    const days = items.map((item) => item.date_operation).sort();
+    const categories = [...new Set(items.map((item) => item.category || '—'))];
+    const total = items.reduce((sum, item) => sum + Math.abs(item.bank_amount ?? item.amount), 0);
+    return (
+        <div className="ap-review-group-head">
+            <button type="button" className="ap-review-group-toggle" aria-expanded={open} onClick={toggle}>
+                <svg className="ico" width={14} height={14} aria-hidden="true"><use href={open ? '#ni-caret-down' : '#ni-caret-right'} /></svg>
+                <span className="ap-review-group-text">
+                    <strong><PrivateText text={groupName(items)}/></strong>
+                    <small>
+                        {t('autopilot_review_group_count').replace('{n}', count).replace('{from}', date(days[0])).replace('{to}', date(days[days.length - 1]))}
+                    </small>
+                </span>
+            </button>
+            <span className="badge ap-review-group-category">
+                {categories.length === 1 ? categories[0] : t('autopilot_review_group_categories').replace('{n}', String(categories.length))}
+            </span>
+            <span className="ap-review-group-total privacy-blur">{money(total)}</span>
+            <span className="ap-review-group-actions">
+                <button type="button" className="btn btn-secondary btn-sm ap-review-confirm" disabled={busy} onClick={validate}
+                    title={t('autopilot_review_group_validate_title')}>
+                    <ReviewIcon name="check" /> <span>{t('autopilot_review_validate_all').replace('{n}', count)}</span>
+                </button>
+                <button type="button" className="btn btn-primary btn-sm ap-review-edit" disabled={busy} onClick={() => edit(items[0].id)}
+                    title={t('autopilot_review_group_edit_title')}>
+                    <ReviewIcon name="edit" /> <span>{t('autopilot_review_btn_edit')}</span>
+                </button>
+            </span>
+        </div>
+    );
+}
 
 export function ReviewQueue(props: ReviewProps) {
     const { items, t, failed } = props;
@@ -651,6 +715,8 @@ export function ReviewQueue(props: ReviewProps) {
     const inFlight = useRef(new Set<number>());
     const [busyItems, setBusyItems] = useState<ReadonlySet<number>>(() => new Set());
     const [bulkBusy, setBulkBusy] = useState(false);
+    const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set());
+    const [shown, setShown] = useState(SINGLES_PAGE);
     async function submitOnce(id: number, operation: () => Promise<void>) {
         if (inFlight.current.has(id)) return;
         inFlight.current.add(id);
@@ -702,6 +768,24 @@ export function ReviewQueue(props: ReviewProps) {
             </div>
         );
     const pending = items.filter((item) => item.ai_pending).length;
+    // Sans validation groupée, chaque opération garde sa ligne
+    const { groups, singles } = props.validateMany ? groupReviewItems(items) : { groups: [], singles: items };
+    const row = (item: ReviewItem, mobile: boolean) => (
+        <ReviewRow key={item.id} item={item} busy={busyItems.has(item.id)} submitOnce={submitOnce} mobile={mobile} {...props} />
+    );
+    const head = (group: ReviewGroup) => (
+        <GroupHead group={group} open={openGroups.has(group.key)} busy={bulkBusy} t={t} money={props.money} date={props.date} edit={props.edit}
+            toggle={() => setOpenGroups((current) => {
+                const next = new Set(current);
+                if (!next.delete(group.key)) next.add(group.key);
+                return next;
+            })}
+            validate={async () => {
+                setBulkBusy(true);
+                try { await props.validateMany!(group.items.map((item) => item.id), false); }
+                finally { setBulkBusy(false); }
+            }} />
+    );
     return (
         <>
             {pending > 0 && (
@@ -809,31 +893,31 @@ export function ReviewQueue(props: ReviewProps) {
                         </tr>
                     </thead>
                     <tbody>
-                        {items.map((item) => (
-                            <ReviewRow
-                                key={item.id}
-                                item={item}
-                                busy={busyItems.has(item.id)}
-                                submitOnce={submitOnce}
-                                mobile={false}
-                                {...props}
-                            />
+                        {groups.map((group) => (
+                            <Fragment key={group.key}>
+                                <tr className="ap-review-group"><td colSpan={7}>{head(group)}</td></tr>
+                                {openGroups.has(group.key) && group.items.map((item) => row(item, false))}
+                            </Fragment>
                         ))}
+                        {singles.slice(0, shown).map((item) => row(item, false))}
                     </tbody>
                 </table>
                 <div className="ap-review-mobile-cards">
-                    {items.map((item) => (
-                        <ReviewRow
-                            key={item.id}
-                            item={item}
-                            busy={busyItems.has(item.id)}
-                            submitOnce={submitOnce}
-                            mobile
-                            {...props}
-                        />
+                    {groups.map((group) => (
+                        <Fragment key={group.key}>
+                            <div className="ap-review-card ap-review-group">{head(group)}</div>
+                            {openGroups.has(group.key) && group.items.map((item) => row(item, true))}
+                        </Fragment>
                     ))}
+                    {singles.slice(0, shown).map((item) => row(item, true))}
                 </div>
             </div>
+            {singles.length > shown && (
+                <button type="button" className="btn btn-secondary btn-sm ap-review-more" onClick={() => setShown(shown + SINGLES_PAGE)}>
+                    {t('autopilot_review_show_more').replace('{n}', String(Math.min(SINGLES_PAGE, singles.length - shown)))
+                        .replace('{left}', String(singles.length - shown))}
+                </button>
+            )}
         </>
     );
 }

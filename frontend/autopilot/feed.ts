@@ -72,19 +72,16 @@ export const pilotFeed = controllerMethods<Host>()({
         }
     },
 
-    // « Tout valider » : les opérations retenues par la revue sont confirmées une à une, puis un seul rafraîchissement
-    async validateReviewItems(txIds:number[]) {
+    // « Tout valider » (avec confirmation) ou un groupe d'opérations semblables : une seule action, annulable d'un geste
+    async validateReviewItems(txIds:number[], ask = true) {
         if (!txIds.length) return;
         const t = (key:string, fallback:string) => window.i18n?.t(key) || fallback;
-        const ask = t('autopilot_review_validate_all_confirm', 'Valider {n} opérations avec la catégorie proposée ?').replace('{n}', String(txIds.length));
-        if (!window.confirm(ask)) return;
+        const question = t('autopilot_review_validate_all_confirm', 'Valider {n} opérations avec la catégorie proposée ?').replace('{n}', String(txIds.length));
+        if (ask && !window.confirm(question)) return;
         let done = 0;
-        for (const id of txIds) {
-            try {
-                await API.post<MutationResult>(`/api/autopilot/review/${id}/validate?force_keep_current=true`, {});
-                done++;
-            } catch { /* les autres continuent ; le compte final le signale */ }
-        }
+        try {
+            done = (await API.post<{updated:number}>('/api/autopilot/review/validate-many', {ids: txIds})).updated;
+        } catch { /* le compte final le signale */ }
         if (done === txIds.length) showToast(t('autopilot_review_validate_all_done', '{n} opérations validées').replace('{n}', String(done)), 'success');
         else showToast(t('autopilot_review_validate_all_partial', '{done} opérations validées sur {n}').replace('{done}', String(done)).replace('{n}', String(txIds.length)), done ? 'warning' : 'error');
         await this.refresh();

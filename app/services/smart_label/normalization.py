@@ -173,6 +173,10 @@ _FIXED_NAMES = [
 def display_name_from_label(raw: str) -> str:
     """« X1234 UEP*ALIM SUPER U LYO » → « Super U » ; « ORANGE SA-ORANGE » → « Orange » ;
     « AMAZON EU SARL, SUCCURSALE FRANC » → « Amazon Eu » ; « ACME REINFORCEMENTS ACME REI » → « Acme Reinforcements »."""
+    from .bank_movements import movement_name
+    movement = movement_name(raw)
+    if movement:
+        return movement
     base = normalize_raw_label(raw)
     if not base:
         return (raw or "").strip()

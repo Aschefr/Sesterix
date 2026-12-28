@@ -7,6 +7,7 @@ import type {EditorFields, EditorServices} from './useOperationEditorFields';
 import type {TransferDestinationProps} from './TransferDestination';
 import type {ReviewContext} from './useOperationEditorFields';
 import {gatewayHint} from '../banking/gatewayHint';
+import {proposeSimilar} from '../autopilot/SimilarDialog';
 import {inferOperationType, occurrenceLimit, recurrenceFields} from '../main';
 import {controllerMethods} from '../controllerMethods';
 import {api as API} from '../common/api';
@@ -805,6 +806,7 @@ export const operationForm = controllerMethods<FormState>()({
                         await API.post(`/api/transactions/${this.currentTxId}/new-series`, {});
                     }
                     await this._createRecurrenceFromEdit();
+                    const corrected = apCtx.targetForecastId ? null : (apCtx.txId || this.currentTxId);
 
                     this.close();
                     window.dispatchEvent(new CustomEvent('autopilot_updated'));
@@ -824,6 +826,7 @@ export const operationForm = controllerMethods<FormState>()({
                     if (window.app && window.app.currentView === 'overview' && window.OverviewView?.loadData) {
                         window.OverviewView.loadData();
                     }
+                    void proposeSimilar(corrected);
                     return;
                 }
 

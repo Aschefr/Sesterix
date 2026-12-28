@@ -26,6 +26,7 @@ from app.schemas.api_schemas import (
     AutopilotReviewItem,
     AutopilotReviewUpdateRequest,
     AutopilotReviewLinkRequest,
+    AutopilotReviewManyRequest,
     AutopilotThresholdPreviewOut,
 )
 from app.services.autopilot_service import (
@@ -179,6 +180,40 @@ def update_review(
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         logger.error(f"[AutoPilot] Erreur modification revue tx {tx_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Erreur lors de la modification de l'opération.")
+
+
+@router.post("/review/validate-many")
+def validate_many_reviews(payload: AutopilotReviewManyRequest, db: Session = Depends(get_db)):
+    """Valide plusieurs opérations telles quelles ; l'historique les annule ensemble."""
+    from app.services.similar_operations import validate_many
+    try:
+        return validate_many(db, payload.ids, profile_id=get_active_profile().get("id", "default"))
+    except Exception as e:
+        logger.error(f"[AutoPilot] Erreur validation de {len(payload.ids)} opérations : {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Erreur lors de la validation de la revue.")
+
+
+@router.get("/similar/{tx_id}")
+def get_similar_operations(tx_id: int, db: Session = Depends(get_db)):
+    """Opérations semblables à celle qui vient d'être corrigée, que personne n'a validées."""
+    from app.services.similar_operations import similar_operations
+    try:
+        return similar_operations(db, tx_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/similar/{tx_id}/apply")
+def apply_to_similar_operations(tx_id: int, payload: AutopilotReviewManyRequest, db: Session = Depends(get_db)):
+    """Donne le nom et la catégorie de l'opération corrigée à celles que l'utilisateur a choisies."""
+    from app.services.similar_operations import apply_to_similar
+    try:
+        return apply_to_similar(db, tx_id, payload.ids)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error(f"[AutoPilot] Erreur correction des opérations semblables à {tx_id} : {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Erreur lors de la modification de l'opération.")
 
 
