@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.23.7] - 2026-12-29
 
 - Security: third part of the review. A profile's PIN is now enforced in the last cases where it could still be bypassed, including while another profile is being deleted. Updating is recommended, especially when several people share the same Sesterix
 - Balances: a refused transfer between profiles can no longer absorb a real bank operation, which then went missing from the balance. The operations hidden this way come back on their own after the update. A transfer still waiting for an answer is accepted when the bank confirms it. Refused or pending transfers also no longer appear in the monthly table, the CSV export and the assistant's figures

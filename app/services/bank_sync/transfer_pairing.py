@@ -149,8 +149,8 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
     chaque ligne de la banque compte une fois, même si la réunion se trompait de libellé (d'où « à vérifier »).
     Quand ce relevé apporte la ligne du virement ou celle de l'opération (`new_lines`), la réunion est toujours juste : si la
     vraie seconde ligne arrive plus tard, elle comptera à part. Sinon elle a pu être lue autrefois et oubliée : ce relevé doit
-    remonter jusqu'au virement (`read_since`), il l'aurait redonnée. Une opération que l'utilisateur a saisie ou modifiée n'est reprise que quelques jours
-    après, quand cette ligne ne peut plus venir. Renvoie le nombre d'opérations réunies."""
+    remonter jusqu'au virement (`read_since`), il l'aurait redonnée. Une opération que l'utilisateur a saisie ou modifiée n'est
+    reprise que quelques jours après, quand cette ligne ne peut plus venir. Renvoie le nombre d'opérations réunies."""
     owners = bank_line_accounts(db)
     read_since = {acc["account_id"]: date.fromisoformat(str(acc["read_since"])[:10]) for acc in read_accounts
                   if acc.get("account_id") in owners.values() and acc.get("read_since")}

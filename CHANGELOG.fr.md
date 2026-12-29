@@ -2,7 +2,7 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
-## [Unreleased]
+## [1.23.7] - 2026-12-29
 
 - Sécurité : troisième partie de la relecture. Le code PIN d'un profil est maintenant exigé dans les derniers cas où il pouvait encore être contourné, notamment pendant la suppression d'un autre profil. La mise à jour est conseillée, surtout quand plusieurs personnes partagent le même Sesterix
 - Soldes : un virement entre profils refusé ne peut plus absorber une vraie opération de la banque, qui manquait alors dans le solde. Les opérations cachées de cette façon reviennent d'elles-mêmes après la mise à jour. Un virement encore sans réponse est accepté quand la banque le confirme. Les virements refusés ou en attente n'apparaissent plus non plus dans le tableau mensuel, l'export CSV et les chiffres de l'assistant
