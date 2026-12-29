@@ -68,7 +68,7 @@ def overdraft(db: Session, next_pay_date) -> dict:
     after_pay = covered = real = False
     if warning:
         after_pay = bool(warning.get("is_after_next_paycheck")
-                         or (isinstance(next_pay_date, date) and warning["date"] > next_pay_date))
+                         or (isinstance(next_pay_date, date) and warning["date"] > max(next_pay_date, date.today())))
         covered = bool(warning.get("covered_by_income"))
         real = not after_pay and not covered
     return {"warning": warning, "real": real, "after_pay": after_pay, "covered": covered}

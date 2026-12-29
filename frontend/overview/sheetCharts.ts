@@ -2,6 +2,7 @@ import type {ChartPeriodProps} from './ChartPeriods';
 import type {ChartConfiguration, ChartDataset, ChartOptions} from 'chart.js';
 import {controllerMethods} from '../controllerMethods';
 import type {LedgerTransaction} from '../transactions/TransactionRow';
+import {lastDayBeforePay} from '../transactions/ledgerPayPeriod';
 import type {CockpitStats, cockpitFinances} from './cockpitFinances';
 import type {ForecastMonth} from './cockpitTiles';
 
@@ -283,7 +284,7 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
         } else if (period === 'current') {
             if (this._stats?.next_pay_date && !isOrgMode) {
                 // Du début de la période de paie du serveur (comme le Cockpit) jusqu'à l'arrivée de la paie
-                endDate = new Date(this._stats.next_pay_date);
+                endDate = new Date(lastDayBeforePay(this._stats.next_pay_date, today));
                 const payStart = (this._stats as CockpitStats).pay_periods?.[0]?.start;
                 startDate = payStart ? new Date(payStart) : new Date(endDate.getTime() - 30 * 86400000);
             } else {

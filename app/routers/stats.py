@@ -15,6 +15,7 @@ from app.services.finance_engine import (
     calculate_rest_to_live,
     overdue_echeances,
     get_overdraft_warning,
+    debits_until,
     predict_next_paycheck,
     rest_to_live_per_day,
     piggy_banks,
@@ -110,9 +111,10 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     # Transfers (to_account_id IS NOT NULL) are excluded — they are internal movements,
     # not real expenses. This matches the Historique table filter: !tx.from_account_id || tx.to_account_id
     unreconciled_expenses = 0.0
+    until = debits_until(next_pay_date, today)
     if next_pay_date and main_acc:
         unrec_txs = db.query(Transaction).filter(
-            Transaction.date_operation < next_pay_date,
+            Transaction.date_operation < until,
             Transaction.reconciliation_date.is_(None),
             Transaction.from_account_id == main_acc.id,
             Transaction.to_account_id.is_(None),  # Exclude transfers
@@ -122,7 +124,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         unreconciled_expenses = sum(tx.amount for tx in unrec_txs)
 
     # Échéances passées non prélevées : en attente de saut (plus déduites du reste à vivre) ou en retard
-    skip_pending, late = overdue_echeances(db, main_acc.id, today, next_pay_date) if main_acc else ([], [])
+    skip_pending, late = overdue_echeances(db, main_acc.id, today, until) if main_acc else ([], [])
     skip_pending_ids = {t.id for t in skip_pending}
     if next_pay_date:
         unreconciled_expenses -= sum(t.amount for t in skip_pending if t.to_account_id is None)
@@ -172,7 +174,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         
     # Hide overdraft warning if the risk date is after the next predicted pay date
     if warning and next_pay_date:
-        if warning["date"] > next_pay_date:
+        if warning["date"] > max(next_pay_date, today):
             warning = None
             
     # Calculate global budget summary grouped by period type for sidebar bars

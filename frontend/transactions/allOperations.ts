@@ -1,6 +1,7 @@
 import {emptyLedgerFilters} from './ledgerFilterValues';
 import {ledgerControls} from './ledgerControls';
 import {filterTransactions} from './filterTransactions';
+import {lastDayBeforePay} from './ledgerPayPeriod';
 import {transactionBudgetMaps} from './historyFilterChoices';
 import {transactionTotals} from './ledgerTotals';
 import {reconciliationActions} from './reconciliation';
@@ -211,7 +212,7 @@ export const allOperations = {
             account: tAcc ? Number(tAcc) : null, uncategorized: window.i18n.t('uncategorized'),
         });
         if (unrecChecked && window.app.nextPayDate) {
-            const nextPayDate = new Date(window.app.nextPayDate);
+            const nextPayDate = new Date(lastDayBeforePay(window.app.nextPayDate));
             const accId = tAcc ? parseInt(tAcc) : null;
             filtered = filtered.filter(tx => {
                 if (tx.reconciliation_date) return false;

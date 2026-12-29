@@ -54,7 +54,7 @@ def get_upcoming_expenses_tool(
     """
     from datetime import date, timedelta
     from app.models import Transaction, RecurrenceTemplate, Account
-    from app.services.finance_engine import predict_next_paycheck
+    from app.services.finance_engine import debits_until, predict_next_paycheck
 
     try:
         days = int(days) if days is not None else 30
@@ -79,6 +79,7 @@ def get_upcoming_expenses_tool(
                 next_pay_date_obj = date.fromisoformat(next_pay_str)
             except Exception:
                 pass
+    debits_before = debits_until(next_pay_date_obj, today)
 
     accounts = {a.id: a.name for a in db.query(Account).all()}
 
@@ -108,7 +109,7 @@ def get_upcoming_expenses_tool(
             m_key = t.date_operation.strftime("%Y-%m")
             existing_rec_keys.add((t.recurrence_id, m_key))
 
-        is_before_pay = bool(next_pay_date_obj and t.date_operation < next_pay_date_obj)
+        is_before_pay = bool(debits_before and t.date_operation < debits_before)
         acc_name = accounts.get(t.from_account_id, "Compte principal") if t.from_account_id else "Compte principal"
 
         items.append({
@@ -157,7 +158,7 @@ def get_upcoming_expenses_tool(
                 if today <= cand_dt <= end_date:
                     m_key = cand_dt.strftime("%Y-%m")
                     if (tpl.id, m_key) not in existing_rec_keys:
-                        is_before_pay = bool(next_pay_date_obj and cand_dt < next_pay_date_obj)
+                        is_before_pay = bool(debits_before and cand_dt < debits_before)
                         acc_name = accounts.get(tpl.from_account_id, "Compte principal") if tpl.from_account_id else "Compte principal"
                         items.append({
                             "id": None,

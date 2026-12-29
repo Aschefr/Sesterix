@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn } from 'storybook/test';
 import fr from '../../static/i18n/fr.json';
 import { PayPeriod, payPeriodData } from './PayPeriod';
+import { lastDayBeforePay } from './ledgerPayPeriod';
 
 const source = { history:false, skipped:true, bounds:null, nextDate:'2026-12-28', nextAmount:1234.56,
     validatedDate:'2026-11-30', previous:true, next:false };
@@ -37,5 +38,15 @@ export const SkipCurrentPeriod:StoryObj<typeof meta> = {
     play:async ({canvas,args,userEvent}) => {
         await userEvent.click(canvas.getByText(fr.paycheck_widget_btn_force));
         await expect(args.skip).toHaveBeenCalledOnce();
+    },
+};
+
+/** Paie en retard : les sorties prévues comptent jusqu'à aujourd'hui. */
+export const LatePay:StoryObj<typeof meta> = {
+    play:async () => {
+        const today = new Date(2026, 11, 30, 9);
+        await expect(lastDayBeforePay('2027-01-05', today)).toBe('2027-01-05');
+        await expect(lastDayBeforePay('2026-12-30', today)).toBe('2026-12-30');
+        await expect(lastDayBeforePay('2026-12-29', today)).toBe('2026-12-30');
     },
 };

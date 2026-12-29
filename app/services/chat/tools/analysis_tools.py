@@ -117,7 +117,7 @@ def detect_anomalies_and_subscriptions_tool(db: Session) -> dict:
 
         od = get_overdraft_warning(db)
         if od:
-            is_after_pay = bool(od.get("is_after_next_paycheck") or (next_pay and od["date"] > next_pay))
+            is_after_pay = bool(od.get("is_after_next_paycheck") or (next_pay and od["date"] > max(next_pay, date.today())))
             is_covered = bool(od.get("covered_by_income"))
 
             if is_after_pay:

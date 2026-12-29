@@ -247,6 +247,12 @@ def savings_overflow(rest_to_live: float, banks: Dict[int, dict]) -> Optional[di
     return {"overflow_amount": overflow, "total_savings": total, "fully_consumed": overflow >= total}
 
 
+def debits_until(next_pay_date: Optional[date], today: date) -> Optional[date]:
+    """Jour (exclu) jusqu'où les sorties prévues pèsent sur le reste à vivre : la prochaine paie. Attendue aujourd'hui
+    ou en retard, elle n'a encore rien payé : les sorties comptent alors jusqu'à aujourd'hui inclus."""
+    return max(next_pay_date, today + timedelta(days=1)) if next_pay_date else next_pay_date
+
+
 def rest_to_live_per_day(rest_to_live: float, horizon, today: date) -> dict:
     """Reste à vivre par jour jusqu'à horizon (la prochaine paie) : le seul calcul, lu par le Cockpit, Le point et
     l'assistant. Jours : jours pleins jusqu'à horizon, au moins 1 (None sans horizon). Montant par jour : 0 quand le
@@ -262,6 +268,7 @@ def calculate_rest_to_live(db: Session, current_date: date, next_pay_date: date,
     """
     Reste à vivre = solde rapproché du compte principal - dépenses futures avant prochaine paie.
     """
+    until = debits_until(next_pay_date, current_date)
     account = get_main_account(db)
     if not account:
         return 0.0
@@ -273,7 +280,7 @@ def calculate_rest_to_live(db: Session, current_date: date, next_pay_date: date,
     # All unreconciled expenses before next pay date (exclude skipped and pending cross-profile)
     future_tx = db.query(Transaction).filter(
         Transaction.reconciliation_date == None,
-        Transaction.date_operation < next_pay_date,
+        Transaction.date_operation < until,
         Transaction.from_account_id == account.id,
         Transaction.to_account_id == None, # Expense
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
@@ -282,7 +289,7 @@ def calculate_rest_to_live(db: Session, current_date: date, next_pay_date: date,
     
     future_transfers = db.query(Transaction).filter(
         Transaction.reconciliation_date == None,
-        Transaction.date_operation < next_pay_date,
+        Transaction.date_operation < until,
         Transaction.from_account_id == account.id,
         Transaction.to_account_id != None, # Transfer out
         (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
@@ -292,7 +299,7 @@ def calculate_rest_to_live(db: Session, current_date: date, next_pay_date: date,
     expenses_sum = sum(t.amount for t in future_tx) + sum(t.amount for t in future_transfers)
 
     # Échéances dont le délai de saut est écoulé : elles ne seront plus prélevées
-    ready, _late = overdue_echeances(db, account.id, current_date, next_pay_date)
+    ready, _late = overdue_echeances(db, account.id, current_date, until)
     expenses_sum -= sum(t.amount for t in ready)
 
     # Anticipation dynamique des charges récurrentes candidates (N >= 2, niveau 1 Auto-Pilote)
@@ -460,11 +467,12 @@ def get_overdraft_warning(db: Session, account_id: int = None, current_date: dat
             first_neg_amount = sim_with_inc
 
     covered_by_income = (min_sim_with_inc >= 0)
-    is_after_next_paycheck = bool(next_pay and conservative_warning["date"] > next_pay)
+    today = current_date or date.today()
+    # Une paie en retard n'a encore rien couvert : un creux jusqu'à aujourd'hui n'est pas « après la paie »
+    is_after_next_paycheck = bool(next_pay and conservative_warning["date"] > max(next_pay, today))
 
     # Les deux simulations jour par jour jusqu'au creux, pour le graphique du Cockpit.
     # Une opération passée mais pas encore pointée compte aujourd'hui.
-    today = current_date or date.today()
 
     def _by_day(deltas):
         days = {}

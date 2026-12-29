@@ -193,6 +193,7 @@ def test_build_entity_snapshots(db_session):
     from app.services.chat.chat_snapshot import build_entity_snapshots
 
     db = db_session
+    today = date.today()  # le mois en cours : sa période de paie contient toujours aujourd'hui
     acc = Account(name="Compte Courant", type="checking", initial_balance=1500.0)
     cat = Category(name="Alimentation", type="expense_var")
     bud = Budget(name="Alimentation", monthly_amount=400.0, envelope_type="spending")
@@ -200,19 +201,19 @@ def test_build_entity_snapshots(db_session):
     db.commit()
 
     bcat = BudgetCategory(budget_id=bud.id, category_name="Alimentation")
-    t = Transaction(date_operation=date(2026, 8, 10), description="Supermarché", amount=85.5, type="expense_var", category="Alimentation", budget_id=bud.id, from_account_id=acc.id)
+    t = Transaction(date_operation=today, description="Supermarché", amount=85.5, type="expense_var", category="Alimentation", budget_id=bud.id, from_account_id=acc.id)
     db.add_all([bcat, t])
     db.commit()
 
     # Test detection in AI text
     text = "Votre budget Alimentation est actuellement consommé et votre Compte Courant affiche un solde stable."
-    snapshots = build_entity_snapshots(text, db, 2026, 8)
+    snapshots = build_entity_snapshots(text, db, today.year, today.month)
 
     assert "budget:Alimentation" in snapshots
     assert snapshots["budget:Alimentation"]["spent"] == 85.5
     assert snapshots["budget:Alimentation"]["limit"] == 400.0
-    assert snapshots["budget:Alimentation"]["snapshot_year"] == 2026
-    assert snapshots["budget:Alimentation"]["snapshot_month"] == 8
+    assert snapshots["budget:Alimentation"]["snapshot_year"] == today.year
+    assert snapshots["budget:Alimentation"]["snapshot_month"] == today.month
     assert len(snapshots["budget:Alimentation"]["recent_txs"]) == 1
 
     assert "account:Compte Courant" in snapshots

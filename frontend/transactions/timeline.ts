@@ -1,6 +1,6 @@
 import {emptyLedgerFilters} from './ledgerFilterValues';
 import {ledgerControls} from './ledgerControls';
-import {payPeriodData, fallbackStart} from './ledgerPayPeriod';
+import {payPeriodData, fallbackStart, lastDayBeforePay} from './ledgerPayPeriod';
 import {reconciliationActions} from './reconciliation';
 import {transactionBudgetMaps} from './historyFilterChoices';
 import {filterTransactions} from './filterTransactions';
@@ -345,7 +345,7 @@ export const createTimeline = () => ({
 
         // « Avant paie » ne concerne que la période en cours : sur une période passée, le filtre retenu viderait le Journal
         if (unrecChecked && !isOrgMode && window.app.nextPayDate && !this.currentPeriodIndex) {
-            const nextPayDate = new Date(window.app.nextPayDate);
+            const nextPayDate = new Date(lastDayBeforePay(window.app.nextPayDate));
             filtered = filtered.filter(tx => {
                 if (tx.reconciliation_date) return false;
                 const txDate = new Date(tx.date_operation);

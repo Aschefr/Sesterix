@@ -1,5 +1,6 @@
 import {controllerMethods} from '../controllerMethods';
 import type {LedgerTransaction} from '../transactions/TransactionRow';
+import {lastDayBeforePay} from '../transactions/ledgerPayPeriod';
 
 export interface CockpitStats {
     recent_history?: boolean; history_months?: number; next_pay_date?: string;
@@ -118,7 +119,7 @@ export const cockpitFinances = controllerMethods<CockpitHost>()({
         let subText = '';
 
         if (hasPayCycle) {
-            cutoffDate = stats.next_pay_date!;
+            cutoffDate = lastDayBeforePay(stats.next_pay_date!, today);
             const parts = cutoffDate.split('-');
             const targetDateObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
             dayNum = parseInt(parts[2], 10);
@@ -163,7 +164,7 @@ export const cockpitFinances = controllerMethods<CockpitHost>()({
             // En cycle de paye : on projette avant la nouvelle paye (ou jusqu'au jour de paye hors salaire)
             if (hasPayCycle) {
                 if (tx.date_operation > cutoffDate) return false;
-                if (tx.date_operation === cutoffDate && (tx.is_salary || (tx.type === 'income' && tx.amount >= 1000))) return false;
+                if (tx.date_operation >= stats.next_pay_date! && (tx.is_salary || (tx.type === 'income' && tx.amount >= 1000))) return false;
             } else {
                 if (tx.date_operation > cutoffDate) return false;
             }

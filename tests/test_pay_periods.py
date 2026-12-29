@@ -110,3 +110,34 @@ def test_a_validated_month_opens_the_next_period_without_pay(monkeypatch, db):
 def test_without_any_known_pay_the_planned_day_still_opens_the_period(monkeypatch, db):
     _, periods = _late(monkeypatch, db, date(2026, 12, 30), pays=())
     assert periods[0]["start"] == "2026-12-29"
+
+
+# ── Reste à vivre pendant l'attente : les sorties prévues comptent jusqu'à aujourd'hui inclus ──
+
+@pytest.mark.parametrize("today, expected", [
+    (date(2026, 12, 28), 1000 - 10),            # la veille : ce qui est daté du jour de paie n'est pas encore déduit
+    (date(2026, 12, 29), 1000 - 10 - 20),       # paie attendue aujourd'hui, pas encore là
+    (date(2026, 12, 30), 1000 - 10 - 20 - 40),  # en retard d'un jour
+])
+def test_the_debits_count_until_today_while_the_pay_is_awaited(db, today, expected):
+    from app.services.finance_engine import calculate_rest_to_live
+    db.query(Transaction).delete()
+    db.query(Account).update({"initial_balance": 1000.0})
+    for day, amount in ((26, 10.0), (29, 20.0), (30, 40.0), (31, 80.0)):
+        d = date(2026, 12, day)
+        db.add(Transaction(date_saisie=d, date_operation=d, description=f"Achat Test {day}", amount=amount,
+                           type="expense_var", from_account_id=1))
+    db.commit()
+    assert calculate_rest_to_live(db, today, date(2026, 12, 29)) == pytest.approx(expected)
+
+
+def test_a_shortfall_before_a_late_pay_arrives_is_not_after_it(monkeypatch, db):
+    from app.services import finance_engine
+    monkeypatch.setattr(finance_engine, "predict_next_paycheck", lambda _db: {"date": date(2026, 12, 29), "amount": 2100.0})
+    db.query(Transaction).delete()
+    d = date(2026, 12, 30)
+    db.add(Transaction(date_saisie=d, date_operation=d, description="Gros Achat Test", amount=900.0, type="expense_var", from_account_id=1))
+    db.commit()
+    late = finance_engine.get_overdraft_warning(db, 1, current_date=date(2026, 12, 30))
+    before = finance_engine.get_overdraft_warning(db, 1, current_date=date(2026, 12, 28))
+    assert (late["is_after_next_paycheck"], before["is_after_next_paycheck"]) == (False, True)

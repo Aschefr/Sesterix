@@ -24,6 +24,14 @@ export interface PayPeriodData {
     next: boolean;
 }
 
+/** Dernier jour des sorties prévues avant la paie : son jour, ou aujourd'hui quand elle est en retard. */
+export function lastDayBeforePay(nextPay: string, today = new Date()) {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const todayISO = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    const pay = nextPay.slice(0, 10);
+    return pay < todayISO ? todayISO : pay;
+}
+
 export function fallbackStart(validated?: string, logicalPeriod?: string) {
     if (validated) {
         const date = new Date(validated);

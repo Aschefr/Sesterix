@@ -36,12 +36,8 @@ def db_session():
     
     # 3. Paycheck override for testing
     today = date.today()
+    # Paie du mois en cours : celle d'un mois suivant ne serait pas encore attendue les derniers jours du mois
     next_month_pay = date(today.year, today.month, 28)
-    if next_month_pay < today:
-        m = today.month + 1 if today.month < 12 else 1
-        y = today.year if today.month < 12 else today.year + 1
-        next_month_pay = date(y, m, 28)
-        
     db.add(GlobalConfig(key="override_paycheck_date", value=next_month_pay.isoformat()))
     db.add(GlobalConfig(key="override_paycheck_amount", value="2500.0"))
     db.add(GlobalConfig(key="override_paycheck_period", value=f"{next_month_pay.year:04d}-{next_month_pay.month:02d}"))
