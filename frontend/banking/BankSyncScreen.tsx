@@ -1,3 +1,4 @@
+import {serverDate} from '../common/serverDate';
 import {IconText, EmojiIcon} from '../layout/IconText';
 import type {ReactNode} from 'react';
 import {BankPendingControls} from './PendingControls';
@@ -58,7 +59,7 @@ export function ConnectionList(p: ConnectionsProps) {
             <div className="bank-connection-content"><div className="bank-connection-header"><h4 className="bank-connection-title">{conn.label}</h4>
                 <span className={'bank-connection-status-badge is-' + level}><span><LineIcon name={{ warning: 'warning', error: 'x-circle', connected: 'check-circle' }[level]}/></span> <span>{t('bank_sync_status_' + (level === 'warning' ? '2fa_required' : level))}</span></span></div>
                 <div className="bank-connection-meta"><span className="bank-backend-tag">{conn.backend}</span><span>•</span>
-                    <span>{conn.last_sync_at ? new Date(conn.last_sync_at).toLocaleString() : t('bank_sync_never')}</span>
+                    <span>{conn.last_sync_at ? serverDate(conn.last_sync_at).toLocaleString() : t('bank_sync_never')}</span>
                     {!!conn.last_sync_count && <span className="bank-sync-count-tag">+{conn.last_sync_count} op.</span>}</div>
                 {level === 'warning' && <div className="bank-connection-warning-box"><div className="bank-connection-warning-text"> {t('bank_sync_2fa_box_desc')}</div>
                     <div className="bank-connection-diag-actions"><BankButton primary className="btn-diag-action" icon="📱" label={t('bank_sync_btn_validate_2fa')} onClick={() => p.sync(conn.id)} /></div></div>}

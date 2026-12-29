@@ -556,9 +556,11 @@ def check_reconciliation(
     exact_only: bool = False,
     allow_deviant: bool = True,
     taken_transfers: Optional[Set[int]] = None,
-    seen_on_other_accounts: Optional[Set[int]] = None
+    seen_on_other_accounts: Optional[Set[int]] = None,
+    file_period: Optional[Tuple[date, date]] = None
 ) -> Optional[Dict[str, Any]]:
     """
+    `file_period` : la ligne vient d'un fichier de relevé qui couvre ces jours-là et n'est pas encore enregistrée.
     Vérifie si une transaction correspondante existe en base via un score composite (0-100 pts):
       - Priorité 0: Correspondance exacte par empreinte unique bancaire (csv_id) : 100 pts
       - Montant exact (+/- 0.01 €) : 40 pts
@@ -726,6 +728,8 @@ def check_reconciliation(
             if not purchase_not_transfer(db, c, bank_label) and (not (c.type == "transfer" or c.category == "Virement interne")
             or (c.id not in (taken_transfers or ()) and _can_be_mirror_of(db, c, target_dt, target_csv_ids)))
         ]
+        if file_period:
+            recon_candidates = [c for c in recon_candidates if _may_be_this_file_line(c, target_dt, bank_label, file_period)]
         recon_match, recon_score, recon_collision = best_scored_tx(recon_candidates, target_dt, bank_label, db=db, is_coming=is_coming)
         if recon_match and recon_score >= 60:
             cand_dt = recon_match.date_operation
@@ -1175,6 +1179,50 @@ def check_reconciliation(
     return None
 
 
+def _may_be_this_file_line(tx: Transaction, line_date: date, bank_label: Optional[str], file_period: Tuple[date, date]) -> bool:
+    """Une opération déjà lue par la banque en ligne peut-elle être cette ligne d'un fichier, pas encore enregistrée ?
+    Oui si le fichier couvre son jour : il contient alors sa ligne, et c'est celle-ci. Hors des jours du fichier, seule
+    une ligne du même jour, ou voisine de trois jours et du même nom, est la même. Sinon c'est un autre achat du même
+    montant, et le prendre pour « déjà connu » le ferait manquer au solde."""
+    online = [l for l in (tx.csv_id, tx.mirror_csv_id) if l and str(l).startswith("woob_") and not str(l).startswith("woob_coming_")]
+    if not online or not tx.date_operation or not line_date:
+        return True
+    if file_period[0] <= tx.date_operation <= file_period[1]:
+        return True
+    gap = abs((tx.date_operation - line_date).days)
+    if gap == 0:
+        return True
+    from app.services.recurrence_detector import label_words
+    return gap <= 3 and bool(label_words(tx.raw_description or tx.description) & label_words(bank_label))
+
+
+def _file_period(csv_id: Optional[str], new_file_lines: Optional[Set[str]], period: Optional[Tuple[date, date]],
+                 from_file: bool) -> Optional[Tuple[date, date]]:
+    """Jours couverts par le fichier, pour une de ses lignes pas encore enregistrée ; None pour toute autre ligne."""
+    if period is None:
+        return None
+    if csv_id:
+        return period if csv_id in (new_file_lines or ()) else None
+    return period if from_file else None
+
+
+def _new_file_lines(db: Session, lines: List[Dict[str, Any]]) -> Set[str]:
+    """Empreintes de fichier (`csv_…`) de ce relevé qu'aucune opération ne porte encore."""
+    file_ids = {str(line["csv_id"]) for line in lines if str(line.get("csv_id") or "").startswith("csv_")}
+    if not file_ids:
+        return set()
+    # (toutes les empreintes de fichier de la base, plutôt qu'une liste : un grand fichier dépasserait ce qu'une requête accepte)
+    return file_ids - Transaction.carried_lines(db, Transaction.csv_id.like("csv%") | Transaction.mirror_csv_id.like("csv%"))
+
+
+def _engine_fingerprint(csv_id: Optional[str], new_file_lines: Optional[Set[str]]) -> Optional[str]:
+    """Empreinte donnée au moteur pour une ligne. Celle d'un fichier ne sert qu'à une ligne déjà enregistrée (deux
+    lignes identiques gardent chacune leur opération) : sur une ligne nouvelle, elle cacherait les opérations déjà lues
+    par la banque en ligne, et la revue les redonnerait à ajouter. La ligne garde son empreinte pour le reste (refus et
+    liaisons faits à la main)."""
+    return None if csv_id and csv_id in (new_file_lines or ()) else csv_id
+
+
 def reserve_exact_amount_matches(
     db: Session,
     lines: List[Dict[str, Any]],
@@ -1184,7 +1232,10 @@ def reserve_exact_amount_matches(
     is_coming: bool = False,
     excluded_by_csv: Optional[Dict[str, Set[int]]] = None,
     taken_transfers: Optional[Set[int]] = None,
-    seen_on_other_accounts: Optional[Set[int]] = None
+    seen_on_other_accounts: Optional[Set[int]] = None,
+    new_file_lines: Optional[Set[str]] = None,
+    file_period: Optional[Tuple[date, date]] = None,
+    from_file: bool = False
 ) -> None:
     """
     Sert d'abord les lignes dont le montant existe en base, sans la tolérance des montants fluctuants.
@@ -1204,7 +1255,8 @@ def reserve_exact_amount_matches(
                 account_id=account_id,
                 is_coming=is_coming,
                 bank_label=line.get("raw_description") or line.get("description"),
-                csv_id=csv_id,
+                csv_id=_engine_fingerprint(csv_id, new_file_lines),
+                file_period=_file_period(csv_id, new_file_lines, file_period, from_file),
                 allow_deviant=False,
                 taken_transfers=taken_transfers,
                 seen_on_other_accounts=seen_on_other_accounts
@@ -1228,7 +1280,10 @@ def reserve_deviant_matches(
     is_coming: bool = False,
     excluded_by_csv: Optional[Dict[str, Set[int]]] = None,
     taken_transfers: Optional[Set[int]] = None,
-    seen_on_other_accounts: Optional[Set[int]] = None
+    seen_on_other_accounts: Optional[Set[int]] = None,
+    new_file_lines: Optional[Set[str]] = None,
+    file_period: Optional[Tuple[date, date]] = None,
+    from_file: bool = False
 ) -> None:
     """
     Après les montants exacts, attribue les prévisions de récurrence aux lignes dont le montant a changé, pour tout
@@ -1248,7 +1303,8 @@ def reserve_deviant_matches(
                 account_id=account_id,
                 is_coming=is_coming,
                 bank_label=line.get("raw_description") or line.get("description"),
-                csv_id=csv_id,
+                csv_id=_engine_fingerprint(csv_id, new_file_lines),
+                file_period=_file_period(csv_id, new_file_lines, file_period, from_file),
                 taken_transfers=taken_transfers,
                 seen_on_other_accounts=seen_on_other_accounts,
             )
@@ -1379,9 +1435,11 @@ def match_statement_lines(
     forced_by_csv: Optional[Dict[str, int]] = None,
     require_account: bool = True,
     taken_transfers: Optional[Set[int]] = None,
-    announced_csv: Optional[Set[str]] = None
+    announced_csv: Optional[Set[str]] = None,
+    from_file: bool = False
 ) -> List[Optional[Dict[str, Any]]]:
     """
+    `from_file` : les lignes sans empreinte sont celles, nouvelles, d'un fichier de relevé.
     Rapproche les lignes d'un relevé (débits passés, ou annonces) d'un même compte avec la base, dans l'ordre :
       0. liaison imposée à la main (`forced_by_csv`) ;
       1. empreinte bancaire (la ligne est déjà en base) ;
@@ -1404,7 +1462,13 @@ def match_statement_lines(
     seen_elsewhere = set(matched_ids) - (taken_transfers or set())
     # Un virement n'a qu'une ligne par compte : celui qu'une ligne d'ici vient de prendre n'est plus libre pour une autre
     claimed = set(taken_transfers or ())
-    scope = {"taken_transfers": claimed, "seen_on_other_accounts": seen_elsewhere}
+    new_file_lines = _new_file_lines(db, lines)
+    file_period = None
+    if new_file_lines or from_file:
+        days = [d for d in map(_line_date, lines) if d]
+        file_period = (min(days), max(days)) if days else None
+    scope = {"taken_transfers": claimed, "seen_on_other_accounts": seen_elsewhere, "new_file_lines": new_file_lines,
+             "file_period": file_period, "from_file": from_file}
     bank_label = lambda line: line.get("raw_description") or line.get("description")
 
     for i, line in enumerate(lines):
@@ -1425,7 +1489,8 @@ def match_statement_lines(
                 continue
 
         line_dt = _line_date(line)
-        if line_dt and line.get("raw_amount") is not None and (account_id or not require_account) and csv_id:
+        if (line_dt and line.get("raw_amount") is not None and (account_id or not require_account)
+                and _engine_fingerprint(csv_id, new_file_lines)):
             try:
                 rec_info = check_reconciliation(
                     db,
@@ -1486,7 +1551,8 @@ def match_statement_lines(
                     account_id=account_id,
                     is_coming=is_coming,
                     bank_label=bank_label(line),
-                    csv_id=csv_id,
+                    csv_id=_engine_fingerprint(csv_id, new_file_lines),
+                    file_period=_file_period(csv_id, new_file_lines, file_period, from_file),
                     exact_only=False,
                     taken_transfers=taken | {r["id"] for r in results if r and not r.get("already_reconciled")},
                     seen_on_other_accounts=seen_elsewhere

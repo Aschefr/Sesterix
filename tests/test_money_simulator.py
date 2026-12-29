@@ -16,7 +16,7 @@ from tests.money_simulator import World, play
 
 
 @pytest.mark.parametrize("seed", [*range(12), 1025, 1063, 1103, 2019, 2103, 6055, 7024, 8042, 33461, 47207, 51027, 52022,
-                                  60023, 480001, 510009, 910029, 925054, 960025, 1015053, 1040034, 1530084])  # les derniers ont perdu de l'argent un jour
+                                  60023, 480001, 510009, 910029, 925054, 960025, 1015053, 1040034, 1530084, 1900114, 2015009])  # les derniers ont perdu de l'argent un jour
 def test_every_bank_line_counts_once(seed):
     play(seed)
 
@@ -454,6 +454,30 @@ def test_first_statement_by_hand_line_by_line():
     remove_dismissed_transaction(w.db, ignored["csv_id"])
     _save_line(w, ignored, 2)
     w.check()
+    w.close()
+
+
+def test_first_statement_saved_from_the_review_window_equals_the_bank():
+    """Sans Auto-Pilote, « Examiner » puis « Enregistrer » sans rien toucher. La fenêtre du relevé recalcule les lignes à
+    son ouverture : au premier relevé, le solde vient de la banque et est forcément conforme, ce qui ne doit pas écarter
+    l'historique de plus de 15 jours. Sinon le solde de départ est recalé pour des lignes que personne n'enregistre."""
+    from app.services.bank_sync.import_engine import re_evaluate_preview_data
+    from app.services.bank_sync.pending_store import get_all_pending_sync, remove_committed_from_pending
+    from app.services.bank_sync.sync_service import BankSyncService
+    w = World(autopilot=False)
+    w.day += timedelta(days=30)
+    _new_account(w)
+    w.lines.append((w.day, 2, -12.5, "CB BOULANGERIE SOLEIL"))
+    w.db.get(Account, 2).initial_balance = w.expected(2)
+    w.db.commit()
+    w._sync(w._connection_of(2))
+    review = re_evaluate_preview_data(w.db, get_all_pending_sync(w.db))
+    sent = [{**tx, "account_id": acc["account_id"]} for acc in review["accounts"] for tx in acc["transactions"] if not tx.get("_excluded")]
+    with w._clock():
+        BankSyncService.commit_reviewed_transactions(w.db, 2, sent)
+    remove_committed_from_pending(w.db, [tx["csv_id"] for tx in sent])
+    assert _balance(w, 2) == w.expected(2)
+    assert len(sent) == 3 and not _waiting(w, 2)
     w.close()
 
 

@@ -340,7 +340,10 @@ def ai_recalculate_budgets(data: AiRecalculateRequest, db: Session = Depends(get
 def get_autopilot_budget_suggestions(db: Session = Depends(get_db)):
     """Liste toutes les suggestions budgétaires en attente (créations + recalibrages)."""
     try:
-        return budget_service.get_all_pending_budget_suggestions(db)
+        suggestions = budget_service.get_all_pending_budget_suggestions(db)
+        if db.dirty:
+            db.commit()  # une proposition devenue sans objet le reste : l'historique ne la montre plus « en attente »
+        return suggestions
     except Exception as e:
         logger.error(f"[Budgets AutoPilot] Erreur récupération suggestions: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))

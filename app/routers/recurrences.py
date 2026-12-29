@@ -260,15 +260,15 @@ def propagate_recurrence(tpl_id: int, req: PropagateRequest, db: Session = Depen
     end_date = req.new_date + relativedelta(months=gen_months)
     current_date = req.new_date
     if tpl.frequency == "Monthly":
-        current_date += relativedelta(months=1)
+        current_date += relativedelta(months=1, day=tpl.day_of_month or current_date.day)
     elif tpl.frequency == "Yearly":
-        current_date += relativedelta(years=1)
+        current_date += relativedelta(years=1, day=tpl.day_of_month or current_date.day)
     elif tpl.frequency == "Weekly":
         current_date += relativedelta(weeks=1)
     elif tpl.frequency == "Quarterly":
-        current_date += relativedelta(months=3)
+        current_date += relativedelta(months=3, day=tpl.day_of_month or current_date.day)
     elif tpl.frequency == "Semi-Annually":
-        current_date += relativedelta(months=6)
+        current_date += relativedelta(months=6, day=tpl.day_of_month or current_date.day)
     elif tpl.frequency in ("Bi-Weekly", "Bi-Monthly"):
         current_date += relativedelta(weeks=2)
  
@@ -317,15 +317,15 @@ def propagate_recurrence(tpl_id: int, req: PropagateRequest, db: Session = Depen
             tpl_generated += 1
             
         if tpl.frequency == "Monthly":
-            current_date += relativedelta(months=1)
+            current_date += relativedelta(months=1, day=tpl.day_of_month or current_date.day)
         elif tpl.frequency == "Yearly":
-            current_date += relativedelta(years=1)
+            current_date += relativedelta(years=1, day=tpl.day_of_month or current_date.day)
         elif tpl.frequency == "Weekly":
             current_date += relativedelta(weeks=1)
         elif tpl.frequency == "Quarterly":
-            current_date += relativedelta(months=3)
+            current_date += relativedelta(months=3, day=tpl.day_of_month or current_date.day)
         elif tpl.frequency == "Semi-Annually":
-            current_date += relativedelta(months=6)
+            current_date += relativedelta(months=6, day=tpl.day_of_month or current_date.day)
         elif tpl.frequency in ("Bi-Weekly", "Bi-Monthly"):
             current_date += relativedelta(weeks=2)
         else:
@@ -447,15 +447,15 @@ def generate_recurrences(template_id: Optional[int] = None, db: Session = Depend
             current_date = latest_tx.date_operation
             # Advance by one interval before generating new occurrences
             if tpl.frequency == "Monthly":
-                current_date += relativedelta(months=1)
+                current_date += relativedelta(months=1, day=tpl.day_of_month or current_date.day)
             elif tpl.frequency == "Yearly":
-                current_date += relativedelta(years=1)
+                current_date += relativedelta(years=1, day=tpl.day_of_month or current_date.day)
             elif tpl.frequency == "Weekly":
                 current_date += relativedelta(weeks=1)
             elif tpl.frequency == "Quarterly":
-                current_date += relativedelta(months=3)
+                current_date += relativedelta(months=3, day=tpl.day_of_month or current_date.day)
             elif tpl.frequency == "Semi-Annually":
-                current_date += relativedelta(months=6)
+                current_date += relativedelta(months=6, day=tpl.day_of_month or current_date.day)
             elif tpl.frequency in ("Bi-Weekly", "Bi-Monthly"):
                 current_date += relativedelta(weeks=2)
             else:
@@ -466,15 +466,15 @@ def generate_recurrences(template_id: Optional[int] = None, db: Session = Depend
             first_of_current_month = date(today.year, today.month, 1)
             while current_date < first_of_current_month:
                 if tpl.frequency == "Monthly":
-                    current_date += relativedelta(months=1)
+                    current_date += relativedelta(months=1, day=tpl.day_of_month or current_date.day)
                 elif tpl.frequency == "Yearly":
-                    current_date += relativedelta(years=1)
+                    current_date += relativedelta(years=1, day=tpl.day_of_month or current_date.day)
                 elif tpl.frequency == "Weekly":
                     current_date += relativedelta(weeks=1)
                 elif tpl.frequency == "Quarterly":
-                    current_date += relativedelta(months=3)
+                    current_date += relativedelta(months=3, day=tpl.day_of_month or current_date.day)
                 elif tpl.frequency == "Semi-Annually":
-                    current_date += relativedelta(months=6)
+                    current_date += relativedelta(months=6, day=tpl.day_of_month or current_date.day)
                 elif tpl.frequency in ("Bi-Weekly", "Bi-Monthly"):
                     current_date += relativedelta(weeks=2)
                 else:
@@ -546,15 +546,15 @@ def generate_recurrences(template_id: Optional[int] = None, db: Session = Depend
                 tpl_generated += 1
                 
             if tpl.frequency == "Monthly":
-                current_date += relativedelta(months=1)
+                current_date += relativedelta(months=1, day=tpl.day_of_month or current_date.day)
             elif tpl.frequency == "Yearly":
-                current_date += relativedelta(years=1)
+                current_date += relativedelta(years=1, day=tpl.day_of_month or current_date.day)
             elif tpl.frequency == "Weekly":
                 current_date += relativedelta(weeks=1)
             elif tpl.frequency == "Quarterly":
-                current_date += relativedelta(months=3)
+                current_date += relativedelta(months=3, day=tpl.day_of_month or current_date.day)
             elif tpl.frequency == "Semi-Annually":
-                current_date += relativedelta(months=6)
+                current_date += relativedelta(months=6, day=tpl.day_of_month or current_date.day)
             elif tpl.frequency in ("Bi-Weekly", "Bi-Monthly"):
                 current_date += relativedelta(weeks=2)
             else:
@@ -662,15 +662,15 @@ def wizard_generate(req: WizardGenerateRequest, db: Session = Depends(get_db)):
                     tpl_generated += 1
                     
                 if tpl.frequency == "Monthly":
-                    current_date += relativedelta(months=1)
+                    current_date += relativedelta(months=1, day=tpl.day_of_month or current_date.day)
                 elif tpl.frequency == "Yearly":
-                    current_date += relativedelta(years=1)
+                    current_date += relativedelta(years=1, day=tpl.day_of_month or current_date.day)
                 elif tpl.frequency == "Weekly":
                     current_date += relativedelta(weeks=1)
                 elif tpl.frequency == "Quarterly":
-                    current_date += relativedelta(months=3)
+                    current_date += relativedelta(months=3, day=tpl.day_of_month or current_date.day)
                 elif tpl.frequency == "Semi-Annually":
-                    current_date += relativedelta(months=6)
+                    current_date += relativedelta(months=6, day=tpl.day_of_month or current_date.day)
                 elif tpl.frequency in ("Bi-Weekly", "Bi-Monthly"):
                     current_date += relativedelta(weeks=2)
                 else:

@@ -27,6 +27,7 @@ from app.routers import transactions
 from app.schemas.api_schemas import TransactionUpdate
 from app.services import autopilot_service, history_service, stats_cache
 from app.services.bank_sync import opening_balance, sync_service, transfer_pairing
+from app.services.bank_sync.import_engine import re_evaluate_preview_data
 from app.services.bank_sync.pending_store import clear_all_pending_sync, get_all_pending_sync, remove_committed_from_pending
 from app.services.credential_vault import CredentialVault
 from app.services.finance_engine import calculate_balances
@@ -37,6 +38,9 @@ START = {1: 1000.0, 2: 500.0}
 SHOPS = ["CB EPICERIE DU LAC", "CB BOULANGERIE SOLEIL", "PRLV ASSURANCE EXEMPLE", "PRLV OPERATEUR MOBILE", "CB STATION NORD"]
 AMOUNTS = [12.5, 12.5, 25.99, 40.0, 40.0, 41.0, 63.2, 250.0]
 # SIM_FATE=<fin d'empreinte> : suivre ce que devient une ligne à chaque relevé
+# Ce que la fenêtre du relevé envoie pour chaque ligne à « Enregistrer » (frontend/banking/review.ts), et rien d'autre
+SENT_BY_THE_REVIEW = ("date_operation", "description", "raw_description", "raw_amount", "category", "csv_id", "is_reconciled",
+                      "already_reconciled", "matched_db_id", "is_coming")
 FATE = ("matched_db_id", "is_dismissed", "is_auto_dismissed", "already_reconciled", "is_reconciled", "match_rule", "match_score",
         "is_orphan_transfer_link", "is_mirror_transfer", "collision_detected", "audit_action", "audit_status", "decision_reason")
 
@@ -187,9 +191,18 @@ class World:
         if os.environ.get("SIM_FATE"):  # que devient cette ligne dans la fenêtre du relevé ?
             print([{k: v for k, v in tx.items() if v and k in FATE} for acc in get_all_pending_sync(self.db).get("accounts", [])
                    for tx in acc.get("transactions", []) if os.environ["SIM_FATE"] in tx["csv_id"]])
-        items = [{**tx, "account_id": tx.get("account_id") or acc.get("account_id")}
-                 for acc in get_all_pending_sync(self.db).get("accounts", []) for tx in acc.get("transactions", [])
-                 if not (tx.get("is_dismissed") or tx.get("is_auto_dismissed") or tx.get("already_reconciled"))]
+        pending = get_all_pending_sync(self.db)
+        if os.environ.get("SIM_REVIEW", "1") == "1":
+            # La fenêtre recalcule les lignes à son ouverture, puis n'envoie que ces champs-là des lignes restées cochées
+            pending = re_evaluate_preview_data(self.db, pending)
+            items = [{**{k: tx.get(k) for k in SENT_BY_THE_REVIEW}, "account_id": tx.get("account_id") or acc.get("account_id"),
+                      "amount": tx.get("raw_amount") if tx.get("raw_amount") is not None else tx.get("amount")}
+                     for acc in pending.get("accounts", []) for tx in acc.get("transactions", [])
+                     if not tx.get("_excluded")]
+        else:
+            items = [{**tx, "account_id": tx.get("account_id") or acc.get("account_id")}
+                     for acc in pending.get("accounts", []) for tx in acc.get("transactions", [])
+                     if not (tx.get("is_dismissed") or tx.get("is_auto_dismissed") or tx.get("already_reconciled"))]
         if items:
             with self._clock():
                 sync_service.BankSyncService.commit_reviewed_transactions(self.db, 1, items)

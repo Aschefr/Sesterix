@@ -12,7 +12,7 @@ import logging
 import re
 import unicodedata
 from datetime import date, timedelta
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -393,6 +393,16 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
         joined += 1
         logger.info(f"[BankSync] Opération #{removed['id']} reprise par le virement #{transfer.id}, dont c'est l'autre côté")
     return joined
+
+
+def is_other_half_elsewhere(tx: Optional[Transaction], account_id: int, raw_amount: float) -> bool:
+    """La ligne (son compte, son montant signé) est-elle l'autre côté de cette opération, posée seule sur un autre
+    compte ? Une rentrée ici face à une sortie de là-bas, ou l'inverse : les deux moitiés d'un même virement."""
+    if tx is None or tx.cross_profile_link_id is not None:  # son autre côté est déjà dans un autre profil
+        return False
+    if raw_amount < 0:
+        return tx.from_account_id is None and tx.to_account_id not in (None, account_id)
+    return tx.to_account_id is None and tx.from_account_id not in (None, account_id)
 
 
 _SAID_BY_ANY_TRANSFER = {"virement", "versement", "transfert", "transfer", "compte", "sepa", "prlv", "prelevement", "interne",

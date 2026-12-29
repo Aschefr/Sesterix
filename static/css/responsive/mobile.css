@@ -830,6 +830,15 @@
         box-sizing: border-box !important;
     }
 
+    /* Les fenêtres qui s'ouvrent par-dessus la revue du relevé gardent leur rang : ramenées à 10000, elles passaient
+       derrière elle et rien ne semblait se passer */
+    .modal-overlay#linkGhostModal { z-index: 10250 !important; }
+    .modal-overlay#balanceAdjustModal,
+    .modal-overlay#confirmDeleteModal,
+    .modal-overlay#masterPasswordModal { z-index: 10200 !important; }
+    .modal-overlay#bankSyncCooldownModal { z-index: 10150 !important; }
+    .modal-overlay#twoFAModal { z-index: 10100 !important; }
+
     /* Detached floating modal card on mobile */
     .modal-overlay:not(#bankSyncReviewModal) .modal,
     .modal-overlay:not(#bankSyncReviewModal) .modal-content,

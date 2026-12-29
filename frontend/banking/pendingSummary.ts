@@ -8,6 +8,7 @@ export interface PendingOperation {
     date_operation?: string; description?: string; raw_description?: string; db_description?: string; category?: string | null;
     raw_amount?: number | string; amount?: number | string; type?: string;
     is_reconciled?: boolean; already_reconciled?: boolean; is_coming?: boolean; match_unsure?: boolean;
+    linked_by_hand?: boolean; chosen_amount?: number;
     is_dismissed?: boolean; is_auto_dismissed?: boolean; _excluded?: boolean; _resolves_diff?: boolean;
     smart_suggested?: boolean; smart_source?: string; smart_confidence?: number; smart_is_manual?: boolean;
     smart_is_multi_category?: boolean; smart_is_fallback?: boolean;

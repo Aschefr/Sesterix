@@ -19,7 +19,7 @@
 @import url('./components/gateway_note.css?v=2');
 @import url('./components/pull_refresh.css?v=1');
 @import url('./components/notifications.css?v=97');
-@import url('./components/privacy.css?v=1');
+@import url('./components/privacy.css?v=2');
 
 /* 3. View-Specific Layouts */
 @import url('./views/dashboard.css?v=85');
@@ -43,7 +43,7 @@
 @import url('./themes/executive_overrides.css?v=85');
 
 /* 5. Responsive & Media Queries */
-@import url('./responsive/mobile.css?v=127');
+@import url('./responsive/mobile.css?v=128');
 @import url('./responsive/mobile-headers.css?v=5');
 @import url('./responsive/print.css?v=82');
 

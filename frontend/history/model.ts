@@ -1,3 +1,4 @@
+import {serverDate} from '../common/serverDate';
 export interface HistoryAction {
     id: number;
     action_type: string;
@@ -82,7 +83,7 @@ export function historyRow(action: HistoryAction, t: (key: string) => string) {
         action, entity, tone, color, background,
         type: style ? t('history_action_' + action.action_type.toLowerCase()) : action.action_type,
         user: autoNames[action.user_name || ''] || action.user_name || '-',
-        date: action.timestamp ? new Date(action.timestamp) : null,
+        date: action.timestamp ? serverDate(action.timestamp) : null,
         ...describe(action, entity),
     };
 }

@@ -287,3 +287,174 @@ def test_a_former_line_is_recognised_after_its_operation_changed_account(test_db
     rows = [["Date", "Description", "Montant"], ["01/09/2026", "CHEQUE CADEAU", "-40,00"]]
     again = extract_all_sections_parsed(rows, test_db, explicit_account_id=1)[0]["transactions"][0]
     assert again["csv_id"] == former and again["already_reconciled"]
+
+
+# ── Revue d'un fichier, Auto-Pilote éteint : ce que la revue montre est ce qui est enregistré ──
+
+def _csv_file(*lines) -> bytes:
+    """Fichier de banque : (jours avant aujourd'hui, libellé, montant signé)."""
+    from datetime import timedelta
+    rows = [f"{(date.today() - timedelta(days=ago)).strftime('%d/%m/%Y')};{label};{amount:.2f}".replace(".", ",")
+            for ago, label, amount in lines]
+    return "\n".join(["Date;Libelle;Montant"] + rows).encode("utf-8")
+
+
+def _review_file(client, content: bytes, account_id: int) -> dict:
+    """Le fichier tel que la fenêtre de revue le montre : lu, puis réévalué à l'ouverture (frontend/banking/review.ts)."""
+    read = client.post("/api/csv/import_to_pending", files={"file": ("releve.csv", content, "text/csv")},
+                       data={"account_id": str(account_id)})
+    assert read.status_code == 200, read.text
+    shown = client.post("/api/bank-sync/re-evaluate-preview", json={**read.json(), "rejected_matches": [], "force_matches": []})
+    assert shown.status_code == 200, shown.text
+    return shown.json()
+
+
+def _validate_review(client, shown: dict) -> dict:
+    """« Valider et Sauvegarder » : les lignes cochées, avec les seuls champs que la revue envoie (commitSync)."""
+    sent = [{"account_id": acc["account_id"], "date_operation": tx["date_operation"], "description": tx["description"],
+             "raw_description": tx.get("raw_description") or tx["description"], "amount": tx["raw_amount"],
+             "raw_amount": tx["raw_amount"], "category": tx.get("category"), "csv_id": tx["csv_id"],
+             "is_reconciled": tx["is_reconciled"], "already_reconciled": tx["already_reconciled"],
+             "matched_db_id": tx["matched_db_id"], "is_coming": False, "attachments": None, "check_slip_number": None}
+            for acc in shown["accounts"] for tx in acc["transactions"] if not tx.get("_excluded")]
+    saved = client.post("/api/bank-sync/connections/-1/commit", json={"transactions": sent, "user_name": None, "lang": "fr"})
+    assert saved.status_code == 200, saved.text
+    return saved.json()
+
+
+def _shown_as(shown: dict) -> list:
+    return sorted((tx["raw_description"], "known" if tx["already_reconciled"] else "transfer_link" if tx.get("is_orphan_transfer_link")
+                   else "match" if tx["is_reconciled"] else "new") for acc in shown["accounts"] for tx in acc["transactions"])
+
+
+@pytest.fixture
+def two_accounts(test_db):
+    from app.services.bank_sync import pending_store
+    pending_store._PENDING_SYNC_DATA.clear()
+    test_db.add_all([Account(id=1, name="Compte courant", type="checking", initial_balance=1500.0),
+                     Account(id=2, name="Livret A", type="savings", initial_balance=5000.0),
+                     GlobalConfig(key="enable_ai", value="false")])
+    test_db.commit()
+    yield test_db
+    pending_store._PENDING_SYNC_DATA.clear()
+
+
+CURRENT_FILE = [(20, "CB BOULANGERIE DU PORT", -6.40), (18, "VIR VERS LIVRET A", -200.0), (9, "VIR DEPUIS LIVRET A", 300.0)]
+SAVINGS_FILE = [(18, "VIR DE COMPTE COURANT", 200.0), (9, "VIR VERS COMPTE COURANT", -300.0)]
+
+
+def _balances(db) -> dict:
+    from app.services.finance_engine import calculate_balances
+    db.expire_all()
+    return {acc: round(amount, 2) for acc, amount in calculate_balances(db).items()}
+
+
+def test_the_other_side_of_a_transfer_validated_in_the_review_counts_on_its_account(client, two_accounts):
+    """Le second fichier apporte l'autre côté de virements déjà importés : la revue annonce des liaisons de virement,
+    et les valider les fait. La revue ne renvoie pas `is_orphan_transfer_link` : sans lui, les lignes étaient pointées
+    comme des prévisions (« 2 rapprochées ») sans jamais compter sur le livret, et revenaient à chaque import."""
+    db = two_accounts
+    assert _validate_review(client, _review_file(client, _csv_file(*CURRENT_FILE), 1))["imported"] == 3
+    assert _balances(db) == {1: 1593.6, 2: 5000.0}
+
+    shown = _review_file(client, _csv_file(*SAVINGS_FILE), 2)
+    assert [kind for _label, kind in _shown_as(shown)] == ["transfer_link", "transfer_link"]
+    assert _validate_review(client, shown)["reconciled"] == 2
+
+    assert _balances(db) == {1: 1593.6, 2: 4900.0}
+    transfers = sorted((tx.amount, tx.from_account_id, tx.to_account_id) for tx in db.query(Transaction).filter(Transaction.type == "transfer"))
+    assert transfers == [(200.0, 1, 2), (300.0, 2, 1)]
+
+    # Réimporter les deux fichiers : tout est connu, rien n'est doublé
+    for content, account_id in ((_csv_file(*SAVINGS_FILE), 2), (_csv_file(*CURRENT_FILE), 1), (_csv_file(*SAVINGS_FILE), 2)):
+        again = _review_file(client, content, account_id)
+        assert {kind for _label, kind in _shown_as(again)} == {"known"}
+        _validate_review(client, again)
+    assert db.query(Transaction).count() == 3 and _balances(db) == {1: 1593.6, 2: 4900.0}
+
+
+def test_a_transfer_side_stamped_without_its_transfer_is_made_at_the_next_import(client, two_accounts):
+    """Base passée par l'ancien défaut : l'opération du compte courant porte l'empreinte de la ligne du livret, sans
+    être devenue un virement. Réimporter le fichier du livret fait enfin le virement."""
+    db = two_accounts
+    _validate_review(client, _review_file(client, _csv_file(*CURRENT_FILE), 1))
+    shown = _review_file(client, _csv_file(*SAVINGS_FILE[:1]), 2)
+    line = shown["accounts"][0]["transactions"][0]
+    db.get(Transaction, line["matched_db_id"]).csv_id = line["csv_id"]
+    db.commit()
+
+    again = _review_file(client, _csv_file(*SAVINGS_FILE[:1]), 2)
+    assert _shown_as(again) == [("VIR DE COMPTE COURANT", "transfer_link")]
+    assert _validate_review(client, again)["reconciled"] == 1
+    assert _balances(db) == {1: 1593.6, 2: 5200.0}
+
+
+def _read_online(db, ago: int, label: str, amount: float, ref: str) -> Transaction:
+    from datetime import timedelta
+    day = date.today() - timedelta(days=ago)
+    tx = Transaction(description=label.title(), raw_description=label, amount=abs(amount), date_operation=day,
+                     reconciliation_date=day, csv_id=f"woob_0001_{ref}", type="income" if amount > 0 else "expense_var",
+                     **({"to_account_id": 1} if amount > 0 else {"from_account_id": 1}))
+    db.add(tx)
+    db.commit()
+    return tx
+
+
+def test_file_lines_already_read_online_stay_known_when_the_review_opens(client, two_accounts):
+    """Le fichier redonne des lignes déjà lues par le relevé en ligne (`woob_…`) : connues à la lecture du fichier, elles
+    le restent à l'ouverture de la revue et dans le sas. L'empreinte du fichier, donnée au moteur pour une ligne pas
+    encore enregistrée, les cachait : toutes « à ajouter », donc doublées une fois validées."""
+    from app.services.bank_sync.pending_store import get_all_pending_sync
+    db = two_accounts
+    _read_online(db, 8, "VIR LOYER RESIDENCE", -500.0, "a")
+    _read_online(db, 6, "CB CAFE DES ARTS", -3.0, "b")
+    # Deux cafés identiques le même jour dans le fichier, un seul lu en ligne : un connu, un nouveau
+    content = _csv_file((8, "VIR LOYER RESIDENCE", -500.0), (6, "CB CAFE DES ARTS", -3.0), (6, "CB CAFE DES ARTS", -3.0))
+    read = client.post("/api/csv/import_to_pending", files={"file": ("releve.csv", content, "text/csv")}, data={"account_id": "1"}).json()
+    expected = [("CB CAFE DES ARTS", "known"), ("CB CAFE DES ARTS", "new"), ("VIR LOYER RESIDENCE", "known")]
+    assert _shown_as(read) == expected
+
+    assert _shown_as(get_all_pending_sync(db)) == expected
+    shown = client.post("/api/bank-sync/re-evaluate-preview", json={**read, "rejected_matches": [], "force_matches": []}).json()
+    assert _shown_as(shown) == expected
+
+    assert _validate_review(client, shown)["imported"] == 1
+    assert db.query(Transaction).count() == 3 and _balances(db)[1] == 1500.0 - 500.0 - 3.0 - 3.0
+
+
+def test_a_file_that_stops_before_the_online_period_keeps_its_own_purchases(client, two_accounts):
+    """Le fichier complète l'historique d'avant le relevé en ligne. Son achat du même montant qu'un autre, lu en ligne
+    quelques jours plus tard, est un autre achat : le prendre pour « déjà connu » le ferait manquer au solde. Dans les
+    jours que le fichier couvre, une opération lue en ligne reste reconnue, même à un jour d'écart."""
+    db = two_accounts
+    _read_online(db, 5, "CB BOULANGERIE SOLEIL", -10.0, "a")
+    _read_online(db, 3, "CB PHARMACIE DU PARC", -15.0, "b")
+    older = _csv_file((20, "PRLV EAU", -31.0), (8, "CB FLEURISTE", -15.0), (6, "CB PRESSE", -10.0))
+    read = client.post("/api/csv/import_to_pending", files={"file": ("avant.csv", older, "text/csv")}, data={"account_id": "1"}).json()
+    assert _shown_as(read) == [("CB FLEURISTE", "new"), ("CB PRESSE", "new"), ("PRLV EAU", "new")]
+    shown = client.post("/api/bank-sync/re-evaluate-preview", json={**read, "rejected_matches": [], "force_matches": []}).json()
+    assert _shown_as(shown) == _shown_as(read)
+    assert _validate_review(client, shown)["imported"] == 3
+    assert _balances(db)[1] == 1500.0 - 10.0 - 15.0 - 31.0 - 15.0 - 10.0
+
+    # Un fichier qui couvre les jours du relevé en ligne : la boulangerie, datée d'un jour plus tôt, est la même
+    whole = _csv_file((7, "CB LIBRAIRIE", -8.0), (6, "CB BOULANGERIE SOLEIL", -10.0), (2, "CB MARCHE", -4.0))
+    read = client.post("/api/csv/import_to_pending", files={"file": ("tout.csv", whole, "text/csv")}, data={"account_id": "1"}).json()
+    assert ("CB BOULANGERIE SOLEIL", "known") in _shown_as(read)
+
+
+def test_a_match_refused_in_the_review_stays_refused_for_a_new_file_line(client, two_accounts):
+    """La ligne nouvelle d'un fichier garde son empreinte pour les décisions prises à la main dans la revue."""
+    from datetime import timedelta
+    db = two_accounts
+    planned = Transaction(description="Assurance habitation", amount=40.0, type="expense_var", from_account_id=1,
+                          date_operation=date.today() - timedelta(days=5))
+    db.add(planned)
+    db.commit()
+    read = client.post("/api/csv/import_to_pending", files={"file": ("releve.csv", _csv_file((5, "PRLV ASSURANCE HABITATION", -40.0)), "text/csv")},
+                       data={"account_id": "1"}).json()
+    line = read["accounts"][0]["transactions"][0]
+    assert line["matched_db_id"] == planned.id
+    refused = client.post("/api/bank-sync/re-evaluate-preview", json={
+        **read, "rejected_matches": [{"csv_id": line["csv_id"], "db_id": planned.id}], "force_matches": []}).json()
+    assert _shown_as(refused) == [("PRLV ASSURANCE HABITATION", "new")]

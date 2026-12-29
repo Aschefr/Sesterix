@@ -3498,3 +3498,53 @@ def test_smart_label_matcher_acronym_and_geographic_guardrail():
 
 
 
+
+
+@pytest.mark.parametrize("extra, amount, name", [
+    ({}, 18.90, "Pain prévu"),                                             # rapprochée d'office : le montant de la banque
+    ({"linked_by_hand": True, "chosen_amount": 18.90}, 18.90, "Boulangerie"),  # liée à la main, montant de la banque retenu
+    ({"linked_by_hand": True, "chosen_amount": 20.00}, 20.00, "Boulangerie"),  # liée à la main, montant prévu gardé
+])
+def test_review_commit_points_a_forecast_at_the_amount_shown(extra, amount, name):
+    """« Enregistrer » dans la fenêtre du relevé : l'opération prévue pointée par une ligne d'un autre montant prend celui
+    que la fenêtre montrait (la banque), ou celui que l'utilisateur a choisi en la liant lui-même."""
+    from datetime import date
+    from fastapi.testclient import TestClient
+
+    client = TestClient(fastapi_app)
+    test_db = next(fastapi_app.dependency_overrides[get_db]())
+    conn = BankConnection(backend="cragr", label="Test montant lié", is_active=True)
+    acc = Account(name="Compte Test montant lié", initial_balance=100.0)
+    test_db.add_all([conn, acc])
+    test_db.commit()
+    planned = Transaction(description="Pain prévu", amount=20.0, type="expense_var", category="Alimentation",
+                          date_operation=date(2026, 9, 3), from_account_id=acc.id)
+    test_db.add(planned)
+    test_db.commit()
+    line = {"account_id": acc.id, "date_operation": "2026-09-02", "description": "Boulangerie",
+            "raw_description": "CB BOULANGERIE SOLEIL", "amount": -18.90, "raw_amount": -18.90, "category": "Alimentation",
+            "csv_id": f"woob_test_lien_{len(extra)}_{amount}", "is_reconciled": True, "already_reconciled": False,
+            "matched_db_id": planned.id, "is_coming": False, **extra}
+    res = client.post(f"/api/bank-sync/connections/{conn.id}/commit", json={"transactions": [line]})
+    assert res.status_code == 200 and res.json()["reconciled"] == 1
+    test_db.refresh(planned)
+    assert planned.reconciliation_date is not None and planned.csv_id == line["csv_id"]
+    assert planned.amount == pytest.approx(amount) and planned.description == name
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("dépôt injoignable"), None])
+def test_connection_test_goes_on_when_the_module_update_fails(failure):
+    """Le dépôt des modules ne répond pas (ou refuse) : le test de connexion continue avec le module déjà installé."""
+    from types import SimpleNamespace
+    from unittest import mock
+    from woob.exceptions import ModuleInstallError
+    from app.services.bank_sync import sync_service
+
+    reached = RuntimeError("module chargé")
+    woob = SimpleNamespace(repositories=SimpleNamespace(install=mock.Mock(side_effect=failure or ModuleInstallError("refusé"))),
+                           load_backend=mock.Mock(side_effect=reached))
+    fakes = {"_get_woob": lambda: woob, "refresh_index_if_due": lambda w: None, "_apply_hotfixes": lambda *a: None,
+             "_get_woob_storage": lambda: None, "_safe_unload_backend": lambda *a: None}
+    with mock.patch.multiple(sync_service, **fakes), pytest.raises(RuntimeError) as raised:
+        sync_service.BankSyncService.test_connection_and_list_accounts("banqueexemple", {"login": "x"})
+    assert raised.value is reached

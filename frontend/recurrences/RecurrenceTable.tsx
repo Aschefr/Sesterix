@@ -44,7 +44,10 @@ function RecurrenceRow({ row, screen }: { row: Row; screen: TableProps }) {
     const status = row.is_closed ? 'closed' : 'active', statusLabel = t('rec_status_' + status);
     const center: CSSProperties = { padding: 12, textAlign: 'center' };
     const amount: CSSProperties = { padding: 12, textAlign: 'right', color: palette.text };
-    const options = screen.categories.filter(c => (!c.is_closed || c.name === category) && (!row.type || row.type === c.type));
+    // La catégorie de la récurrence reste dans la liste même si elle est d'un autre type : sinon la case affichait
+    // « Sans catégorie » pour une récurrence qui en a une
+    const options = screen.categories.filter(c => c.name === category || !c.is_closed && (!row.type || row.type === c.type));
+    const unknownCategory = !!category && !options.some(c => c.name === category);
     return <>
         <tr id={'rec-row-' + id} className={'rec-row' + (row.is_closed ? ' is-closed' : '')} onClick={() => screen.toggle(id)} style={{ cursor: 'pointer', borderBottom: '1px solid var(--border-color)', transition: 'background-color 0.2s' }}>
             <td style={{ width: 3, minWidth: 3, maxWidth: 3, padding: 0, position: 'relative', overflow: 'visible' }} onClick={e => e.stopPropagation()}>
@@ -57,6 +60,7 @@ function RecurrenceRow({ row, screen }: { row: Row; screen: TableProps }) {
                 <select className="inline-input" value={category || ''} onChange={e => screen.changeCategory(e.currentTarget, id)}
                     style={{ padding: '4px 8px', borderRadius: 6, fontSize: 13, width: '100%', border: '1px solid var(--border-color)', background: 'var(--bg-surface)', cursor: 'pointer' }}>
                     <option value="">{t('opt_no_category')}</option>
+                    {unknownCategory && <option value={category}>{category}</option>}
                     {options.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
                     <option value="__new__" style={{ color: 'var(--primary-color)', fontWeight: 'bold' }}>{t('cat_picker_new_category')}</option>
                 </select>

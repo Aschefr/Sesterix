@@ -20,6 +20,7 @@ from woob.exceptions import (
     BrowserIncorrectPassword,
     BrowserQuestion,
     DecoupledValidation,
+    ModuleInstallError,
     NeedInteractiveFor2FA,
     OTPQuestion,
     SentOTPQuestion,
@@ -1150,6 +1151,7 @@ class BankSyncService:
         # (parfois sans ligne à lui dans cet envoi : un virement confirmé par l'autre compte change aussi son solde)
         first_statement_ids = set()
         from app.services.bank_sync.pending_store import get_all_pending_sync, has_first_statement
+        from app.services.bank_sync.transfer_pairing import is_other_half_elsewhere
         waiting_accounts = get_all_pending_sync(db).get("accounts") or []
         if has_first_statement(db):
             first_statement_ids = accounts_to_align(db, waiting_accounts, distinct_account_ids)
@@ -1173,15 +1175,22 @@ class BankSyncService:
                     existing_csv_ids.add(item.get("csv_id"))
                 continue
 
-            is_orphan_link = item.get("is_orphan_transfer_link", False)
+            # Le serveur le sait sans que la revue le redise (elle ne l'envoie pas) : liée à une opération posée seule sur un
+            # autre compte, dans l'autre sens, la ligne est l'autre côté d'un virement. Pointée comme une prévision, elle
+            # ne compterait jamais sur son propre compte
+            is_orphan_link = bool(item.get("is_orphan_transfer_link"))
+            if is_rec and matched_id and not is_orphan_link:
+                line_amt = float(item.get("raw_amount") if item.get("raw_amount") is not None else (item.get("amount") or 0.0))
+                is_orphan_link = is_other_half_elsewhere(db.get(Transaction, matched_id), account_id, line_amt)
             item_user = item.get("user_name") or item.get("created_by")
             creator_name = resolve_creator_name(item_user)
 
             # 2. Si liaison de virement orphelin (Auto-linking multi-comptes) :
             if is_rec and matched_id and is_orphan_link:
-                if item.get("csv_id") in existing_csv_ids:
-                    continue  # ligne enregistrée depuis dans une autre opération : la relier la compterait deux fois
                 existing = db.query(Transaction).filter(Transaction.id == matched_id).first()
+                # (portée par cette opération elle-même, elle y a été posée sans faire le virement : il reste à faire)
+                if item.get("csv_id") in existing_csv_ids - ({existing.csv_id} if existing else set()):
+                    continue  # ligne enregistrée depuis dans une autre opération : la relier la compterait deux fois
                 if existing:
                     before_snap = snapshot_entity(existing)
                     existing.seen_by_bank(not is_coming)
@@ -1220,10 +1229,22 @@ class BankSyncService:
                         reconciled_count += 1
                     if item.get("category"):
                         existing.category = item["category"]
-                    if item.get("is_amount_deviant"):
-                        raw_amt = float(item.get("raw_amount") if item.get("raw_amount") is not None else (item.get("amount") or 0.0))
-                        existing.amount = abs(raw_amt)
+                    raw_amt = float(item.get("raw_amount") if item.get("raw_amount") is not None else (item.get("amount") or 0.0))
+                    if item.get("linked_by_hand"):
+                        # Lien choisi dans la fenêtre du relevé : le nom et le montant que l'utilisateur y a retenus
+                        if str(item.get("description") or "").strip():
+                            existing.description = str(item["description"]).strip()
+                        if item.get("chosen_amount") is not None:
+                            existing.amount = abs(float(item["chosen_amount"]))
+                    elif item.get("is_amount_deviant") or (
+                            not is_coming and raw_amt and abs(abs(raw_amt) - existing.amount) >= 0.005
+                            and not (existing.from_account_id and existing.to_account_id)):
+                        # Passée à la banque pour un autre montant que prévu : c'est celui de la banque qui compte, que la
+                        # fenêtre du relevé ait répété ou non ce que le rapprochement avait vu (un virement entre deux
+                        # comptes garde le sien : chacune de ses deux lignes ne peut pas le fixer)
                         orig_amt = item.get("original_forecast_amount")
+                        orig_amt = existing.amount if orig_amt is None else orig_amt
+                        existing.amount = abs(raw_amt)
                         if not existing.comment and orig_amt is not None:
                             existing.comment = f"Auto-ajusté : {orig_amt:.2f} € → {existing.amount:.2f} €"
                     csv_id = item.get("csv_id")

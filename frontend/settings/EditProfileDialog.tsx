@@ -57,7 +57,7 @@ export function ProfileEditor({profile,settings}:{profile:Profile;settings:Actio
                             <option value="EUR">€ (EUR)</option>
                             <option value="USD">$ (USD)</option>
                             <option value="GBP">£ (GBP)</option>
-                            <option value="CHF">CHF (Swiss Franc)</option>
+                            <option value="CHF">CHF</option>
                             <option value="CAD">$ (CAD)</option>
                         </select>
                     </div>

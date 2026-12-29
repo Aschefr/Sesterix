@@ -56,8 +56,10 @@ def re_evaluate_preview_data(db: Session, preview_data: Dict[str, Any], use_ai_f
 
         bank_bal = acc.get("bank_balance")
         local_bal = acc.get("local_reconciled_balance")
+        # Au premier relevé, les soldes sont forcément conformes (le compte vient de recevoir le solde de la banque) : son
+        # historique n'est pas déjà compté pour autant, et la fenêtre du relevé le propose en entier, comme le Sas
         is_balance_conformed = False
-        if bank_bal is not None and local_bal is not None:
+        if not acc.get("first_statement") and bank_bal is not None and local_bal is not None:
             is_balance_conformed = abs(bank_bal - local_bal) < 0.005
 
         txs = acc.get("transactions", [])
@@ -80,6 +82,8 @@ def re_evaluate_preview_data(db: Session, preview_data: Dict[str, Any], use_ai_f
 
                 is_dismissed = bool(csv_id and csv_id in dismissed_tx_map)
                 tx_copy["is_dismissed"] = is_dismissed
+                if tx.get("is_auto_dismissed"):
+                    tx_copy.pop("_excluded", None)  # écartée d'office au calcul précédent : celui-ci en redécide
                 tx_copy["is_auto_dismissed"] = False
 
                 rec_info = rec_results[i]

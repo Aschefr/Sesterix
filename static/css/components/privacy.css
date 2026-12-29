@@ -30,3 +30,8 @@ body.privacy-mode :is(
         transition: none;
     }
 }
+
+/* Le grand chiffre du Cockpit se lisait encore à travers le flou des petits montants : flou à sa taille. */
+body.privacy-mode .sx-hero-amount.privacy-blur:not(:hover) {
+    filter: blur(14px);
+}

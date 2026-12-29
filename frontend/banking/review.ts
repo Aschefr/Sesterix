@@ -787,6 +787,8 @@ export const bankReview = controllerMethods<Host & Cache>()({
         tx.is_reconciled = false;
         tx.already_reconciled = false;
         tx.matched_db_id = null;
+        tx.linked_by_hand = false;
+        tx.chosen_amount = undefined;
         tx.db_description = null;
         tx.is_mirror_transfer = false;
         tx.is_orphan_transfer_link = false;
@@ -1252,6 +1254,8 @@ export const bankReview = controllerMethods<Host & Cache>()({
                     is_reconciled: tx.is_reconciled,
                     already_reconciled: tx.already_reconciled,
                     matched_db_id: tx.matched_db_id,
+                    linked_by_hand: tx.linked_by_hand || undefined,
+                    chosen_amount: tx.linked_by_hand ? tx.chosen_amount : undefined,
                     is_coming: !!tx.is_coming,
                     attachments: tx.attachments || null,
                     check_slip_number: tx.check_slip_number || null

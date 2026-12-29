@@ -37,6 +37,12 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Banques : un livret, des parts sociales ou un prêt immobilier ne sont plus créés comme des comptes courants
 - Fiche d'une opération : une charge fixe sans récurrence garde sa catégorie quand on la modifie. Un espace en trop ne crée plus une deuxième catégorie du même nom
 - Thème sombre : le vert des recettes est plus vif et le gris plus marqué, pour se distinguer du blanc sur tous les écrans. Dans le Journal, les opérations pointées se repèrent mieux
+- Revue d'un relevé : une opération prévue reliée à une ligne de la banque d'un autre montant prend le montant de la banque, ou celui choisi dans la fenêtre de liaison, avec le nom retenu. Avant, elle gardait le montant prévu et le solde pointé s'écartait de celui de la banque. Sur téléphone, la fenêtre de liaison s'ouvre bien devant la revue
+- Fichiers de relevé sans Auto-Pilote : un virement dont les deux côtés viennent des fichiers de deux comptes compte maintenant sur les deux. Avant, le second côté était marqué « rapproché » sans rien ajouter au compte. Importer à nouveau le second fichier répare les virements déjà touchés. Les lignes d'un fichier déjà lues en ligne restent reconnues à l'ouverture de la revue, au lieu d'être proposées comme nouvelles. Un achat présent seulement dans un fichier n'est plus confondu avec un autre du même montant lu en ligne hors des jours de ce fichier
+- Soldes : au premier relevé d'un compte, un virement reconnu sur l'autre compte et pas encore relié ne fausse plus le solde de départ. Dans « À vérifier », relier par erreur un virement à un achat ne compte plus la somme sur le second compte
+- Banques : ajouter ou tester une banque n'échoue plus avec une erreur interne quand la mise à jour de son module ne passe pas
+- Récurrences : une récurrence mensuelle du 29, 30 ou 31 revient à son jour après un mois plus court, au lieu de rester au 28. La page Récurrences affiche la catégorie d'une récurrence même quand elle est d'un autre type
+- Affichage : l'heure du dernier relevé et celles de la page Actions sont à l'heure locale. En mode privé, le grand chiffre du Cockpit n'est plus lisible à travers le flou. Textes du simulateur et aide du code PIN corrigés
 
 ## [1.23.3] - 2026-12-22
 

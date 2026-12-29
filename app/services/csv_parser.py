@@ -767,7 +767,7 @@ def extract_all_sections_parsed(
             lines = [{"date_operation": t["date_operation"], "raw_amount": t["raw_amount"],
                       "raw_description": t["raw_description"], **({"csv_id": t["csv_id"]} if t["csv_id"] in saved else {})}
                      for t in tx_results]
-            matches = match_statement_lines(db, lines, target_acc_id, matched_ids_global, require_account=False)
+            matches = match_statement_lines(db, lines, target_acc_id, matched_ids_global, require_account=False, from_file=True)
             for t, match_info in zip(tx_results, matches):
                 if not match_info and t["csv_id"] in saved:
                     # Déjà enregistrée, puis déplacée par l'utilisateur sur un autre compte : c'est toujours son opération
