@@ -61,10 +61,11 @@ body.theme-sx.theme-dark {
     --text-muted: #9aa3ae;
     --border-color: #2a3038;
     --border-subtle: rgba(255, 255, 255, 0.06);
-    --success: #7cc49e;
+    --success: #2fc26f;
     --danger: #ef7d72;
     --warning: #e8956b;
-    --color-income: #7cc49e;
+    /* Vert franc : pâle, il se confondait avec le blanc sur les écrans aux couleurs faibles */
+    --color-income: #2fc26f;
     --color-expense-fixed: #ef7d72;
     --color-expense-var: #e8956b;
     --color-transfer: #6fb6d6;
@@ -2649,7 +2650,7 @@ body.theme-sx:not(.theme-dark) .ap-hero-master-switch.ap-switch-engaged::after {
 .theme-sx .sxe-form { display: flex; flex-direction: column; }
 .theme-sx .sxe-hero { padding: 0 2px 4px; }
 .theme-sx .sxe-hero-amount { font-family: var(--sx-font-display); font-weight: 800; font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text-main); }
-.theme-sx .sxe-hero-amount.is-in { color: var(--success, #7cc49e); }
+.theme-sx .sxe-hero-amount.is-in { color: var(--success, #2fc26f); }
 .theme-sx .sxe-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .theme-sx .sxe-chips span { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 7px; background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-subtle); color: var(--text-muted); font-size: 13px; font-weight: 500; }
 .theme-sx .sxe-group-label { margin: 22px 2px 8px; color: var(--text-muted); font-size: 13px; font-weight: 600; }
