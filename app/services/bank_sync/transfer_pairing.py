@@ -84,7 +84,12 @@ def pair_internal_transfers(db: Session, created: List[Tuple[Transaction, Autopi
         if not learned and out_tx.from_account_id in names and in_tx.to_account_id in names:
             out_tx.description = f"{names[out_tx.from_account_id]} → {names[in_tx.to_account_id]}"
         out_tx.created_by = "Automatisme (Liaison Virement)"
-        out_tx.hold_line(in_tx.csv_id)
+        if out_tx.csv_id and not out_tx.csv_id.startswith("woob_") and not out_tx.mirror_csv_id:
+            # Deux lignes d'un même fichier : la seconde se range à côté de la première. La mettre à sa place ferait
+            # porter la même ligne par les deux opérations le temps de la réunion, ce que la base refuse (import en erreur)
+            out_tx.mirror_csv_id = in_tx.csv_id
+        else:
+            out_tx.hold_line(in_tx.csv_id)
         db.flush()
         with action_group():  # les deux entrées se défont ensemble : sinon la ligne rendue compte en plus du virement
             record_action(db, "transaction", out_tx.id, "UPDATE", before, snapshot_entity(out_tx), user_name="Automatisme (Liaison Virement)")

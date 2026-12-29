@@ -101,6 +101,23 @@ def test_both_sides_in_statement_become_one_transfer_despite_a_planned_purchase_
     assert planned.reconciliation_date is None and planned.csv_id is None
 
 
+def test_a_typed_transfer_of_the_same_amount_keeps_the_question(db):
+    """Un virement saisi entre les deux mêmes comptes, huit jours plus tôt : c'est peut-être lui. La sortie reste à
+    vérifier, pour que l'utilisateur choisisse, au lieu de créer un second virement sans rien dire."""
+    typed = Transaction(date_operation=DAY - timedelta(days=8), description="Épargne du mois", amount=150.0,
+                        type="transfer", category="Virement interne", from_account_id=1, to_account_id=2)
+    db.add(typed)
+    db.commit()
+
+    process_incoming_batch(db, conn_id=1, preview_data=_statement(
+        [_line("VIREMENT EMIS WEB", -150.0, "woob_test_courant_out2")],
+        [_line("VIREMENT RECU WEB", 150.0, "woob_test_livret_in2")],
+    ))
+
+    debit = db.query(Transaction).filter(Transaction.csv_id == "woob_test_courant_out2").one()
+    assert debit.needs_review and debit.reconciliation_date is None and debit.to_account_id is None
+
+
 def test_a_card_purchase_still_waits_for_its_planned_twin_when_another_account_receives_the_same_amount(db):
     """Un achat par carte n'est pas un virement : face à sa prévision du même montant, il reste à vérifier même si un
     autre compte reçoit la même somme dans le relevé."""
@@ -118,6 +135,30 @@ def test_a_card_purchase_still_waits_for_its_planned_twin_when_another_account_r
     assert db.query(Transaction).filter(Transaction.type == "transfer").count() == 0
     purchase = db.query(Transaction).filter(Transaction.csv_id == "woob_test_courant_cb").one()
     assert purchase.needs_review and purchase.reconciliation_date is None
+
+
+@pytest.mark.parametrize("with_planned_purchase", [False, True])
+def test_one_file_with_both_accounts_forms_the_transfer(db, with_planned_purchase):
+    """Un fichier qui contient les deux comptes et un virement de l'un à l'autre : l'import échouait, les deux opérations
+    portant un instant la même ligne. Le virement garde ses deux lignes, et relire le fichier ne change rien."""
+    if with_planned_purchase:
+        db.add_all([Category(name="Cadeaux", type="expense_var"),
+                    Transaction(date_operation=DAY - timedelta(days=8), description="Cadeau prévu", amount=150.0,
+                                type="expense_var", category="Cadeaux", from_account_id=1)])
+        db.commit()
+    file_lines = lambda: {**_statement([_line("VIREMENT EMIS WEB", -150.0, "csv_test_courant_out")],
+                                       [_line("VIREMENT RECU WEB", 150.0, "csv_test_livret_in")]), "_source": "csv_import"}
+
+    process_incoming_batch(db, conn_id=-1, preview_data=file_lines())
+
+    transfer = db.query(Transaction).filter(Transaction.type == "transfer").one()
+    assert (transfer.from_account_id, transfer.to_account_id, bool(transfer.reconciliation_date)) == (1, 2, True)
+    assert {transfer.csv_id, transfer.mirror_csv_id} == {"csv_test_courant_out", "csv_test_livret_in"}
+    count = db.query(Transaction).count()
+
+    process_incoming_batch(db, conn_id=-1, preview_data=file_lines())
+    assert db.query(Transaction).count() == count
+    assert db.query(Transaction).filter(Transaction.type == "transfer").count() == 1
 
 
 def test_planned_transfer_confirmed_by_the_bank_is_kept(db):

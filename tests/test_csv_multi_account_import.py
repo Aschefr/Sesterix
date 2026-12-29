@@ -458,3 +458,27 @@ def test_a_match_refused_in_the_review_stays_refused_for_a_new_file_line(client,
     refused = client.post("/api/bank-sync/re-evaluate-preview", json={
         **read, "rejected_matches": [{"csv_id": line["csv_id"], "db_id": planned.id}], "force_matches": []}).json()
     assert _shown_as(refused) == [("PRLV ASSURANCE HABITATION", "new")]
+
+
+def test_one_file_with_both_accounts_and_auto_pilot_forms_its_transfers(client, two_accounts):
+    """Auto-Pilote actif, un seul fichier avec les deux comptes : les deux côtés de chaque virement sont réunis sans
+    erreur (les deux opérations portaient un instant la même ligne, et l'import échouait), et relire le fichier ne
+    change rien."""
+    from datetime import timedelta
+    from app.services.autopilot_service import set_autopilot_enabled
+    db = two_accounts
+    set_autopilot_enabled(db, True, preset="full")
+    day = lambda ago: (date.today() - timedelta(days=ago)).strftime("%d/%m/%Y")
+    rows = lambda lines: [f"{day(ago)};{label};{amount:.2f}".replace(".", ",") for ago, label, amount in lines]
+    content = "\n".join(["Compte : Compte courant", "Date;Libelle;Montant", *rows(CURRENT_FILE),
+                         "Compte : Livret A", "Date;Libelle;Montant", *rows(SAVINGS_FILE)]).encode("utf-8")
+
+    for _ in range(2):
+        read = client.post("/api/csv/import_to_pending", files={"file": ("comptes.csv", content, "text/csv")})
+        assert read.status_code == 200, read.text
+        transfers = db.query(Transaction).filter(Transaction.type == "transfer").all()
+        assert sorted((t.from_account_id, t.to_account_id, t.amount) for t in transfers) == [(1, 2, 200.0), (2, 1, 300.0)]
+        assert all(t.csv_id and t.mirror_csv_id for t in transfers)
+        assert db.query(Transaction).count() == 3
+        assert _balances(db) == {1: 1500.0 - 6.40 - 200.0 + 300.0, 2: 5000.0 + 200.0 - 300.0}
+        db.expire_all()

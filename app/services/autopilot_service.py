@@ -927,9 +927,7 @@ def process_incoming_batch(
                 # Pour protéger le cockpit et le budget contre des doublons silencieux,
                 # on interdit l'auto-commit automatique et on maintient l'opération dans le Sas.
                 suspected_dup = None
-                # Les deux côtés d'un virement interne sont dans ce relevé : il est formé, une prévision du même montant
-                # reste prévue
-                if not is_rec and matched_id is None and bool(acc_id) and amt > 0 and tx.get("csv_id") not in batch_mirror_lines:
+                if not is_rec and matched_id is None and bool(acc_id) and amt > 0:
                     from sqlalchemy import or_, and_
                     from app.services.reconciliation_engine import bank_line_variants, label_paid_elsewhere
                     # Une autre ligne de la banque (deux achats Amazon le même jour) n'est pas une prévision : seule
@@ -1025,6 +1023,13 @@ def process_incoming_batch(
                                     or (has_rec and txt_sc >= tol.POSSIBLE_DUPLICATE_RECURRENCE_MIN_TEXT_SCORE)):
                                 suspected_dup = cand
                                 break
+
+                    # Les deux côtés d'un virement interne sont dans ce relevé : il est formé, et un achat ou un revenu
+                    # prévu du même montant reste prévu. Un virement saisi entre deux comptes garde le doute : c'est
+                    # peut-être lui, et l'utilisateur choisit
+                    if suspected_dup and tx.get("csv_id") in batch_mirror_lines \
+                            and None in (suspected_dup.from_account_id, suspected_dup.to_account_id):
+                        suspected_dup = None
 
                     if suspected_dup:
                         seen_suspected_dup_ids.add(suspected_dup.id)
