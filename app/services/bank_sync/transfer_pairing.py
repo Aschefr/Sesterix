@@ -10,6 +10,7 @@ laissés de côté : une échéance reste une dépense.
 import json
 import logging
 import re
+import unicodedata
 from datetime import date, timedelta
 from typing import List, Tuple
 
@@ -135,6 +136,22 @@ def _known_by_the_user(db: Session, tx: Transaction) -> bool:
 def _names(label: str, account: Account) -> bool:
     words = {w for w in re.findall(r"\w+", (account.name or "").lower()) if len(w) >= 4 and w != "compte"}
     return bool(words & set(re.findall(r"\w+", (label or "").lower())))
+
+
+def _flat_words(text: str) -> set:
+    flat = unicodedata.normalize("NFKD", (text or "").lower()).encode("ascii", "ignore").decode()
+    return {w for w in re.findall(r"[a-z0-9]+", flat) if len(w) >= 4}
+
+
+def _own_words(tx: Transaction, *accounts: Account) -> set:
+    """Ce que le nom de l'opération dit en propre. Les mots d'un virement et les noms des comptes ne disent rien : tout
+    virement entre ces comptes les porte (« Virement Joint » n'a rien à soi, « Virement cadeau Paul » si)."""
+    return _flat_words(tx.description) - {w for a in accounts for w in _flat_words(a.name)} - _SAID_BY_ANY_TRANSFER
+
+
+def _recognises_its_line(tx: Transaction, label: str, *accounts: Account) -> bool:
+    """Le nom donné par l'utilisateur se retrouve dans le libellé de la banque : cette ligne est bien la sienne."""
+    return bool(_own_words(tx, *accounts) & _flat_words(label))
 
 
 def _pointed_knowing_both_lines(db: Session, transfer: Transaction, line: str) -> bool:
@@ -305,19 +322,9 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
         knows_both = _pointed_knowing_both_lines(db, transfer, own_line)
         names_transfer = lambda h: not is_purchase_label(label_of(h)) and _names(label_of(h), accounts[held])
         # Une autre dépense prévue (saisie, ou échéance d'une récurrence) qui a pris la ligne du virement
-        another_purchase = lambda h: names_transfer(h) and (h.recurrence_id or _typed_by_hand(db, h)) and not (
-            _names(h.description, accounts[held]) or _TRANSFER_WORDS.search(h.description or ""))
+        another_purchase = lambda h: bool(names_transfer(h) and (h.recurrence_id or _typed_by_hand(db, h))
+                                          and _own_words(h, accounts[held], accounts[missing]))
         settled_long_ago = (date.today() - moved_on).days > MAX_DAYS_APART
-        halves = [h for h in db.query(Transaction).filter(
-            *posted, ~Transaction.csv_id.like("woob_coming_%"), Transaction.mirror_csv_id.is_(None),
-            getattr(Transaction, side) == missing, getattr(Transaction, other).is_(None),
-            Transaction.date_operation >= min(moved_on, transfer.date_operation) - timedelta(days=MAX_DAYS_APART),
-            Transaction.amount.between(transfer.amount - tol.SAME_AMOUNT_EPSILON, transfer.amount + tol.SAME_AMOUNT_EPSILON))
-            if _days_from_transfer(transfer, journal, line_days.get(h.csv_id, h.date_operation)) <= MAX_DAYS_APART
-            and bank_line_account(db, h.csv_id, owners) == missing and not (h.attachments and transfer.attachments)
-            and (read_far_enough or h.csv_id in just_read or (knows_both and h.csv_id in labels))
-            and (settled_long_ago or names_transfer(h) or not _known_by_the_user(db, h))
-            and (h.recurrence_id is None or another_purchase(h))]
         # Preuve, dans ce relevé, que l'autre côté n'existe pas : l'autre compte y est, et aucune de ses lignes du même
         # montant n'est libre (un ancien virement peut avoir perdu la trace de sa seconde ligne)
         amount = transfer.amount if side == "to_account_id" else -transfer.amount
@@ -325,6 +332,21 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
                        if tx.get("csv_id") and not tx.get("is_coming") and abs(float(tx.get("raw_amount") or 0) - amount) < tol.SAME_AMOUNT_EPSILON}
         proven = (read_far_enough and missing in read_since and knows_both
                   and same_amount <= Transaction.carried_lines(db, Transaction.carries_line(*same_amount)))
+        halves = [h for h in db.query(Transaction).filter(
+            *posted, ~Transaction.csv_id.like("woob_coming_%"), Transaction.mirror_csv_id.is_(None),
+            getattr(Transaction, side) == missing, getattr(Transaction, other).is_(None),
+            Transaction.date_operation >= min(moved_on, transfer.date_operation) - timedelta(days=MAX_DAYS_APART),
+            Transaction.amount.between(transfer.amount - tol.SAME_AMOUNT_EPSILON, transfer.amount + tol.SAME_AMOUNT_EPSILON))
+            if _days_from_transfer(transfer, journal, line_days.get(h.csv_id, h.date_operation)) <= MAX_DAYS_APART
+            and bank_line_account(db, h.csv_id, owners) == missing and not (h.attachments and transfer.attachments)
+            and (read_far_enough or h.csv_id in just_read or (knows_both and h.csv_id in labels))]
+        # Une opération lue à la banque et que l'utilisateur n'a pas touchée passe d'abord. La sienne (saisie, classée, ou
+        # échéance d'une récurrence) n'est reprise tout de suite que si elle porte la ligne d'un virement sans s'y
+        # reconnaître : « Kiné » pointé par « VIR SEPA JOINT KINE » n'est pas le virement vers le compte Joint
+        mistaken = lambda h: names_transfer(h) and not _recognises_its_line(h, label_of(h), accounts[held], accounts[missing])
+        takeable = lambda h: another_purchase(h) and mistaken(h) if h.recurrence_id is not None else settled_long_ago or mistaken(h)
+        theirs = [h for h in halves if h.recurrence_id is not None or _known_by_the_user(db, h)]
+        halves = [h for h in halves if h not in theirs] or [h for h in theirs if takeable(h)]
         separated = [h for h in halves if _separated_before(db, transfer, h)]
         halves = [h for h in halves if h not in separated]
         if separated and not halves and proven and any(h.csv_id in same_amount for h in separated):
@@ -373,6 +395,8 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
     return joined
 
 
+_SAID_BY_ANY_TRANSFER = {"virement", "versement", "transfert", "transfer", "compte", "sepa", "prlv", "prelevement", "interne",
+                         "internal", "vers", "depuis", "pour", "recu", "emis", "from", "permanent"}
 _TRANSFER_WORDS = re.compile(r"\b(?:VIR|VIRT|VIREMENT|VRT|TRANSFER|TRF)\b|^\W*WEB\b", re.IGNORECASE)
 
 

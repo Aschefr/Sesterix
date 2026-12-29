@@ -1,10 +1,35 @@
 from datetime import timedelta, date
 import hashlib
+import json
 from sqlalchemy import or_
 import logging
-from app.models import Transaction
+from app.models import ActionHistory, Transaction
 
 logger = logging.getLogger(__name__)
+
+def _former_lines(db, tx_sha: str, account_id: int) -> list:
+    """Empreintes des versions précédentes (sans compte) de cette ligne déjà enregistrées pour ce compte, dans l'ordre du
+    fichier. L'opération qui en porte une est sur ce compte, ou y était quand elle l'a reçue : l'utilisateur a pu la
+    déplacer depuis, et le numéro dépendait de la place de la ligne parmi tous les comptes du fichier."""
+    prefix, found = f"csv_{tx_sha}_", set()
+    for tx_id, origin, target, first, second in db.query(
+            Transaction.id, Transaction.from_account_id, Transaction.to_account_id, Transaction.csv_id,
+            Transaction.mirror_csv_id).filter(or_(Transaction.csv_id.startswith(prefix, autoescape=True),
+                                                  Transaction.mirror_csv_id.startswith(prefix, autoescape=True))):
+        for line in (first, second):
+            if not line or not line.startswith(prefix):
+                continue
+            accounts = (origin, target)
+            if account_id not in accounts:
+                received = db.query(ActionHistory.new_state).filter(
+                    ActionHistory.entity_type == "transaction", ActionHistory.entity_id == tx_id,
+                    ActionHistory.new_state.contains(line, autoescape=True)).order_by(ActionHistory.id).first()
+                state = json.loads(received[0] or "null") or {} if received else {}
+                accounts = (state.get("from_account_id"), state.get("to_account_id"))
+            if account_id in accounts:
+                found.add(line)
+    return sorted(found, key=lambda line: (len(line), line))
+
 
 MAX_LABEL_CHARS = 500  # un libellé de banque tient en 140 caractères
 
@@ -488,7 +513,7 @@ def extract_all_sections_parsed(
     accounts_out = []
     used_account_ids = set()
     matched_ids_global = set()
-    tx_sig_counts, own_counts = {}, {}
+    tx_sig_counts, own_counts, former_lines = {}, {}, {}
     ignored_lines = {}
     if db is not None:
         from app.services.bank_sync.pending_store import get_dismissed_transactions
@@ -710,10 +735,14 @@ def extract_all_sections_parsed(
                 own_sha = hashlib.sha256(f"{target_acc_id}_{tx_sig_raw}".encode('utf-8')).hexdigest()[:12]
                 own_counts[own_sha] = own_counts.get(own_sha, 0) + 1
                 deterministic_csv_id = f"csv_{own_sha}_{own_counts[own_sha] - 1}"
-                if db is not None and (former in ignored_lines or db.query(Transaction.id).filter(
-                        Transaction.carries_line(former),
-                        or_(Transaction.from_account_id == target_acc_id, Transaction.to_account_id == target_acc_id)).first()):
-                    deterministic_csv_id = former
+                if db is not None:
+                    if (target_acc_id, tx_sha) not in former_lines:
+                        former_lines[(target_acc_id, tx_sha)] = _former_lines(db, tx_sha, target_acc_id)
+                    saved_before = former_lines[(target_acc_id, tx_sha)]
+                    if own_counts[own_sha] <= len(saved_before):
+                        deterministic_csv_id = saved_before[own_counts[own_sha] - 1]
+                    elif former in ignored_lines:
+                        deterministic_csv_id = former
 
             tx_results.append({
                 "csv_id": deterministic_csv_id,
@@ -740,6 +769,11 @@ def extract_all_sections_parsed(
                      for t in tx_results]
             matches = match_statement_lines(db, lines, target_acc_id, matched_ids_global, require_account=False)
             for t, match_info in zip(tx_results, matches):
+                if not match_info and t["csv_id"] in saved:
+                    # Déjà enregistrée, puis déplacée par l'utilisateur sur un autre compte : c'est toujours son opération
+                    holder = db.query(Transaction).filter(Transaction.carries_line(t["csv_id"])).first()
+                    match_info = holder and {"id": holder.id, "description": holder.description,
+                                             "already_reconciled": holder.settled}
                 if match_info:
                     t.update(_match_fields(match_info))
 

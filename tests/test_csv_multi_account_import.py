@@ -269,3 +269,21 @@ def test_the_same_line_in_the_files_of_two_accounts_is_two_operations(test_db):
     known, new = (extract_all_sections_parsed(rows, test_db, explicit_account_id=a)[0]["transactions"][0] for a in (1, 2))
     assert known["csv_id"] == former and known["already_reconciled"]
     assert new["csv_id"] != former and not new["is_reconciled"]
+
+
+def test_a_former_line_is_recognised_after_its_operation_changed_account(test_db):
+    """Importée par une version précédente puis déplacée par l'utilisateur : réimporter le fichier ne la double pas."""
+    import hashlib
+    from app.services.history_service import record_action, snapshot_entity
+    test_db.add_all([Account(id=1, name="Compte Courant", type="checking"), Account(id=2, name="Joint", type="checking")])
+    former = "csv_" + hashlib.sha256(b"2026-09-01_40.00_cheque cadeau").hexdigest()[:12] + "_0"
+    moved = Transaction(description="Cadeau", amount=40.0, type="expense", from_account_id=1, csv_id=former,
+                        date_operation=date(2026, 9, 1), reconciliation_date=date(2026, 9, 2))
+    test_db.add(moved)
+    test_db.flush()
+    record_action(test_db, "transaction", moved.id, "CREATE", None, snapshot_entity(moved))
+    moved.from_account_id = 2
+    test_db.commit()
+    rows = [["Date", "Description", "Montant"], ["01/09/2026", "CHEQUE CADEAU", "-40,00"]]
+    again = extract_all_sections_parsed(rows, test_db, explicit_account_id=1)[0]["transactions"][0]
+    assert again["csv_id"] == former and again["already_reconciled"]

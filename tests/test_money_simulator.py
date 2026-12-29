@@ -725,3 +725,44 @@ def test_a_planned_purchase_gives_the_line_of_the_transfer_back(world):
         assert transfer_pairing.join_lone_halves(world.db, [account]) == 1
     assert {transfer.csv_id, transfer.mirror_csv_id} == {"woob_fake_0002_credit", "woob_fake_0001_debit"}
     assert bought.csv_id is None and bought.reconciliation_date is None and bought.description == "Cadeau"
+
+
+@pytest.mark.parametrize("name, label, kept", [
+    ("Kiné", "VIR SEPA LIVRET KINE", True),          # il se reconnaît dans sa ligne : c'est bien la sienne
+    ("Cadeau Paul", "VIREMENT VERS LIVRET", False),  # rien de lui dans cette ligne : c'est celle du virement
+])
+def test_a_purchase_that_recognises_its_line_keeps_it(world, name, label, kept):
+    """Un achat saisi dont le libellé nomme l'autre compte ne cède sa ligne au virement que s'il ne s'y reconnaît pas."""
+    day = world.day
+    transfer = _plan(world, csv_id="woob_fake_0002_credit", reconciliation_date=day)
+    bought = Transaction(description=name, amount=40.0, type="expense", from_account_id=1, date_operation=day)
+    world._save(bought)
+    history_service.record_action(world.db, "transaction", bought.id, "CREATE", None, history_service.snapshot_entity(bought))
+    bought.csv_id, bought.raw_description, bought.reconciliation_date = "woob_fake_0001_debit", label, day
+    world.db.commit()
+    account = {"account_id": 1, "read_since": str(day), "transactions": [], "new_lines": ["woob_fake_0001_debit"]}
+    with world._clock():
+        assert transfer_pairing.join_lone_halves(world.db, [account]) == (0 if kept else 1)
+    assert (bought.csv_id == "woob_fake_0001_debit") is kept and (transfer.mirror_csv_id is None) is kept
+
+
+def test_a_line_the_user_never_touched_goes_first(world):
+    """La vraie ligne du virement est là, intacte : c'est elle qu'il prend, pas celle d'un achat de l'utilisateur."""
+    day = world.day
+    transfer = _plan(world, csv_id="woob_fake_0002_credit", reconciliation_date=day)
+    bought = Transaction(description="Cadeau Paul", amount=40.0, type="expense", from_account_id=1, date_operation=day)
+    debit = Transaction(description="Banque en ligne", amount=40.0, type="expense", from_account_id=1, date_operation=day,
+                        csv_id="woob_fake_0001_real", raw_description="PRLV SEPA BANQUE EN LIGNE", reconciliation_date=day)
+    world._save(bought)
+    world.db.add(debit)  # lue à la banque, jamais touchée
+    world.db.flush()
+    history_service.record_action(world.db, "transaction", debit.id, "CREATE", None, history_service.snapshot_entity(debit),
+                                  user_name="Automatisme (Rapprochement)")
+    bought.csv_id, bought.raw_description, bought.reconciliation_date = "woob_fake_0001_debit", "VIREMENT VERS LIVRET", day
+    world.db.commit()
+    account = {"account_id": 1, "read_since": str(day), "transactions": [],
+               "new_lines": ["woob_fake_0001_debit", "woob_fake_0001_real"]}
+    with world._clock():
+        assert transfer_pairing.join_lone_halves(world.db, [account]) == 1
+    assert {transfer.csv_id, transfer.mirror_csv_id} == {"woob_fake_0002_credit", "woob_fake_0001_real"}
+    assert bought.csv_id == "woob_fake_0001_debit" and bought.reconciliation_date == day
