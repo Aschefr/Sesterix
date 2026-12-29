@@ -300,6 +300,9 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
             [(line, day) for line, day in _journal_bank_lines(db, transfer.id) if line == own_line and day]
         moved_on = journal[0][1] if journal else transfer.date_operation  # jour où la banque a passé ce virement
         read_far_enough = own_line in just_read or (missing in read_since and read_since[missing] <= moved_on)
+        # Un compte qui bouge peu : sa plus ancienne ligne lue peut être celle du virement, passée un ou deux jours après
+        # l'autre. Elle est dans ce relevé, et ce virement n'a pas pu en oublier une autre : il aurait retenu les deux
+        knows_both = _pointed_knowing_both_lines(db, transfer, own_line)
         names_transfer = lambda h: not is_purchase_label(label_of(h)) and _names(label_of(h), accounts[held])
         # Une autre dépense prévue (saisie, ou échéance d'une récurrence) qui a pris la ligne du virement
         another_purchase = lambda h: names_transfer(h) and (h.recurrence_id or _typed_by_hand(db, h)) and not (
@@ -312,7 +315,7 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
             Transaction.amount.between(transfer.amount - tol.SAME_AMOUNT_EPSILON, transfer.amount + tol.SAME_AMOUNT_EPSILON))
             if _days_from_transfer(transfer, journal, line_days.get(h.csv_id, h.date_operation)) <= MAX_DAYS_APART
             and bank_line_account(db, h.csv_id, owners) == missing and not (h.attachments and transfer.attachments)
-            and (read_far_enough or h.csv_id in just_read)
+            and (read_far_enough or h.csv_id in just_read or (knows_both and h.csv_id in labels))
             and (settled_long_ago or names_transfer(h) or not _known_by_the_user(db, h))
             and (h.recurrence_id is None or another_purchase(h))]
         # Preuve, dans ce relevé, que l'autre côté n'existe pas : l'autre compte y est, et aucune de ses lignes du même
@@ -320,7 +323,7 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
         amount = transfer.amount if side == "to_account_id" else -transfer.amount
         same_amount = {tx["csv_id"] for acc in read_accounts if acc.get("account_id") == missing for tx in acc.get("transactions") or []
                        if tx.get("csv_id") and not tx.get("is_coming") and abs(float(tx.get("raw_amount") or 0) - amount) < tol.SAME_AMOUNT_EPSILON}
-        proven = (read_far_enough and missing in read_since and _pointed_knowing_both_lines(db, transfer, own_line)
+        proven = (read_far_enough and missing in read_since and knows_both
                   and same_amount <= Transaction.carried_lines(db, Transaction.carries_line(*same_amount)))
         separated = [h for h in halves if _separated_before(db, transfer, h)]
         halves = [h for h in halves if h not in separated]

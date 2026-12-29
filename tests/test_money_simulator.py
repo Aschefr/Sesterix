@@ -16,7 +16,7 @@ from tests.money_simulator import World, play
 
 
 @pytest.mark.parametrize("seed", [*range(12), 1025, 1063, 1103, 2019, 2103, 6055, 7024, 8042, 33461, 47207, 51027, 52022,
-                                  60023, 480001, 510009, 910029, 925054, 960025, 1015053, 1040034])  # les derniers ont perdu de l'argent un jour
+                                  60023, 480001, 510009, 910029, 925054, 960025, 1015053, 1040034, 1530084])  # les derniers ont perdu de l'argent un jour
 def test_every_bank_line_counts_once(seed):
     play(seed)
 
