@@ -475,7 +475,16 @@ async def sync_connection_stream(
     main_loop = asyncio.get_running_loop()
     register_2fa_session(session_id)
 
+    from app.services.autopilot_service import is_autopilot_enabled
+    from app.services.bank_sync.auto_sync import InteractiveStatement, file_statement
+    from app.services.bank_sync.label_refine import start_label_refinement
+    # Auto-Pilote actif : après le code de la banque, le relevé se range comme en arrière-plan, sans fenêtre de revue
+    files_itself = is_autopilot_enabled(db)
+    statement = InteractiveStatement(active_pid, conn.label)
+
     def sse_callback(event_type: str, payload: Dict[str, Any]):
+        if files_itself and event_type == "preview_ready":
+            return
         data_str = json.dumps({"session_id": session_id, **payload})
         msg = f"event: {event_type}\ndata: {data_str}\n\n"
         # Envoi thread-safe dans la queue asyncio depuis le thread worker
@@ -491,6 +500,23 @@ async def sync_connection_stream(
         worker_conn = None
         try:
             worker_conn = worker_db.query(BankConnection).filter(BankConnection.id == conn_id).first()
+            if files_itself:
+                preview = BankSyncService.fetch_preview_transactions(
+                    db=worker_db, connection=worker_conn, master_password=pw, since_days=30,
+                    event_callback=sse_callback, session_id=session_id, defer_ai=True, catch_up=True
+                )
+                if not statement.begin_filing():
+                    logger.info(f"[BankSync] Relevé {conn_id} abandonné : la fenêtre a été fermée avant la fin.")
+                    return
+                file_statement(worker_db, worker_conn, preview, active_pid, "manual")
+                worker_db.query(Notification).filter(
+                    Notification.type == "bank_sync_2fa",
+                    Notification.link_data.like(f'%"conn_id": {conn_id}%')
+                ).update({"is_read": True, "is_archived": True}, synchronize_session=False)
+                worker_db.commit()
+                start_label_refinement(active_pid)
+                sse_callback("statement_filed", {})
+                return
             preview = BankSyncService.sync_connection(
                 db=worker_db,
                 connection=worker_conn,
@@ -562,7 +588,10 @@ async def sync_connection_stream(
     import threading
     from app.request_profile import bind_profile
     worker_thread = threading.Thread(target=bind_profile(sync_worker, active_pid), daemon=True)
-    worker_thread.start()
+    if not statement.start(worker_thread):
+        unregister_2fa_session(session_id)
+        sse_callback("error", {"message": "Un relevé est déjà en cours pour ce profil."})
+        main_loop.call_soon_threadsafe(event_queue.put_nowait, None)
 
     async def event_generator():
         try:
@@ -573,6 +602,8 @@ async def sync_connection_stream(
                 yield msg
         except asyncio.CancelledError:
             unregister_2fa_session(session_id)
+        finally:
+            statement.drop()
 
     return StreamingResponse(
         event_generator(),

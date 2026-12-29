@@ -44,6 +44,66 @@ AUTO_SYNC_COOLDOWN_SECONDS = 15 * 60
 _ACTIVE_BACKGROUND_THREADS: Dict[str, threading.Thread] = {}
 # Avancement du relevé en cours par profil : {"total": int, "done": int, "current": str, "current_started": float}
 _SYNC_PROGRESS: Dict[str, Dict[str, Any]] = {}
+_SLOT_LOCK = threading.Lock()
+
+
+class InteractiveStatement:
+    """Relevé avec fenêtre (code SMS, validation) : il occupe la même place que celui en arrière-plan, un seul à la fois."""
+
+    def __init__(self, profile_id: str, label: str):
+        self.profile_id, self.label = profile_id, label
+        self.thread: Optional[threading.Thread] = None
+        self._lock = threading.Lock()
+        self._stage = "reading"
+
+    def start(self, thread: threading.Thread) -> bool:
+        """False : un relevé est déjà en cours pour ce profil, rien n'est lancé."""
+        self.thread = thread
+        if not _start_in_slot(self.profile_id, thread, interactive=self):
+            return False
+        _SYNC_PROGRESS[self.profile_id] = {"total": 1, "done": 0, "current": self.label, "current_started": time.time(), "phase": "connect"}
+        return True
+
+    def begin_filing(self) -> bool:
+        """Avant d'écrire les opérations. False si la fenêtre a été fermée : la lecture est abandonnée."""
+        with self._lock:
+            if self._stage == "dropped":
+                return False
+            self._stage = "filing"
+            return True
+
+    def drop(self) -> None:
+        """Fenêtre fermée : la place est rendue, sauf si l'enregistrement a commencé (il va jusqu'au bout)."""
+        with self._lock:
+            if self._stage != "reading":
+                return
+            self._stage = "dropped"
+        with _SLOT_LOCK:
+            if _ACTIVE_BACKGROUND_THREADS.get(self.profile_id) is self.thread:
+                _ACTIVE_BACKGROUND_THREADS.pop(self.profile_id, None)
+                _INTERACTIVE.pop(self.profile_id, None)
+
+
+_INTERACTIVE: Dict[str, InteractiveStatement] = {}
+
+
+def _start_in_slot(profile_id: str, thread: threading.Thread, interactive: Optional[InteractiveStatement] = None) -> bool:
+    with _SLOT_LOCK:
+        running = _ACTIVE_BACKGROUND_THREADS.get(profile_id)
+        if running and running.is_alive():
+            return False
+        thread.start()
+        _ACTIVE_BACKGROUND_THREADS[profile_id] = thread
+        _INTERACTIVE.pop(profile_id, None)
+        if interactive:
+            _INTERACTIVE[profile_id] = interactive
+        return True
+
+
+def is_interactive_statement_running(profile_id: Optional[str] = None) -> bool:
+    """Le relevé en cours a-t-il sa propre fenêtre ? Les autres écrans n'ont alors pas à le suivre."""
+    pid = _resolve_profile_id(profile_id)
+    return pid in _INTERACTIVE and is_background_sync_running(pid)
 
 
 def get_auto_sync_cooldown_status(db: Session, profile_id: Optional[str] = None) -> Dict[str, Any]:
@@ -136,6 +196,219 @@ def get_background_sync_progress(profile_id: Optional[str] = None) -> Optional[D
     }
 
 
+def file_statement(db: Session, conn: BankConnection, preview: Dict[str, Any], pid: str, trigger_source: str) -> None:
+    """Suite d'un relevé lu : classement par l'Auto-Pilote, sas, notification et état de la connexion."""
+    from app.services.autopilot_service import process_incoming_batch
+    _set_sync_phase(pid, "classify")
+    _t_proc = time.time()
+    auto_res = process_incoming_batch(db, conn.id, preview, profile_id=pid)
+    if preview.get("ai_deferred") and any(
+        tx.get("smart_ai_deferred") for acc in preview.get("accounts", []) for tx in acc.get("transactions", [])
+    ):
+        note_deferred_batch(pid, conn.id, auto_res.get("batch_id"))
+    logger.info(f"[BankAutoSync] '{conn.label}' : traitement Auto-Pilote {time.time() - _t_proc:.1f}s")
+
+    # Calculer le nombre de correspondances (confirmées / en attente) et nouvelles lignes
+    matches = 0
+    coming_matches = 0
+    new_txs = 0
+    auto_reconciled = auto_res.get("auto_reconciled", 0)
+    auto_committed = auto_res.get("auto_committed", 0)
+    needs_review = auto_res.get("needs_review", 0)
+
+    # Le sas ne garde que les lignes que l'Auto-Pilote n'a pas traitées. S'il a tout traité, le sas est vidé :
+    # le relevé brut ne doit alors pas être recompté comme s'il restait tout à faire.
+    pending_entry = _PENDING_SYNC_DATA.get(pid, {}).get(conn.id, {})
+    if not pending_entry and auto_res.get("status") != "completed":
+        pending_entry = preview
+    for acc in pending_entry.get("accounts", []):
+        for tx in acc.get("transactions", []):
+            if tx.get("is_reconciled") and not tx.get("already_reconciled") and tx.get("matched_db_id"):
+                if tx.get("is_coming"):
+                    coming_matches += 1
+                else:
+                    matches += 1
+            elif tx.get("is_coming") and not tx.get("is_reconciled") and not tx.get("is_dismissed") and not tx.get("is_auto_dismissed") and not tx.get("_excluded"):
+                coming_matches += 1
+            elif not tx.get("is_reconciled") and not tx.get("is_dismissed") and not tx.get("is_auto_dismissed") and not tx.get("_excluded"):
+                new_txs += 1
+
+    # Récupérer l'état de l'Auto-Pilote et les indicateurs du lot ingéré
+    from app.services.autopilot_service import is_autopilot_enabled
+    ap_active = is_autopilot_enabled(db)
+    is_manual = (trigger_source == "manual")
+
+    promoted_recurrences = auto_res.get("promoted_recurrences", 0)
+
+    # Notification seulement s'il y a du neuf ou quelque chose à faire : nouvelles opérations (à classer ou
+    # enregistrées par l'Auto-Pilote), opérations à rapprocher ou à vérifier. Un relevé qui ne fait que pointer
+    # des prévisions attendues reste silencieux. Échec et double authentification sont notifiés plus bas.
+    worth_notifying = (new_txs + auto_committed + matches + needs_review) > 0
+
+    # Créer une notification in-app adaptée au contexte :
+    # - Si l'Auto-Pilote est actif en tâche de fond (trigger non manuel) : notification orientée Auto-Pilote.
+    # - Si relevé manuel ou Auto-Pilote désactivé : notification de relevé bancaire classique.
+    if ap_active and not is_manual:
+        if worth_notifying:
+            ap_msg = []
+            if auto_reconciled == 1:
+                ap_msg.append("1 opération auto-rapprochée")
+            elif auto_reconciled > 1:
+                ap_msg.append(f"{auto_reconciled} opérations auto-rapprochées")
+
+            if auto_committed == 1:
+                ap_msg.append("1 écriture enregistrée")
+            elif auto_committed > 1:
+                ap_msg.append(f"{auto_committed} écritures enregistrées")
+
+            if promoted_recurrences == 1:
+                ap_msg.append("1 récurrence détectée")
+            elif promoted_recurrences > 1:
+                ap_msg.append(f"{promoted_recurrences} récurrences détectées")
+
+            if matches == 1:
+                ap_msg.append("1 opération à rapprocher")
+            elif matches > 1:
+                ap_msg.append(f"{matches} opérations à rapprocher")
+
+            if needs_review == 1:
+                ap_msg.append("1 opération à vérifier")
+            elif needs_review > 1:
+                ap_msg.append(f"{needs_review} opérations à vérifier")
+
+            if coming_matches == 1:
+                ap_msg.append("1 opération en attente")
+            elif coming_matches > 1:
+                ap_msg.append(f"{coming_matches} opérations en attente")
+
+            if new_txs == 1:
+                ap_msg.append("1 opération à classer")
+            elif new_txs > 1:
+                ap_msg.append(f"{new_txs} opérations à classer")
+
+            full_content = f"{conn.label} : " + ", ".join(ap_msg) + "."
+            has_pending = (matches > 0 or new_txs > 0 or needs_review > 0)
+            # Mode silencieux strict : si l'Auto-Pilote a agi de manière 100% autonome (aucune action manuelle requise),
+            # la notification est enregistrée comme déjà lue (is_read=True) afin d'éviter d'allumer le badge rouge de la cloche.
+            notif = Notification(
+                type="autopilot",
+                title=f"🤖 Auto-Pilote : {conn.label}",
+                content=full_content,
+                link_data=json.dumps({
+                    "view": "autopilot",
+                    "action": "open_pending" if (has_pending or auto_reconciled > 0 or auto_committed > 0) else "open_feed",
+                    "conn_id": conn.id,
+                    "conn_label": conn.label,
+                    "auto_reconciled": auto_reconciled,
+                    "auto_committed": auto_committed,
+                    "promoted": promoted_recurrences,
+                    "matches": matches,
+                    "coming": coming_matches,
+                    "new_txs": new_txs,
+                    "needs_review": needs_review,
+                    "batch_id": auto_res.get("batch_id")  # compteur mis à jour après le passage de l'IA
+                }),
+                is_read=not has_pending,
+                created_at=datetime.now(timezone.utc)
+            )
+            db.add(notif)
+        else:
+            logger.info(f"[BankAutoSync] Auto-Pilote actif : rien de neuf ni à faire pour '{conn.label}' (aucune notification).")
+    else:
+        # Mode standard ou relevé déclenché manuellement : notification bancaire classique
+        if worth_notifying:
+            notif_msg = []
+            if auto_reconciled == 1:
+                notif_msg.append("🤖 1 opération rapprochée automatiquement")
+            elif auto_reconciled > 1:
+                notif_msg.append(f"🤖 {auto_reconciled} opérations rapprochées automatiquement")
+            if auto_committed == 1:
+                notif_msg.append("🤖 1 opération enregistrée automatiquement")
+            elif auto_committed > 1:
+                notif_msg.append(f"🤖 {auto_committed} opérations enregistrées automatiquement")
+            if matches == 1:
+                notif_msg.append("1 opération à rapprocher")
+            elif matches > 1:
+                notif_msg.append(f"{matches} opérations à rapprocher")
+            if needs_review == 1:
+                notif_msg.append("1 opération à vérifier")
+            elif needs_review > 1:
+                notif_msg.append(f"{needs_review} opérations à vérifier")
+            if coming_matches == 1:
+                notif_msg.append("1 opération en attente")
+            elif coming_matches > 1:
+                notif_msg.append(f"{coming_matches} opérations en attente")
+            if new_txs == 1:
+                notif_msg.append("1 nouvelle opération")
+            elif new_txs > 1:
+                notif_msg.append(f"{new_txs} nouvelles opérations")
+
+            full_content = f"{conn.label} : " + ", ".join(notif_msg) + "."
+            notif = Notification(
+                type="bank_sync",
+                title=f"🏦 Synchronisation {conn.label}",
+                content=full_content,
+                link_data=json.dumps({
+                    "view": "accounts",
+                    "action": "open_pending",
+                    "conn_id": conn.id,
+                    "conn_label": conn.label,
+                    "matches": matches,
+                    "coming": coming_matches,
+                    "new_txs": new_txs,
+                    "needs_review": needs_review,
+                    "batch_id": auto_res.get("batch_id")  # compteur mis à jour après le passage de l'IA
+                }),
+                is_read=False,
+                created_at=datetime.now(timezone.utc)
+            )
+            db.add(notif)
+        else:
+            logger.info(f"[BankAutoSync] Rien de neuf ni à faire pour '{conn.label}' : relevé silencieux (aucune notification).")
+    # Alerte Garde-fou d'empreinte historique
+    suspicious_accs = [
+        acc.get("account_name", f"Compte #{acc.get('account_id')}")
+        for acc in (preview.get("accounts", []) if preview else [])
+        if acc.get("is_suspicious_statement")
+    ]
+    if suspicious_accs:
+        acc_list_str = ", ".join(suspicious_accs)
+        notif_guard = Notification(
+            type="bank_sync",
+            title=f"🛡️ Garde-fou activé : {conn.label}",
+            content=f"Relevé suspect détecté pour {acc_list_str} : aucune opération ne correspond à l'historique en base. Écritures automatiques bloquées par sécurité.",
+            link_data=json.dumps({
+                "view": "bank_sync",
+                "action": "open_pending",
+                "conn_id": conn.id,
+                "conn_label": conn.label,
+                "suspicious_guard": True
+            }),
+            is_read=False,
+            created_at=datetime.now(timezone.utc)
+        )
+        db.add(notif_guard)
+
+    from app.services.bank_sync.incomplete_history import report_incomplete_history
+    report_incomplete_history(db, conn, preview)
+
+    conn.last_sync_at = datetime.now(timezone.utc)
+    conn.last_sync_status = "auto_checked"
+    conn.last_sync_count = auto_reconciled + auto_committed + matches + new_txs
+    conn.last_error = None
+    # Archiver automatiquement les notifications d'erreur précédentes pour cette connexion
+    db.query(Notification).filter(
+        Notification.type == "bank_sync_error",
+        Notification.link_data.like(f'%"conn_id": {conn.id}%')
+    ).update({"is_read": True, "is_archived": True}, synchronize_session=False)
+    db.commit()
+    logger.info(
+        f"[BankAutoSync] Relevé terminé pour '{conn.label}' : {auto_reconciled} rapprochées et {auto_committed} enregistrées "
+        f"automatiquement, {matches} à rapprocher, {needs_review} à vérifier, {new_txs} nouvelles à classer, "
+        f"{coming_matches} en attente (profil={pid})"
+    )
+
+
 def execute_auto_sync_for_connection(
     db: Session,
     conn: BankConnection,
@@ -166,215 +439,8 @@ def execute_auto_sync_for_connection(
             catch_up=True,
             wait_in_background=True
         )
-        from app.services.autopilot_service import process_incoming_batch
-        _set_sync_phase(pid, "classify")
-        _t_proc = time.time()
-        auto_res = process_incoming_batch(db, conn.id, preview, profile_id=pid)
-        if preview.get("ai_deferred") and any(
-            tx.get("smart_ai_deferred") for acc in preview.get("accounts", []) for tx in acc.get("transactions", [])
-        ):
-            note_deferred_batch(pid, conn.id, auto_res.get("batch_id"))
-        logger.info(f"[BankAutoSync] '{conn.label}' : récupération {_t_proc - _t_fetch:.1f}s, traitement Auto-Pilote {time.time() - _t_proc:.1f}s")
-
-        # Calculer le nombre de correspondances (confirmées / en attente) et nouvelles lignes
-        matches = 0
-        coming_matches = 0
-        new_txs = 0
-        auto_reconciled = auto_res.get("auto_reconciled", 0)
-        auto_committed = auto_res.get("auto_committed", 0)
-        needs_review = auto_res.get("needs_review", 0)
-
-        # Le sas ne garde que les lignes que l'Auto-Pilote n'a pas traitées. S'il a tout traité, le sas est vidé :
-        # le relevé brut ne doit alors pas être recompté comme s'il restait tout à faire.
-        pending_entry = _PENDING_SYNC_DATA.get(pid, {}).get(conn.id, {})
-        if not pending_entry and auto_res.get("status") != "completed":
-            pending_entry = preview
-        for acc in pending_entry.get("accounts", []):
-            for tx in acc.get("transactions", []):
-                if tx.get("is_reconciled") and not tx.get("already_reconciled") and tx.get("matched_db_id"):
-                    if tx.get("is_coming"):
-                        coming_matches += 1
-                    else:
-                        matches += 1
-                elif tx.get("is_coming") and not tx.get("is_reconciled") and not tx.get("is_dismissed") and not tx.get("is_auto_dismissed") and not tx.get("_excluded"):
-                    coming_matches += 1
-                elif not tx.get("is_reconciled") and not tx.get("is_dismissed") and not tx.get("is_auto_dismissed") and not tx.get("_excluded"):
-                    new_txs += 1
-
-        # Récupérer l'état de l'Auto-Pilote et les indicateurs du lot ingéré
-        from app.services.autopilot_service import is_autopilot_enabled
-        ap_active = is_autopilot_enabled(db)
-        is_manual = (trigger_source == "manual")
-
-        promoted_recurrences = auto_res.get("promoted_recurrences", 0)
-
-        # Notification seulement s'il y a du neuf ou quelque chose à faire : nouvelles opérations (à classer ou
-        # enregistrées par l'Auto-Pilote), opérations à rapprocher ou à vérifier. Un relevé qui ne fait que pointer
-        # des prévisions attendues reste silencieux. Échec et double authentification sont notifiés plus bas.
-        worth_notifying = (new_txs + auto_committed + matches + needs_review) > 0
-
-        # Créer une notification in-app adaptée au contexte :
-        # - Si l'Auto-Pilote est actif en tâche de fond (trigger non manuel) : notification orientée Auto-Pilote.
-        # - Si relevé manuel ou Auto-Pilote désactivé : notification de relevé bancaire classique.
-        if ap_active and not is_manual:
-            if worth_notifying:
-                ap_msg = []
-                if auto_reconciled == 1:
-                    ap_msg.append("1 opération auto-rapprochée")
-                elif auto_reconciled > 1:
-                    ap_msg.append(f"{auto_reconciled} opérations auto-rapprochées")
-
-                if auto_committed == 1:
-                    ap_msg.append("1 écriture enregistrée")
-                elif auto_committed > 1:
-                    ap_msg.append(f"{auto_committed} écritures enregistrées")
-
-                if promoted_recurrences == 1:
-                    ap_msg.append("1 récurrence détectée")
-                elif promoted_recurrences > 1:
-                    ap_msg.append(f"{promoted_recurrences} récurrences détectées")
-
-                if matches == 1:
-                    ap_msg.append("1 opération à rapprocher")
-                elif matches > 1:
-                    ap_msg.append(f"{matches} opérations à rapprocher")
-
-                if needs_review == 1:
-                    ap_msg.append("1 opération à vérifier")
-                elif needs_review > 1:
-                    ap_msg.append(f"{needs_review} opérations à vérifier")
-
-                if coming_matches == 1:
-                    ap_msg.append("1 opération en attente")
-                elif coming_matches > 1:
-                    ap_msg.append(f"{coming_matches} opérations en attente")
-
-                if new_txs == 1:
-                    ap_msg.append("1 opération à classer")
-                elif new_txs > 1:
-                    ap_msg.append(f"{new_txs} opérations à classer")
-
-                full_content = f"{conn.label} : " + ", ".join(ap_msg) + "."
-                has_pending = (matches > 0 or new_txs > 0 or needs_review > 0)
-                # Mode silencieux strict : si l'Auto-Pilote a agi de manière 100% autonome (aucune action manuelle requise),
-                # la notification est enregistrée comme déjà lue (is_read=True) afin d'éviter d'allumer le badge rouge de la cloche.
-                notif = Notification(
-                    type="autopilot",
-                    title=f"🤖 Auto-Pilote : {conn.label}",
-                    content=full_content,
-                    link_data=json.dumps({
-                        "view": "autopilot",
-                        "action": "open_pending" if (has_pending or auto_reconciled > 0 or auto_committed > 0) else "open_feed",
-                        "conn_id": conn.id,
-                        "conn_label": conn.label,
-                        "auto_reconciled": auto_reconciled,
-                        "auto_committed": auto_committed,
-                        "promoted": promoted_recurrences,
-                        "matches": matches,
-                        "coming": coming_matches,
-                        "new_txs": new_txs,
-                        "needs_review": needs_review,
-                        "batch_id": auto_res.get("batch_id")  # compteur mis à jour après le passage de l'IA
-                    }),
-                    is_read=not has_pending,
-                    created_at=datetime.now(timezone.utc)
-                )
-                db.add(notif)
-            else:
-                logger.info(f"[BankAutoSync] Auto-Pilote actif : rien de neuf ni à faire pour '{conn.label}' (aucune notification).")
-        else:
-            # Mode standard ou relevé déclenché manuellement : notification bancaire classique
-            if worth_notifying:
-                notif_msg = []
-                if auto_reconciled == 1:
-                    notif_msg.append("🤖 1 opération rapprochée automatiquement")
-                elif auto_reconciled > 1:
-                    notif_msg.append(f"🤖 {auto_reconciled} opérations rapprochées automatiquement")
-                if auto_committed == 1:
-                    notif_msg.append("🤖 1 opération enregistrée automatiquement")
-                elif auto_committed > 1:
-                    notif_msg.append(f"🤖 {auto_committed} opérations enregistrées automatiquement")
-                if matches == 1:
-                    notif_msg.append("1 opération à rapprocher")
-                elif matches > 1:
-                    notif_msg.append(f"{matches} opérations à rapprocher")
-                if needs_review == 1:
-                    notif_msg.append("1 opération à vérifier")
-                elif needs_review > 1:
-                    notif_msg.append(f"{needs_review} opérations à vérifier")
-                if coming_matches == 1:
-                    notif_msg.append("1 opération en attente")
-                elif coming_matches > 1:
-                    notif_msg.append(f"{coming_matches} opérations en attente")
-                if new_txs == 1:
-                    notif_msg.append("1 nouvelle opération")
-                elif new_txs > 1:
-                    notif_msg.append(f"{new_txs} nouvelles opérations")
-
-                full_content = f"{conn.label} : " + ", ".join(notif_msg) + "."
-                notif = Notification(
-                    type="bank_sync",
-                    title=f"🏦 Synchronisation {conn.label}",
-                    content=full_content,
-                    link_data=json.dumps({
-                        "view": "accounts",
-                        "action": "open_pending",
-                        "conn_id": conn.id,
-                        "conn_label": conn.label,
-                        "matches": matches,
-                        "coming": coming_matches,
-                        "new_txs": new_txs,
-                        "needs_review": needs_review,
-                        "batch_id": auto_res.get("batch_id")  # compteur mis à jour après le passage de l'IA
-                    }),
-                    is_read=False,
-                    created_at=datetime.now(timezone.utc)
-                )
-                db.add(notif)
-            else:
-                logger.info(f"[BankAutoSync] Rien de neuf ni à faire pour '{conn.label}' : relevé silencieux (aucune notification).")
-        # Alerte Garde-fou d'empreinte historique
-        suspicious_accs = [
-            acc.get("account_name", f"Compte #{acc.get('account_id')}")
-            for acc in (preview.get("accounts", []) if preview else [])
-            if acc.get("is_suspicious_statement")
-        ]
-        if suspicious_accs:
-            acc_list_str = ", ".join(suspicious_accs)
-            notif_guard = Notification(
-                type="bank_sync",
-                title=f"🛡️ Garde-fou activé : {conn.label}",
-                content=f"Relevé suspect détecté pour {acc_list_str} : aucune opération ne correspond à l'historique en base. Écritures automatiques bloquées par sécurité.",
-                link_data=json.dumps({
-                    "view": "bank_sync",
-                    "action": "open_pending",
-                    "conn_id": conn.id,
-                    "conn_label": conn.label,
-                    "suspicious_guard": True
-                }),
-                is_read=False,
-                created_at=datetime.now(timezone.utc)
-            )
-            db.add(notif_guard)
-
-        from app.services.bank_sync.incomplete_history import report_incomplete_history
-        report_incomplete_history(db, conn, preview)
-
-        conn.last_sync_at = datetime.now(timezone.utc)
-        conn.last_sync_status = "auto_checked"
-        conn.last_sync_count = auto_reconciled + auto_committed + matches + new_txs
-        conn.last_error = None
-        # Archiver automatiquement les notifications d'erreur précédentes pour cette connexion
-        db.query(Notification).filter(
-            Notification.type == "bank_sync_error",
-            Notification.link_data.like(f'%"conn_id": {conn.id}%')
-        ).update({"is_read": True, "is_archived": True}, synchronize_session=False)
-        db.commit()
-        logger.info(
-            f"[BankAutoSync] Relevé terminé pour '{conn.label}' : {auto_reconciled} rapprochées et {auto_committed} enregistrées "
-            f"automatiquement, {matches} à rapprocher, {needs_review} à vérifier, {new_txs} nouvelles à classer, "
-            f"{coming_matches} en attente (profil={pid})"
-        )
+        logger.info(f"[BankAutoSync] '{conn.label}' : récupération {time.time() - _t_fetch:.1f}s")
+        file_statement(db, conn, preview, pid, trigger_source)
         return preview
     except Exception as e:
         from app.services.bank_sync_service import clean_error_message
@@ -631,8 +697,13 @@ def trigger_manual_auto_sync(
 
     from app.request_profile import bind_profile
     t = threading.Thread(target=bind_profile(_worker, pid), daemon=True)
-    _ACTIVE_BACKGROUND_THREADS[pid] = t
-    t.start()
+    if not _start_in_slot(pid, t):
+        return {
+            "ok": True,
+            "already_running": True,
+            "cooldown_active": False,
+            "message": "Un relevé automatique est déjà en cours d'exécution pour ce profil."
+        }
 
     return {
         "ok": True,

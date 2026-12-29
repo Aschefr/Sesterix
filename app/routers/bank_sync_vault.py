@@ -249,10 +249,11 @@ def get_bank_sync_status(profile_id: Optional[str] = None):
     from app.services.bank_sync_scheduler import is_background_sync_running
     active_pid = get_active_profile().get("id", "default")
     is_running = is_background_sync_running(active_pid)
-    from app.services.bank_sync.auto_sync import get_background_sync_progress
+    from app.services.bank_sync.auto_sync import get_background_sync_progress, is_interactive_statement_running
     from app.services.bank_sync.label_refine import is_refining, last_refined_count
     return {
         "is_running": is_running,
+        "interactive": is_interactive_statement_running(active_pid),
         "running_tasks": [active_pid] if is_running else [],
         "progress": get_background_sync_progress(active_pid) if is_running else None,
         "refining": is_refining(active_pid),
