@@ -1,6 +1,9 @@
 import {emptyLedgerFilters} from './ledgerFilterValues';
 import {ledgerControls} from './ledgerControls';
 import {filterTransactions} from './filterTransactions';
+import {sortLedger} from './ledgerSort';
+import {bulkEdit} from './bulkEdit';
+import type {BulkKind} from './ledgerSelection';
 import {lastDayBeforePay} from './ledgerPayPeriod';
 import {transactionBudgetMaps} from './historyFilterChoices';
 import {transactionTotals} from './ledgerTotals';
@@ -200,7 +203,7 @@ export const allOperations = {
         if (window.app.currentView !== 'all_operations') return;
 
         // Read filters
-        const {query, account:tAcc, month:tMonth, type:tType, attachments:tAttach, unreconciled:unrecChecked} = window.app.mountedScreen?.readLedgerFilters?.() ?? emptyLedgerFilters;
+        const {query, account:tAcc, month:tMonth, type:tType, attachments:tAttach, unreconciled:unrecChecked, sort} = window.app.mountedScreen?.readLedgerFilters?.() ?? emptyLedgerFilters;
         const q = window.cleanStringForSearch(query);
         const selectedCats = window.app.mountedScreen?.selectedCategories?.() || [];
 
@@ -237,15 +240,21 @@ export const allOperations = {
 
         window.app.mountedScreen?.updateTotals?.(transactionTotals(filtered, tAcc ? Number(tAcc) : null));
 
-        const index = filtered.findIndex(tx => {
+        filtered = sortLedger(filtered, sort, window.i18n.lang || 'fr');
+        // Trié autrement que par date, « aujourd'hui » n'est plus un endroit de la liste
+        const index = sort ? -1 : filtered.findIndex(tx => {
             const date = new Date(tx.date_operation);
             date.setHours(0, 0, 0, 0);
             return date <= today;
         });
         const anchors = index < 0 ? {} : { [filtered[index].id]: 'current-date-row' };
-        this._vt?.setData(filtered, { anchors, scrollToIndex: autoScroll ? index : undefined });
+        this._vt?.setData(filtered, { anchors, scrollToIndex: autoScroll && index >= 0 ? index : undefined });
 
         // Fix sticky table headers position
+    },
+
+    bulkEdit(kind:BulkKind, rows:LedgerTransaction[], anchor:HTMLElement, done:() => void) {
+        void bulkEdit(kind, rows, anchor, () => this.loadData(), done);
     },
 
     async toggleSkip(id:number) {

@@ -5,13 +5,13 @@ from typing import List, Optional, Tuple
 from datetime import date, datetime, timedelta
 
 from app.database import get_db
-from app.models import Transaction, Account, RecurrenceTemplate
-from app.schemas.api_schemas import TransactionCreate, TransactionUpdate, TransactionOut
+from app.models import Transaction, Account, Category, RecurrenceTemplate
+from app.schemas.api_schemas import BulkUpdateRequest, TransactionCreate, TransactionUpdate, TransactionOut
 from app.services.history_service import record_action, snapshot_entity, grouped_action
 from app.services.recurrence_links import follow_amount
 import logging
 from app.services import stats_cache
-from app.services.smart_label.operation_names import mark_corrected
+from app.services.smart_label.operation_names import USER_CONFIDENCE, mark_corrected
 
 logger = logging.getLogger(__name__)
 
@@ -282,9 +282,80 @@ def update_transaction(tx_id: int, tx_update: TransactionUpdate, propagate: bool
     db_tx = db.query(Transaction).filter(Transaction.id == tx_id).first()
     if not db_tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
-        
+
+    action_id, new_series_tpl = _apply_update(db, db_tx, tx_update.model_dump(exclude_unset=True), propagate, new_series)
+    db.commit()
+    if new_series_tpl:
+        _generate_new_series(db, new_series_tpl.id)
+    stats_cache.invalidate()
+    db.refresh(db_tx)
+    db_tx.action_id = action_id
+    return db_tx
+
+
+EXPENSE_TYPES = ("expense_fixed", "expense_var")
+
+
+@router.post("/bulk-update")
+@grouped_action
+def bulk_update_transactions(payload: BulkUpdateRequest, db: Session = Depends(get_db)):
+    """Donne la même catégorie ou le même nom aux opérations choisies, en une seule action annulable.
+
+    Une catégorie de dépense ne va qu'aux dépenses (qui en prennent la nature, fixe ou variable), une catégorie de
+    recette qu'aux recettes ; les virements entre comptes gardent la leur. Le reste est compté dans « skipped »."""
+    from app.services.autopilot_service import mark_decisions_corrected
+    # Nom de catégorie vide : « Sans catégorie »
+    category = Category(name=None, type="neutral") if payload.category == "" else None
+    if payload.category:
+        category = db.query(Category).filter(Category.name == payload.category).first()
+        if not category:
+            raise HTTPException(status_code=404, detail="Category not found")
+    name = (payload.description or "").strip()
+    if not category and not name:
+        raise HTTPException(status_code=400, detail="Nothing to change")
+    ids = list(dict.fromkeys(payload.ids))
+    rows = [tx for i in range(0, len(ids), 500)
+            for tx in db.query(Transaction).filter(Transaction.id.in_(ids[i:i + 500])).all()]
+    accepted = [tx for tx in rows if not category or _category_suits(tx, category)]
+    changed = sum(1 for tx in accepted if (category and (tx.category or None) != category.name) or (name and tx.description != name))
+    action_id = None
+    # De la plus ancienne à la plus récente : la suite d'une récurrence est déjà à jour quand vient son tour
+    for tx in sorted(accepted, key=lambda t: (t.date_operation, t.id)):
+        data = {}
+        if category and (tx.category or None) != category.name:
+            data["category"] = category.name
+        if category and tx.type != category.type and category.type in EXPENSE_TYPES + ("income",):
+            data["type"] = category.type
+        if name and tx.description != name:
+            data["description"] = name
+        # Rangée à la main : l'Auto-Pilote n'a plus à la faire vérifier (sauf prévision ou récurrence, examinées à part)
+        reviewed = bool(category and category.name and tx.needs_review and tx.reconciliation_date and tx.recurrence_id is None)
+        if not data and not reviewed:
+            continue
+        before = snapshot_entity(tx)
+        if reviewed:
+            data.update(needs_review=False, confidence_score=USER_CONFIDENCE)
+        if payload.modified_by:
+            data["modified_by"] = payload.modified_by
+        action_id, _ = _apply_update(db, tx, data, propagate=payload.propagate)
+        if reviewed:
+            mark_decisions_corrected(db, tx, before)
+    db.commit()
+    stats_cache.invalidate()
+    return {"updated": changed, "skipped": len(ids) - len(accepted), "action_id": action_id}
+
+
+def _category_suits(tx: Transaction, category: Category) -> bool:
+    if tx.type == "transfer" or (tx.from_account_id and tx.to_account_id):
+        return False
+    if category.type in EXPENSE_TYPES:
+        return tx.type in EXPENSE_TYPES
+    return category.type != "income" or tx.type == "income"
+
+
+def _apply_update(db: Session, db_tx: Transaction, update_data: dict, propagate: bool = False, new_series: bool = False) -> tuple:
+    """Applique une modification et l'inscrit dans l'historique, sans la valider en base : (action, nouvelle série)."""
     old_snapshot = snapshot_entity(db_tx)
-    update_data = tx_update.model_dump(exclude_unset=True)
     # Auto-set audit timestamp if modified_by is present (org mode)
     if "modified_by" in update_data and update_data["modified_by"]:
         update_data["modified_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -305,7 +376,7 @@ def update_transaction(tx_id: int, tx_update: TransactionUpdate, propagate: bool
     changed_keys = {k for k, v in update_data.items() if _is_field_changed(old_snapshot.get(k), v)}
     propagatable_keys = changed_keys - {
         'date_operation', 'reconciliation_date', 'id', 'created_at',
-        'created_by', 'modified_at', 'modified_by', 'is_skipped'
+        'created_by', 'modified_at', 'modified_by', 'is_skipped', 'needs_review', 'confidence_score'
     }
 
     for key, value in update_data.items():
@@ -371,13 +442,7 @@ def update_transaction(tx_id: int, tx_update: TransactionUpdate, propagate: bool
         new_snapshot["_new_series_marker"] = snapshot_entity(new_series_marker)
 
     action_id = record_action(db, "transaction", db_tx.id, "UPDATE", old_snapshot, new_snapshot, user_name=db_tx.modified_by)
-    db.commit()
-    if new_series_tpl:
-        _generate_new_series(db, new_series_tpl.id)
-    stats_cache.invalidate()
-    db.refresh(db_tx)
-    db_tx.action_id = action_id
-    return db_tx
+    return action_id, new_series_tpl
 
 @router.delete("/{tx_id}")
 def delete_transaction(tx_id: int, db: Session = Depends(get_db)):

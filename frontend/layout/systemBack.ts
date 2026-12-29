@@ -87,6 +87,12 @@ export function handleSystemBack(): SystemBackStep {
         closeOverlay(overlay);
         return 'overlay';
     }
+    // Mode en cours sur la page (sélection d'opérations) : le retour en sort avant de quitter la page
+    const mode = [...document.querySelectorAll<HTMLElement>('[data-system-back]')].filter(shown).at(-1);
+    if (mode) {
+        mode.click();
+        return 'overlay';
+    }
     // Assistant de démarrage : le retour suit son bouton « Retour » ; sur la première page, le système réduit l'application
     const wizard = document.getElementById('setupWizardOverlay');
     if (wizard && shown(wizard)) {

@@ -28,6 +28,8 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Période de paie : quand le salaire est en retard, la période en cours continue jusqu'à son arrivée. La suivante démarrait au jour prévu, dans le Cockpit, le Journal et les budgets. Un salaire attendu en fin de mois l'est encore les premiers jours du mois suivant. D'ici là, les dépenses prévues jusqu'à aujourd'hui sont déduites du reste à vivre
 - Enveloppes : l'Auto-Pilote ne propose plus de baisser un plafond après quelques mois calmes si les dépenses de l'année ou de la période en cours le justifient. La proposition indique les montants sur lesquels elle s'appuie
 - Application Windows : la taille de l'affichage se règle avec un bouton dans l'en-tête, Ctrl + molette, Ctrl et + ou -. Pratique sur un écran de faible résolution. Le choix est gardé sur ce PC
+- Historique : plusieurs opérations peuvent être modifiées d'un coup. Après une recherche, un filtre ou un tri, « Sélectionner » permet de cocher les opérations voulues (ou toutes) et de leur donner la même catégorie ou le même nom. Les virements gardent leur catégorie, et une seule annulation suffit pour tout remettre. La liste se trie par date, description, type, catégorie ou montant, depuis les en-têtes de colonnes ou, sur téléphone, depuis les filtres
+- Thème sombre : le vert des recettes est plus vif, pour se distinguer du blanc sur tous les écrans
 
 ## [1.23.3] - 2026-12-22
 

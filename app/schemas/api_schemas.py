@@ -89,6 +89,14 @@ class TransactionUpdate(BaseModel):
     def validate_dates(cls, v: Optional[date]) -> Optional[date]:
         return _validate_date_range(v)
 
+class BulkUpdateRequest(BaseModel):
+    ids: List[int] = Field(min_length=1, max_length=20000)
+    category: Optional[str] = None
+    description: Optional[str] = Field(default=None, max_length=500)
+    propagate: bool = False  # aussi les échéances suivantes des récurrences concernées
+    modified_by: Optional[str] = None
+
+
 class CrossProfileTransferRequest(BaseModel):
     target_profile_id: str
     target_account_id: int

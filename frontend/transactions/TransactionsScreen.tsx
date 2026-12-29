@@ -5,7 +5,7 @@ import {VirtualRows, type VirtualTable} from './VirtualTable';
 import {TransactionRow, type LedgerTransaction, type RowServices} from './TransactionRow';
 import {useLedgerFilters} from './useLedgerFilters';
 import type {LedgerFilterControl, LedgerFilterValues} from './ledgerFilterValues';
-import type {CSSProperties, Ref} from 'react';
+import type {CSSProperties, ReactNode, Ref} from 'react';
 import {BackgroundSyncButton} from '../banking/BackgroundSyncButton';
 import { CategoryFilter } from './CategoryFilter';
 import type { HistoryFilterChoices } from './historyFilterChoices';
@@ -21,6 +21,9 @@ import {LedgerDisplayMenu} from './LedgerDisplayMenu';
 import {categoryKey, categoryOrder, groupDone, groupTotal, pendingFirst} from './ledgerGroups';
 import {isOrgPeriod, orgPeriodChoices, orgPeriodRange} from './orgPeriod';
 import type {RowGroups} from './VirtualTable';
+import {createLedgerSelection, SelectAll, SelectGroup, SelectionBar, type BulkKind} from './ledgerSelection';
+import {isSortColumn, nextSort, sortChoices, sortDirection} from './ledgerSort';
+import {openOverlay} from '../layout/systemBack';
 
 export interface TransactionsProps extends ColumnsProps {
     filterControl?:Ref<LedgerFilterControl>;
@@ -43,6 +46,8 @@ export interface TransactionsProps extends ColumnsProps {
         back(): void; pending(anchor: HTMLElement): void; period(open:boolean): void;
         importFile(): void; sync(): void; automations(): void; add(): void;
         filter(): void; changePeriod(): void; resetCategories(): void;
+        // Historique : même catégorie ou même nom pour les opérations cochées
+        bulkEdit?(kind: BulkKind, rows: LedgerTransaction[], anchor: HTMLElement, done: () => void): void;
     };
 }
 
@@ -50,7 +55,7 @@ export interface Grouping { enabled: boolean; collapsed: boolean; pendingFirst?:
 
 const monthButton = { padding: '0 6px', fontSize: 11, height: 26, lineHeight: 1, borderRadius: 6, border: '1px solid var(--border-color)', background: 'var(--bg-surface)', cursor: 'pointer' };
 const dateInput = { minWidth: 110, height: 36, fontSize: 12, padding: '2px 6px', borderRadius: 10 };
-function Filters({ view, t, config, actions, filterCount = 0, filterChoices, categoryFilter, filterControl, draft, groups, regroup }: TransactionsProps & {draft:ReturnType<typeof useLedgerFilters>; groups:Grouping; regroup(value:Grouping):void}) {
+function Filters({ view, t, config, actions, filterCount = 0, filterChoices, categoryFilter, filterControl, draft, groups, regroup, select }: TransactionsProps & {draft:ReturnType<typeof useLedgerFilters>; groups:Grouping; regroup(value:Grouping):void; select?:ReactNode}) {
     const {values,update} = draft;
     function change(patch:Partial<LedgerFilterValues>) {
         update(patch);
@@ -101,12 +106,16 @@ function Filters({ view, t, config, actions, filterCount = 0, filterChoices, cat
             {!journal && <div className="filter-pill">{pillLabel('bank','label_account')}<select id="historyAccountFilter" value={values.account} className="filter-pill-select" style={{ minWidth: 120 }} onChange={event => change({account:event.currentTarget.value})}><option value="">{t('filter_all_accounts')}</option>
                 {filterChoices?.accounts.map(account => <option key={account.value} value={account.value}>{account.label}</option>)}
             </select></div>}
+            {!journal && <div className="filter-pill ledger-sort-pill">{pillLabel('list-magnifying-glass','ledger_sort_by')}<select id="historySort" value={sortChoices.includes(values.sort) ? values.sort : ''} className="filter-pill-select" onChange={event => change({sort:event.currentTarget.value})}>
+                {sortChoices.map(choice => <option key={choice} value={choice}>{t('ledger_sort_' + (choice || 'date:desc').replace(':', '_'))}</option>)}
+            </select></div>}
             {categoryFilter && <CategoryFilter id={view + 'CategoryFilter'} journal={journal} t={t} {...categoryFilter}
                 selected={filterControl ? values.categories : categoryFilter.selected}
                 change={categories => {update({categories});categoryFilter.change(categories);}}/>}
             <button className="btn btn-secondary" style={{ padding: '0 8px', fontSize: 13, borderRadius: 8, height: 36, lineHeight: '36px', minHeight: 36 }} onClick={actions.resetCategories} title={t('filter_reset_categories')}>↺</button>
         </div>
         <div className="view-filter-toggles ledger-display-tools">
+            {select}
             {groups.enabled && <button type="button" id={view + 'GroupsFold'} className="btn btn-secondary ledger-groups-fold"
                 title={t(groups.collapsed ? 'ledger_groups_expand_all' : 'ledger_groups_collapse_all')} aria-label={t(groups.collapsed ? 'ledger_groups_expand_all' : 'ledger_groups_collapse_all')}
                 onClick={() => regroup({...groups, collapsed:!groups.collapsed})}><LineIcon name={groups.collapsed ? 'caret-down' : 'caret-right'} /></button>}
@@ -156,6 +165,26 @@ export function TransactionsScreen(props: TransactionsProps) {
         actions.grouping?.(value);
     }
     const {money} = props;
+    const [selection] = useState(createLedgerSelection);
+    const [selecting, setSelecting] = useState(false);
+    const canSelect = !journal && !!actions.bulkEdit;
+    function stopSelecting() {
+        selection.clear();
+        setSelecting(false);
+    }
+    // Ordinateur : dans la barre de filtres ; téléphone : dans le menu « ⋯ »
+    const selectButton = (place: string, id?: string) => canSelect && <button type="button" id={id} className={'btn btn-secondary ' + place} aria-pressed={selecting}
+        title={t('ledger_select_hint')} onClick={() => selecting ? stopSelecting() : setSelecting(true)}>
+        <LineIcon name="check-circle" /> <span>{t('ledger_select')}</span></button>;
+    useEffect(() => {
+        if (!selecting) return;
+        // Échap sort de la sélection, sauf quand il ferme d'abord une fenêtre ou la liste des catégories
+        const escape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !openOverlay() && !document.getElementById('categoryPickerPopover')) stopSelecting();
+        };
+        window.addEventListener('keydown', escape, true);
+        return () => window.removeEventListener('keydown', escape, true);
+    }, [selecting]);
     const rowGroups = useMemo<RowGroups<LedgerTransaction> | undefined>(() => {
         if (!groups.enabled) return undefined;
         const open = (key: string) => opened[key] ?? !groups.collapsed;
@@ -163,10 +192,13 @@ export function TransactionsScreen(props: TransactionsProps) {
         return {
             of: categoryKey, compare: groups.pendingFirst ? pendingFirst(alphabetical) : alphabetical, open,
             expand: key => setOpened(current => ({...current, [key]: true})),
-            header: (key, rows) => <GroupHeader label={key || t('uncategorized')} rows={rows} open={open(key)} t={t} money={money}
-                toggle={() => setOpened(current => ({...current, [key]: !open(key)}))} />,
+            header: (key, rows) => {
+                const head = <GroupHeader label={key || t('uncategorized')} rows={rows} open={open(key)} t={t} money={money}
+                    toggle={() => setOpened(current => ({...current, [key]: !open(key)}))} />;
+                return selecting ? <div className="ledger-group-select"><SelectGroup name={key || t('uncategorized')} rows={rows} selection={selection} t={t}/>{head}</div> : head;
+            },
         };
-    }, [groups, opened, t, money]);
+    }, [groups, opened, t, money, selecting, selection]);
     const [actionsOpen, setActionsOpen] = useState(false);
     const actionsTrigger = useRef<HTMLButtonElement>(null);
     useEffect(() => {
@@ -248,6 +280,7 @@ export function TransactionsScreen(props: TransactionsProps) {
                 </div>
                 <div className="view-header-toolbar" role={actionsOpen ? 'menu' : undefined}>
                     {journal && <button id="btnTimelinePendingMenu" className="btn btn-secondary toolbar-btn mobile-pending-menu-item" disabled={review.pending} onClick={event => {const anchor=event.currentTarget;void review.run(()=>actions.pending(anchor));}} title={t('bank_sync_pending_review_tooltip')}>{review.pending?<BankLoading label={t('loading')}/>:<><LineIcon name="clipboard-text" /> <span className="pending-menu-label">{pendingLabel}</span> <span className="pending-menu-count badge" hidden={!pendingCount}>{pendingCount || '0'}</span></>}</button>}
+                    {selectButton('toolbar-btn ledger-select-phone', 'btnHistorySelect')}
                     <button className="btn btn-secondary toolbar-btn" data-i18n="btn_columns" onClick={() => setColumnsOpen(true)}>{t('btn_columns')}</button>
                     <button id="btnImportStatement" className={'btn btn-secondary toolbar-btn'+(launcher==='idle' ? '' : ' btn-ai-'+launcher)} onClick={actions.importFile}><LineIcon name="upload-simple" /> <span data-i18n="btn_import_statement">{t('btn_import_statement')}</span></button>
                     {journal && <button id="btnTimelineCaptures" className="btn btn-secondary toolbar-btn" title={t('capture_link_intro')} onClick={()=>openPurchaseCaptures()}><LineIcon name="receipt" /> <span>{t('capture_link_title')}</span></button>}
@@ -257,20 +290,26 @@ export function TransactionsScreen(props: TransactionsProps) {
                     <button className="btn btn-primary toolbar-btn mobile-fab" aria-label={t('btn_add_operation')} onClick={actions.add}><LineIcon name="plus" /> <span data-i18n="btn_add_operation">{t('btn_add_operation')}</span></button>
                 </div>
             </div>
-            <Filters {...props} draft={draft} groups={groups} regroup={regroup} />
+            <Filters {...props} draft={draft} groups={groups} regroup={regroup} select={selectButton('ledger-select-desktop')} />
             {journal && <div id="timelineGhostBox" style={{display:props.pending ? 'block':'none',marginTop:10}}>
                 <div id="ghostRowsBox">{props.pending && <JournalPendingOperations key={props.pending.generation} pending={props.pending} t={t}/>}</div>
             </div>}
             {mobile && widget}
         </div>
-        <div className="timeline-table-container" style={{ paddingBottom: 20 }}><table className="data-table timeline-table mobile-card-table" style={stickyTop === undefined ? undefined : {'--sticky-top':stickyTop + 'px'} as CSSProperties}>
-            <thead><tr><th className="col-marker" />{Object.entries(transactionColumns).map(([key,label]) => <th key={key} className={'col-' + key} data-i18n={label} style={{ textAlign: key === 'recon' ? 'center' : undefined }}>{t(label)}</th>)}
+        <div className="timeline-table-container" style={{ paddingBottom: 20 }}><table className={'data-table timeline-table mobile-card-table' + (selecting ? ' is-selecting' : '')} style={stickyTop === undefined ? undefined : {'--sticky-top':stickyTop + 'px'} as CSSProperties}>
+            <thead><tr><th className="col-marker" />{selecting && <th className="col-select"><SelectAll selection={selection} t={t}/></th>}{Object.entries(transactionColumns).map(([key,label]) => !journal && isSortColumn(key)
+                ? <th key={key} className={'col-' + key} aria-sort={sortDirection(draft.values.sort, key)}>
+                    <button type="button" className="ledger-sort" title={t('ledger_sort_hint')} onClick={() => { draft.update({sort:nextSort(draft.values.sort, key)}); actions.filter(); }}>
+                        <span data-i18n={label}>{t(label)}</span><LineIcon name="caret-down" size={12}/></button></th>
+                : <th key={key} className={'col-' + key} data-i18n={label} style={{ textAlign: key === 'recon' ? 'center' : undefined }}>{t(label)}</th>)}
                 <th className="col-actions" data-i18n="th_actions" style={{ textAlign: 'right' }}>{t('th_actions')}</th></tr></thead>
-            {props.tableControl && props.rowServices ? <VirtualRows control={props.tableControl} groups={rowGroups} columns={Object.keys(transactionColumns).length + 2}
+            {props.tableControl && props.rowServices ? <VirtualRows control={props.tableControl} groups={rowGroups} columns={Object.keys(transactionColumns).length + 2 + Number(selecting)}
+                onRows={canSelect ? selection.setRows : undefined}
                 id={journal ? 'timelineBody' : 'allOperationsBody'} empty={t(journal ? 'msg_no_operations_month' : 'msg_no_operations_period')}
-                render={(tx,anchor,highlight) => <TransactionRow tx={tx} anchor={anchor} highlight={highlight} s={props.rowServices!}/>}
+                render={(tx,anchor,highlight) => <TransactionRow tx={tx} anchor={anchor} highlight={highlight} s={props.rowServices!} selection={selecting ? selection : undefined}/>}
                 /> : <tbody id={journal ? 'timelineBody' : 'allOperationsBody'} />}
         </table></div>
-        {journal ? !mobile && widget : <div id="historyTotalsFooter" className="view-footer" style={{ position: 'sticky', bottom: -32, margin: '0 -32px -32px -32px', background: 'var(--bg-surface)', padding: '12px 32px 32px', borderTop: '2px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 -4px 10px rgba(0,0,0,0.1)', zIndex: 50, fontWeight: 500 }}>{props.totals && <TransactionTotals totals={props.totals} t={t} money={props.money} />}</div>}
+        {journal ? !mobile && widget : <div id="historyTotalsFooter" className="view-footer" style={{ position: 'sticky', bottom: -32, margin: '0 -32px -32px -32px', background: 'var(--bg-surface)', padding: '12px 32px 32px', borderTop: '2px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', boxShadow: '0 -4px 10px rgba(0,0,0,0.1)', zIndex: 50, fontWeight: 500 }}>{selecting ? <SelectionBar selection={selection} t={t} money={money} close={stopSelecting}
+            edit={(kind, anchor) => actions.bulkEdit?.(kind, selection.chosen(), anchor, () => selection.clear())} /> : props.totals && <TransactionTotals totals={props.totals} t={t} money={props.money} />}</div>}
     </>;
 }

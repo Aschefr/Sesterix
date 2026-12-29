@@ -768,6 +768,7 @@ export class App {
                     sync: () => window.BankSyncView ? window.BankSyncView.triggerBackgroundSyncNow() : this.loadView('accounts'),
                     automations: () => view.openAutomationsModal(), add: () => window.TimelineView.showAddRow(),
                     filter: () => view.applyFilters(),
+                    ...journal ? {} : {bulkEdit: (...edit: Parameters<typeof window.AllOperationsView.bulkEdit>) => window.AllOperationsView.bulkEdit(...edit)},
                     changePeriod: () => {
                         if (journal) window.TimelineView.savePeriod();
                         view.applyFilters();

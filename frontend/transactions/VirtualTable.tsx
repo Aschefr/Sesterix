@@ -31,9 +31,11 @@ interface VirtualRowsProps<T> {
     columns?:number;
     empty:string;
     render(row:T, anchor?:string, highlight?:string):ReactNode;
+    /** Lignes reçues par le tableau, après recherche et filtres. */
+    onRows?(rows:T[]):void;
 }
 
-export function VirtualRows<T extends {id:number}>({control,id,selector='.app-main',rowHeight=38,buffer=20,columns=15,empty,render,groups}:VirtualRowsProps<T>) {
+export function VirtualRows<T extends {id:number}>({control,id,selector='.app-main',rowHeight=38,buffer=20,columns=15,empty,render,groups,onRows}:VirtualRowsProps<T>) {
     const body = useRef<HTMLTableSectionElement>(null);
     const [data, setData] = useState<{rows:T[]; target:ScrollTarget; error?:string}>({rows:[],target:{}});
     const latest = useRef(data);
@@ -112,6 +114,7 @@ export function VirtualRows<T extends {id:number}>({control,id,selector='.app-ma
             const next={rows,target};
             latest.current=next;
             setData(next);
+            onRows?.(rows);
         },
         setError(error) {
             const next={rows:[],target:{},error};

@@ -4,6 +4,7 @@ import {createPortal} from 'react-dom';
 import type { ComponentPropsWithoutRef, MouseEvent } from 'react';
 import {LineIcon} from '../layout/LineIcon';
 import {isDueUnreconciled} from '../common/format';
+import {SelectCell, type LedgerSelection} from './ledgerSelection';
 
 export interface LedgerTransaction {
     id:number; amount:number; type:string; date_operation:string; date_saisie?:string; description?:string; category?:string;
@@ -78,7 +79,7 @@ function Reconciliation({tx,s}: {tx:LedgerTransaction;s:RowServices}) {
         <span className="recon-txt">{t('btn_reconcile')}</span><span className="recon-txt-phone" aria-hidden="true">{t('ledger_reconcile_chip')}</span></button>;
 }
 
-export function TransactionRow({tx,anchor,s,highlight}: {tx:LedgerTransaction;anchor?:string;s:RowServices;highlight?:string}) {
+export function TransactionRow({tx,anchor,s,highlight,selection}: {tx:LedgerTransaction;anchor?:string;s:RowServices;highlight?:string;selection?:LedgerSelection}) {
     const {t} = s;
     const [pending,setPending]=useState(false);
     const running=useRef(false);
@@ -105,10 +106,11 @@ export function TransactionRow({tx,anchor,s,highlight}: {tx:LedgerTransaction;an
     // Trait doré du thème Sesterix : ce qui attend d'être rapproché maintenant (pas ce que la banque annonce « à venir »)
     const toReconcile = isDueUnreconciled(tx) && s.reconciliationState(tx) !== 'match_coming';
     return <tr aria-busy={pending || undefined} style={pending ? {opacity:.5} : undefined} onClick={event => {
-        if (!pending && window.matchMedia('(max-width: 1024px)').matches && event.target instanceof Element &&
-            !event.target.closest('button, a, input, select, label, [role="button"]')) s.edit(tx.id);
+        if (pending || !(event.target instanceof Element) || event.target.closest('button, a, input, select, label, [role="button"]')) return;
+        if (selection) selection.mark([tx.id], !selection.ids().has(tx.id));
+        else if (window.matchMedia('(max-width: 1024px)').matches) s.edit(tx.id);
     }} data-id={tx.id} id={anchor} className={[highlight, tx.reconciliation_date && 'reconciled-row', tx.is_skipped && 'skipped-row', toReconcile && 'to-reconcile-row', recurring ? 'recurrent-row' : 'non-recurrent-row'].filter(Boolean).join(' ')}>
-        <td className="row-marker"/><td className="col-dateSaisie" data-label={t('dl_date_entry')}>{s.date(tx.date_saisie)}</td>
+        <td className="row-marker"/>{selection && <SelectCell tx={tx} selection={selection} t={t}/>}<td className="col-dateSaisie" data-label={t('dl_date_entry')}>{s.date(tx.date_saisie)}</td>
         <td className="col-date" data-label={t('dl_date_op')}>{s.overdue(tx) ? <span className="date-past-unreconciled" title={t('ledger_overdue')}>{s.date(tx.date_operation)}</span> : s.date(tx.date_operation)}</td>
         <td className="col-desc" data-label={t('dl_description')} title={tx.description || ''}><span className="desc-text"><PrivateText text={tx.description}/></span>
             {(crossStatus === 'pending' || crossStatus === 'rejected') && <div className={'ledger-cross ledger-'+crossStatus}>{crossStatus === 'pending' ? '⏳' : '❌'} {t('cross_profile_'+crossStatus)}</div>}

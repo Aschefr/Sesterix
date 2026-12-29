@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file.
 - Pay period: when the salary is late, the current period now continues until it arrives. The next one used to start on the planned day, in the Cockpit, the Journal and the budgets. A salary expected at the end of a month is still awaited during the first days of the next one. Until then, the planned expenses dated up to today are deducted from the left to spend
 - Envelopes: Auto-Pilot no longer suggests lowering a limit after a few quiet months when spending over the year or in the current period justifies it. The suggestion now shows the amounts it is based on
 - Windows app: the display size can now be changed, with a button in the header, Ctrl + scroll, Ctrl and + or -. Useful on a low-resolution screen. The choice is kept on this computer
+- History: several transactions can be changed at once. Search, filter or sort, then “Select”, tick the transactions (or all of them), and give them the same category or the same name. Transfers keep their category, and one undo reverts it all. The list can now be sorted by date, description, type, category or amount, from the column headers or, on a phone, from the filters
+- Dark theme: the green of income is brighter, so that it stands out from white on every screen
 
 ## [1.23.3] - 2026-12-22
 
