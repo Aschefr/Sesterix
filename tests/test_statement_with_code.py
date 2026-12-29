@@ -1,6 +1,7 @@
 """Relevé où la banque demande un code SMS : même suite qu'un relevé en arrière-plan, et un seul à la fois."""
 import json
 import threading
+import time
 from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest import mock
@@ -15,7 +16,7 @@ from woob.tools.value import Value
 
 from app.database import Base, get_db
 from app.main import app
-from app.models import Account, BankConnection, Transaction
+from app.models import Account, BankConnection, Notification, Transaction
 from app.services.bank_sync import auto_sync, sync_service
 from app.services.bank_sync.auto_sync import InteractiveStatement, _start_in_slot, is_background_sync_running, is_interactive_statement_running
 from app.services.bank_sync.twofa_manager import _TWOFA_SESSIONS, deliver_2fa_response
@@ -136,28 +137,75 @@ def test_second_statement_is_refused_while_one_runs(world):
         stop.set()
 
 
-def test_closing_the_window_frees_the_slot_and_files_nothing():
+@pytest.fixture
+def running():
     stop = threading.Event()
     statement = InteractiveStatement("essai", "Banque Exemple")
-    try:
-        assert statement.start(threading.Thread(target=stop.wait, daemon=True))
-        assert is_interactive_statement_running("essai")
-        statement.drop()
-        assert not is_background_sync_running("essai")
-        assert not statement.begin_filing()
-    finally:
-        stop.set()
+    assert statement.start(threading.Thread(target=stop.wait, daemon=True))
+    assert is_interactive_statement_running("essai")
+    yield statement
+    stop.set()
+    auto_sync._ACTIVE_BACKGROUND_THREADS.pop("essai", None)
+    auto_sync._INTERACTIVE.pop("essai", None)
 
 
-def test_closing_the_window_during_filing_keeps_the_slot():
-    stop = threading.Event()
-    statement = InteractiveStatement("essai", "Banque Exemple")
-    try:
-        assert statement.start(threading.Thread(target=stop.wait, daemon=True))
-        assert statement.begin_filing()
-        statement.drop()
-        assert is_background_sync_running("essai")
-    finally:
-        stop.set()
-        auto_sync._ACTIVE_BACKGROUND_THREADS.pop("essai", None)
-        auto_sync._INTERACTIVE.pop("essai", None)
+def test_closing_the_window_before_the_code_drops_the_statement(running):
+    running.close_window(cancelled=False)
+    assert running.dropped and not running.begin_filing()
+    assert not is_background_sync_running("essai")
+
+
+def test_closing_the_window_after_the_code_lets_the_statement_finish(running):
+    """Page rechargée pendant la lecture : abandonner ferait redemander un code. Le bouton suit la fin du relevé."""
+    running.awaits_user(False)
+    running.close_window(cancelled=False)
+    assert is_background_sync_running("essai") and not is_interactive_statement_running("essai")
+    assert running.begin_filing()
+
+
+def test_cancelling_after_the_code_stops_the_statement(running):
+    running.awaits_user(False)
+    running.close_window(cancelled=True)
+    assert not running.begin_filing() and not is_background_sync_running("essai")
+
+
+def test_closing_the_window_during_filing_keeps_the_slot(running):
+    assert running.begin_filing()
+    running.close_window(cancelled=True)
+    assert is_background_sync_running("essai")
+
+
+def test_cancelled_statement_leaves_the_connection_as_it_was(world):
+    done = threading.Event()
+
+    def cancel():
+        while not done.wait(0.05):
+            for session_id in list(_TWOFA_SESSIONS):
+                if session_id.startswith("sync_1_"):
+                    deliver_2fa_response(session_id, {"response_type": "cancel"})
+                    return
+    threading.Thread(target=cancel, daemon=True).start()
+    TestClient(app).get(URL, headers=STREAM)
+    done.set()
+    world.expire_all()
+    assert world.get(BankConnection, 1).last_sync_status == "2fa_required"
+    assert world.query(Notification).count() == 0
+
+
+def test_silent_stream_sends_pings(world, monkeypatch):
+    monkeypatch.setattr("app.routers.bank_sync.STREAM_PING_SECONDS", 0.02)
+    slow = FakeBank.iter_history
+    monkeypatch.setattr(FakeBank, "iter_history", lambda self, account: (time.sleep(0.3), slow(self, account))[1])
+    autopilot_on(world)
+    with mock.patch.dict(_TWOFA_SESSIONS):
+        threading.Timer(0.3, lambda: [deliver_2fa_response(s, {"response_type": "otp_code", "value": "1"}) for s in list(_TWOFA_SESSIONS)]).start()
+        text = TestClient(app).get(URL, headers=STREAM).text
+    assert ": ping" in text and "event: statement_filed" in text
+
+
+def test_report_does_not_name_the_connection(world):
+    from app.services.diagnostic_service import get_diagnostic_report
+    world.add(Notification(type="bank_sync_error", title="Échec relevé Banque Exemple", content="Erreur de Banque Exemple : délai dépassé"))
+    world.commit()
+    alerts = json.dumps(get_diagnostic_report(world)["recent_alerts"], ensure_ascii=False)
+    assert "Banque Exemple" not in alerts and "[fake]" in alerts

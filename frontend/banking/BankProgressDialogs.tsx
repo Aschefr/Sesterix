@@ -10,7 +10,7 @@ const initial:Progress={title:'',message:'',percent:25,visible:true};
 
 export function BankProgressDialogs({bank}: BankDialogProps) {
     const [progress,setProgress]=useState<Progress|null>(null);
-    const cancel=()=>bank.abortSync();
+    const cancel=()=>void bank.cancel2FA();
     const cancelButton=useBankDialogFocus(cancel,!!progress?.visible);
     useImperativeHandle(bankProgress,()=>change=>setProgress(previous=>change && {...(previous ?? initial),...change}),[]);
     useEffect(()=>()=>bank.abortSync(),[bank]);

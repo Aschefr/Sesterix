@@ -508,6 +508,7 @@ export const syncController = controllerMethods<SyncHost>()({
         es.addEventListener('progress', (e) => {
             if (!active()) return;
             const data = JSON.parse(e.data);
+            if (data.session_id) this.activeSessionId = data.session_id;
             const percent = progressByStep.get(data.step);
             // La lecture des comptes commence : la banque a accepté la validation, sa fenêtre laisse place à l'avancement
             const accepted = data.step === 'sync_account';
@@ -623,8 +624,13 @@ export const syncController = controllerMethods<SyncHost>()({
         bankApproval.current?.hide();
     },
 
+    // Fermer la page laisse finir un relevé dont le code est déjà donné ; « Annuler » l'arrête vraiment
     async cancel2FA() {
         const sessionId = this.activeSessionId;
+        const stream = this.eventSource;
+        this.eventSource = null; // plus rien à afficher de ce relevé ; le flux se ferme une fois l'annulation reçue
+        this.hide2FA();
+        this.abortSync();
         if (sessionId) {
             try {
                 await API.post('/api/bank-sync/2fa/respond', {
@@ -633,9 +639,7 @@ export const syncController = controllerMethods<SyncHost>()({
                 });
             } catch (_) {}
         }
-        if (sessionId !== this.activeSessionId) return;
-        this.hide2FA();
-        this.abortSync();
+        stream?.close();
     },
 
     abortSync() {

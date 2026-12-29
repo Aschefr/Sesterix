@@ -30,6 +30,7 @@ from app.services.bank_sync_service import (
     BankSyncService,
     clean_error_message,
     deliver_2fa_response,
+    is_2fa_session_cancelled,
     get_all_bank_backends,
     get_bank_backend,
     register_2fa_session,
@@ -41,6 +42,16 @@ from app.services.credential_vault import CredentialVault, VaultSessionManager
 from app.routers.bank_sync_vault import check_typed_master_password, refuse_secrets_from_phone
 
 logger = logging.getLogger(__name__)
+
+STREAM_PING_SECONDS = 15
+
+
+async def _next_event(events: asyncio.Queue) -> Optional[str]:
+    """Prochain message du flux, ou une ligne vide de sens pendant les silences de la banque : un proxy coupe un flux muet."""
+    try:
+        return await asyncio.wait_for(events.get(), STREAM_PING_SECONDS)
+    except asyncio.TimeoutError:
+        return ": ping\n\n"
 
 router = APIRouter(prefix="/api/bank-sync", tags=["bank-sync"])
 
@@ -337,7 +348,7 @@ async def test_connection_stream(
     async def event_generator():
         try:
             while True:
-                msg = await event_queue.get()
+                msg = await _next_event(event_queue)
                 if msg is None:
                     break
                 yield msg
@@ -483,7 +494,11 @@ async def sync_connection_stream(
     statement = InteractiveStatement(active_pid, conn.label)
 
     def sse_callback(event_type: str, payload: Dict[str, Any]):
-        if files_itself and event_type == "preview_ready":
+        if event_type == "2fa_required":
+            statement.awaits_user(True)
+        elif event_type == "code_received" or payload.get("step") == "sync_account":
+            statement.awaits_user(False)
+        if event_type == "code_received" or (files_itself and event_type == "preview_ready"):
             return
         data_str = json.dumps({"session_id": session_id, **payload})
         msg = f"event: {event_type}\ndata: {data_str}\n\n"
@@ -538,6 +553,11 @@ async def sync_connection_stream(
                     report_incomplete_history(worker_db, worker_conn, preview)
                 worker_db.commit()
         except Exception as e:
+            if statement.dropped or is_2fa_session_cancelled(session_id):
+                # Abandonné par l'utilisateur : l'état écrit par un relevé plus récent ne doit pas être remplacé
+                logger.info(f"[BankSync] Relevé {conn_id} abandonné avant la fin.")
+                sse_callback("error", {"message": "Relevé annulé."})
+                return
             err_msg = clean_error_message(e)
             logger.error(f"[BankSync] Erreur durant le flux de sync {conn_id} ({type(e).__name__}) : {err_msg}", exc_info=True)
             if worker_conn:
@@ -596,14 +616,13 @@ async def sync_connection_stream(
     async def event_generator():
         try:
             while True:
-                msg = await event_queue.get()
+                msg = await _next_event(event_queue)
                 if msg is None:
                     break
                 yield msg
-        except asyncio.CancelledError:
-            unregister_2fa_session(session_id)
         finally:
-            statement.drop()
+            statement.close_window(cancelled=is_2fa_session_cancelled(session_id))
+            unregister_2fa_session(session_id)
 
     return StreamingResponse(
         event_generator(),

@@ -299,12 +299,19 @@ def get_diagnostic_report(db_session=None) -> Dict[str, Any]:
                 .limit(10)
                 .all()
             )
+            # Le nom donné à une connexion peut être celui d'une personne : le module de la banque suffit
+            names = sorted(((c.label, c.backend) for c in db_session.query(BankConnection).all() if c.label), key=lambda x: -len(x[0]))
+
+            def without_names(text: str) -> str:
+                for name, backend in names:
+                    text = text.replace(name, f"[{backend}]")
+                return sanitize_text(text)
             for n in notifs:
                 recent_alerts.append({
                     "id": n.id,
                     "type": n.type,
-                    "title": sanitize_text(n.title),
-                    "content": sanitize_text(n.content),
+                    "title": without_names(n.title or ""),
+                    "content": without_names(n.content or ""),
                     "is_read": bool(n.is_read),
                     "created_at": n.created_at.strftime("%Y-%m-%d %H:%M:%S UTC") if n.created_at else None
                 })

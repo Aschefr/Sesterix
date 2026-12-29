@@ -58,7 +58,7 @@ export const VaultUnlock:StoryObj={
 
 export const StreamAbort:StoryObj={
     render:()=>{
-        const bank={abortSync:()=>bankProgress.current?.(null)} as unknown as BankActions;
+        const bank={abortSync:()=>bankProgress.current?.(null),cancel2FA:async()=>bankProgress.current?.(null)} as unknown as BankActions;
         return <><button onClick={()=>bankProgress.current?.({title:'Sync progress',message:'Secure channel',percent:60})}>Open</button><BankProgressDialogs bank={bank} aiEnabled={false}/></>;
     },
     play:async({canvas,canvasElement,userEvent})=>{

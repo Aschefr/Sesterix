@@ -55,6 +55,7 @@ class InteractiveStatement:
         self.thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
         self._stage = "reading"
+        self._awaits_user = True  # tant que la banque attend un code ou une validation
 
     def start(self, thread: threading.Thread) -> bool:
         """False : un relevé est déjà en cours pour ce profil, rien n'est lancé."""
@@ -72,16 +73,28 @@ class InteractiveStatement:
             self._stage = "filing"
             return True
 
-    def drop(self) -> None:
-        """Fenêtre fermée : la place est rendue, sauf si l'enregistrement a commencé (il va jusqu'au bout)."""
+    def awaits_user(self, waiting: bool) -> None:
         with self._lock:
-            if self._stage != "reading":
-                return
-            self._stage = "dropped"
+            self._awaits_user = waiting
+
+    @property
+    def dropped(self) -> bool:
+        with self._lock:
+            return self._stage == "dropped"
+
+    def close_window(self, cancelled: bool) -> None:
+        """Fenêtre fermée. Annulé, ou code encore attendu : le relevé est abandonné et la place rendue.
+        Sinon (page rechargée, onglet fermé, réseau coupé) il continue comme un relevé en arrière-plan :
+        l'abandonner ferait redemander un code à la banque."""
+        with self._lock:
+            drop = self._stage == "reading" and (cancelled or self._awaits_user)
+            if drop:
+                self._stage = "dropped"
         with _SLOT_LOCK:
-            if _ACTIVE_BACKGROUND_THREADS.get(self.profile_id) is self.thread:
-                _ACTIVE_BACKGROUND_THREADS.pop(self.profile_id, None)
+            if _INTERACTIVE.get(self.profile_id) is self:
                 _INTERACTIVE.pop(self.profile_id, None)
+            if drop and _ACTIVE_BACKGROUND_THREADS.get(self.profile_id) is self.thread:
+                _ACTIVE_BACKGROUND_THREADS.pop(self.profile_id, None)
 
 
 _INTERACTIVE: Dict[str, InteractiveStatement] = {}

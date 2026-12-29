@@ -642,6 +642,7 @@ class BankSyncService:
                     otp_val = resp.get("value", "").strip()
                     if not otp_val:
                         raise Exception("Aucun code fourni.")
+                    event_callback("code_received", {})
                     field_id = None
                     if hasattr(bq, "fields") and bq.fields:
                         field_id = getattr(bq.fields[0], "id", None)
