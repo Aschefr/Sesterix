@@ -1258,6 +1258,14 @@ def process_incoming_batch(
         from app.services.bank_sync.transfer_pairing import join_lone_halves
         join_lone_halves(db, preview_data.get("accounts", []))
 
+        # 2.B' Achat capturé puis débité article par article : ses débits prennent son nom, l'achat prévu disparaît
+        if cfg_auto_reconcile:
+            try:
+                from app.services.purchase_capture.split_debits import settle_split_purchases
+                settle_split_purchases(db, (acc.get("account_id") for acc in preview_data.get("accounts", [])))
+            except Exception as split_err:
+                logger.warning(f"[AutoPilot] Achats débités en plusieurs fois non traités : {split_err}")
+
         # 2.C Premier relevé d'un compte : solde de départ recalé pour que le solde pointé égale la banque
         try:
             align_opening_balances(db, preview_data.get("accounts", []), first_statement_ids)

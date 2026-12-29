@@ -860,10 +860,21 @@ def _group_members(db, action: ActionHistory, group: str):
     return [r for r in rows if group_of(r) == group]
 
 
-def _release_bank_lines(db, members) -> None:
+def _leaves_bank_line(member: ActionHistory, state_field: str) -> bool:
+    """Une entrée qui n'a noté que quelques champs (un nom, une catégorie) ne remet pas la ligne de la banque :
+    elle ne doit donc pas la retirer non plus."""
+    try:
+        state = json.loads(getattr(member, state_field) or "null")
+    except ValueError:
+        return False
+    return isinstance(state, dict) and bool(state) and "csv_id" not in state
+
+
+def _release_bank_lines(db, members, state_field: str) -> None:
     """Libère les lignes de la banque des opérations du groupe avant de les remettre : un échange de lignes entre deux
     prévisions se défait sans heurter l'unicité, quel que soit l'ordre des entrées."""
-    ids = {m.entity_id for m in members if m.entity_type == "transaction" and m.entity_id}
+    ids = {m.entity_id for m in members if m.entity_type == "transaction" and m.entity_id
+           and not _leaves_bank_line(m, state_field)}
     if ids:
         db.query(Transaction).filter(Transaction.id.in_(ids)).update({"csv_id": None}, synchronize_session="fetch")
         db.flush()
@@ -942,7 +953,7 @@ def _undo_entry(db, action: ActionHistory):
     if not group:
         members = sorted(_legacy_pair(db, action), key=lambda m: m.id, reverse=True)
         if len(members) > 1:
-            _release_bank_lines(db, members)
+            _release_bank_lines(db, members, "previous_state")
         warning = None
         for m in members:
             ok, w = undo_action(db, m)
@@ -952,7 +963,7 @@ def _undo_entry(db, action: ActionHistory):
         _stamp_undone(members)
         return True, warning
     members = sorted((m for m in _group_members(db, action, group) if not m.is_undone), key=lambda m: m.id, reverse=True)
-    _release_bank_lines(db, members)
+    _release_bank_lines(db, members, "previous_state")
     warning = None
     for m in members:
         ok, w = undo_action(db, m, _in_group=True)
@@ -969,7 +980,7 @@ def _redo_entry(db, action: ActionHistory):
     if not group:
         members = _legacy_pair(db, action)
         if len(members) > 1:
-            _release_bank_lines(db, members)
+            _release_bank_lines(db, members, "new_state")
         warning = None
         for m in members:
             ok, w = redo_action(db, m)
@@ -979,7 +990,7 @@ def _redo_entry(db, action: ActionHistory):
             warning = warning or w
         return True, warning
     members = sorted((m for m in _group_members(db, action, group) if m.is_undone), key=lambda m: m.id)
-    _release_bank_lines(db, members)
+    _release_bank_lines(db, members, "new_state")
     warning = None
     for m in members:
         ok, w = redo_action(db, m)

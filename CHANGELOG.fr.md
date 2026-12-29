@@ -2,6 +2,10 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
+## [Unreleased]
+
+- Achats depuis une capture : une commande que la banque débite article par article (un débit par vendeur ou par colis) est maintenant reconnue avec l'Auto-Pilote. Chaque débit prend le nom de ses articles et la catégorie de l'achat, et l'achat prévu ne compte plus en plus de ses débits.
+
 ## [1.23.7] - 2026-12-29
 
 - Sécurité : troisième partie de la relecture. Le code PIN d'un profil est maintenant exigé dans les derniers cas où il pouvait encore être contourné, notamment pendant la suppression d'un autre profil. La mise à jour est conseillée, surtout quand plusieurs personnes partagent le même Sesterix
