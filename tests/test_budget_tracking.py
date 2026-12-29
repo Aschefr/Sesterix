@@ -126,6 +126,31 @@ def test_recalibration_ignores_mixed_or_idle_periods(db):
     assert [(x["budget_name"], x["direction"], x["suggested_amount"]) for x in s] == [("Sous-utilisée", "down", 30.0)]
 
 
+def test_lower_limit_is_judged_on_the_whole_year(db):
+    # Achats irréguliers : trois périodes calmes, mais 1 500 € plus tôt dans l'année
+    _envelope(db, "Matériel", ["Matériel"], amount=300.0)
+    _three_periods(db, "Matériel", [60.0, 40.0, 110.0])
+    _spend(db, "Matériel", 1500.0, date.fromisoformat(bs.budget_period(db, -3)["start"]) - timedelta(days=90))
+    # Même calme récent, achats modestes le reste de l'année : la baisse couvre la moyenne de l'année
+    _envelope(db, "Sorties", ["Sorties"], amount=300.0)
+    _three_periods(db, "Sorties", [60.0, 40.0, 110.0])
+    _spend(db, "Sorties", 500.0, date.fromisoformat(bs.budget_period(db, -3)["start"]) - timedelta(days=90))
+    s = bs.evaluate_monthly_budget_suggestions(db, force=True)
+    assert [x["budget_name"] for x in s] == ["Sorties"]
+    pending = bs.get_all_pending_budget_suggestions(db)[0]
+    assert 60.0 < pending["yearly_average"] <= pending["suggested_amount"] < 180.0
+
+
+def test_lower_limit_is_dropped_once_the_period_spends_more(db):
+    _envelope(db, "Sorties", ["Sorties"], amount=200.0)
+    _three_periods(db, "Sorties", [20.0, 35.0, 30.0])
+    assert bs.evaluate_monthly_budget_suggestions(db, force=True)[0]["suggested_amount"] == 30.0
+    assert len(bs.get_all_pending_budget_suggestions(db)) == 1
+    _spend(db, "Sorties", 90.0, TODAY)
+    assert bs.get_all_pending_budget_suggestions(db) == []
+    assert bs.evaluate_monthly_budget_suggestions(db, force=True) == []
+
+
 def test_new_period_expires_previous_pending_suggestions(db):
     db.add(AutopilotDecisionLog(batch_id="old", decision_type="budget_suggestion", action="SUGGESTED",
                                 entity_type="budget", entity_id=99, conn_id=-1, raw_snapshot="{}"))

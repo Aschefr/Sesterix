@@ -2419,6 +2419,36 @@ def _envelope_spend_between(db: Session, budget: Budget, cats: List[str], start:
     return max(sum(by_cat.values()), 0.0), by_cat
 
 
+def _lower_limit(db: Session, budget: Budget, cats: List[str], limit: float, typical: float, current: dict,
+                 today: date) -> tuple:
+    """Plafond plus bas défendable pour une enveloppe peu utilisée, et dépense moyenne par mois sur un an.
+
+    Quelques périodes calmes ne suffisent pas : des achats irréguliers (matériel, vacances) se jugent sur l'année.
+    Le plafond proposé couvre la moyenne de l'année et ce qui est déjà dépensé dans la période en cours ; None si
+    l'enveloppe n'est alors plus sous-utilisée."""
+    period_start = date.fromisoformat(current["start"])
+    first = db.query(func.min(Transaction.date_operation)).filter(Transaction.category.in_(cats)).scalar() or period_start
+    since, until = max(first, period_start - timedelta(days=365)), period_start - timedelta(days=1)
+    months = max(((until - since).days + 1) / 30.44, 1.0)
+    yearly = _envelope_spend_between(db, budget, cats, since, until)[0] / months
+    spent_now = _envelope_spend_between(db, budget, cats, period_start, today)[0]
+    wanted = max(typical, yearly)
+    suggested = _round_up_5(wanted)
+    if wanted >= limit * UNDER_USE_RATIO or spent_now > suggested:
+        return None, yearly
+    return suggested, yearly
+
+
+def _still_too_high(db: Session, budget_id: int, snap: dict, current: dict, today: date) -> bool:
+    """Une baisse de plafond proposée plus tôt tient-elle encore, avec les dépenses faites depuis ?"""
+    budget = db.query(Budget).filter(Budget.id == budget_id).first()
+    cats = [c for (c,) in db.query(BudgetCategory.category_name).filter(BudgetCategory.budget_id == budget_id).all()]
+    if not budget or not cats or not budget.monthly_amount:
+        return False
+    return _lower_limit(db, budget, cats, float(budget.monthly_amount), float(snap.get("avg_spending") or 0.0),
+                        current, today)[0] is not None
+
+
 def evaluate_monthly_budget_suggestions(
     db: Session,
     profile_id_or_force: Union[str, bool, None] = None,
@@ -2428,7 +2458,8 @@ def evaluate_monthly_budget_suggestions(
 
     Un plafond est un objectif : il ne suit plus la dépense mois après mois. Une suggestion (arrondie à 5 €)
     n'est émise que si l'enveloppe a été dépassée, ou utilisée à moins de 60 %, sur chacune des 3 dernières
-    périodes terminées (cycles de paie en mode personnel, mois en mode organisation). Les enveloppes de
+    périodes terminées (cycles de paie en mode personnel, mois en mode organisation). Une baisse doit aussi
+    tenir sur l'année et sur la période en cours (_lower_limit). Les enveloppes de
     charges fixes (suivies par les récurrences) et les enveloppes verrouillées ne sont pas concernées.
     Exécuté une fois par période, sauf force=True.
     """
@@ -2522,7 +2553,11 @@ def evaluate_monthly_budget_suggestions(
             direction = "down"
         else:
             continue
-        suggested = _round_up_5(max(typical, min_threshold))
+        suggested, yearly = _round_up_5(max(typical, min_threshold)), None
+        if direction == "down":
+            suggested, yearly = _lower_limit(db, b, cats, limit, max(typical, min_threshold), current, today)
+            if suggested is None:
+                continue
         if abs(suggested - limit) < max(5.0, limit * 0.05):
             continue
         delta_pct = round((suggested - limit) / limit * 100, 1)
@@ -2540,6 +2575,7 @@ def evaluate_monthly_budget_suggestions(
             "direction": direction,
             "avg_spending": round(typical, 2),
             "observed_months": len(periods),
+            "yearly_average": round(yearly, 2) if yearly is not None else None,
             "monthly_values": values,
             "periods": [{"start": p["start"], "end": p["end"], "spent": v} for p, v in zip(periods, values)],
             "period_kind": current["kind"],
@@ -2743,6 +2779,8 @@ def get_all_pending_budget_suggestions(db: Session) -> List[dict]:
     cfg_recalib = db.query(GlobalConfig).filter(GlobalConfig.key == "enable_budget_recalibration_suggestions").first()
     recalib_enabled = not (cfg_recalib and cfg_recalib.value and cfg_recalib.value.strip().lower() == "false")
 
+    today = date.today()
+    current = None
     results = []
     for d in pending:
         if d.decision_type == "budget_creation_suggestion" and not creation_enabled:
@@ -2763,6 +2801,11 @@ def get_all_pending_budget_suggestions(db: Session) -> List[dict]:
                 # L'enveloppe cible a été supprimée ou clôturée : la suggestion n'a plus d'objet
                 d.action = "EXPIRED"
                 continue
+            if snap_check.get("direction") == "down":
+                current = current or budget_period(db, 0, today)
+                if not _still_too_high(db, target_id, snap_check, current, today):
+                    d.action = "EXPIRED"
+                    continue
 
         snap = {}
         if d.raw_snapshot:

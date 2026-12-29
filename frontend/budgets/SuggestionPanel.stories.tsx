@@ -49,6 +49,29 @@ export const EditAndApply:StoryObj<typeof SuggestionPanel>={
         await expect(args.actions.applySuggestions).toHaveBeenCalledOnce();
     },
 };
+// Baisse de plafond proposée par l'Auto-Pilote : les montants des périodes et la moyenne de l'année sont affichés
+export const LowerLimitReasons:StoryObj<typeof SuggestionPanel>={
+    loaders:[async()=>{
+        let proposals:unknown[]=[];
+        const host={...budgetSuggestions,_sgT:(key:string,_:string,params?:Record<string,string|number>)=>t(key,params),
+            autopilotSuggestions:[{type:'recalibration',decision_id:1,budget_id:2,budget_name:'Sorties',current_amount:200,suggested_amount:45,
+                avg_spending:30,observed_months:3,monthly_values:[20,35,30],yearly_average:42.5}],
+            openSuggestions:async(preset:unknown[])=>{proposals=preset;}};
+        const previous=Object.getOwnPropertyDescriptor(window,'formatCurrency');
+        Object.defineProperty(window,'formatCurrency',{configurable:true,value:new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format});
+        try {await budgetSuggestions.openAutopilotSuggestions.call(host as never);}
+        finally {
+            if(previous) Object.defineProperty(window,'formatCurrency',previous);
+            else Reflect.deleteProperty(window,'formatCurrency');
+        }
+        return {proposals};
+    }],
+    render:(args,{loaded})=><SuggestionPanel {...args} sg={{...sg,source:'autopilot',unclassified:[],proposals:loaded.proposals}}/>,
+    play:async({canvas})=>{
+        const reason=await canvas.findByText(/Moins de 60 % du plafond utilisé sur les 3 dernières périodes/);
+        await expect(reason).toHaveTextContent(/20,00.*35,00.*30,00.*Moyenne sur un an : 42,50.*par mois/);
+    },
+};
 export const PendingApplication:StoryObj<typeof SuggestionPanel>={
     play:async({args,canvas,userEvent})=>{
         let finish!:()=>void;

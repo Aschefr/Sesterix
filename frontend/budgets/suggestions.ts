@@ -8,7 +8,7 @@ interface Raw {
     name?:string; type?:string; category?:string; categories?:string[]; cat_amounts?:Record<string,number>; cat_details?:Record<string,Detail>;
     target_budget_id?: number; target_budget_name?:string; current_amount?:number; suggested_amount?:number; suggested_period?:string;
     period?:string; is_exceptional?:boolean; justification?:string; decision_id?:number; budget_id?:number; entity_id?:number;
-    avg_spending?:number; budget_name?:string; observed_months?:number; additional_amount?:number;
+    avg_spending?:number; yearly_average?:number|null; monthly_values?:number[]; budget_name?:string; observed_months?:number; additional_amount?:number;
 }
 interface Category extends Detail {name:string; avg?:number;total_year?:number;suggested_period?:string}
 interface ResponseData {
@@ -87,7 +87,10 @@ export const budgetSuggestions = controllerMethods<Host>()({
         const proposals = items.map(s => {
             if (s.type === 'recalibration') {
                 const up = (s.suggested_amount || 0) > (s.current_amount || 0);
-                const avg = formatCurrency(s.avg_spending || 0);
+                // Les chiffres qui motivent la proposition : dépense de chaque période, puis moyenne de l'année
+                const list = (s.monthly_values?.length ? s.monthly_values : [s.avg_spending || 0]).map(v => formatCurrency(v)).join(', ');
+                const n = s.observed_months || 3;
+                const year = s.yearly_average != null ? ' ' + t('sg_recalib_year', 'Moyenne sur un an : {avg} par mois.', { avg: formatCurrency(s.yearly_average) }) : '';
                 return {
                     raw: s, kind: 'recalibration', name: s.budget_name || s.name || '',
                     targetId: s.budget_id || s.entity_id, targetName: s.budget_name || s.name || '',
@@ -95,8 +98,8 @@ export const budgetSuggestions = controllerMethods<Host>()({
                     amount: cents(s.suggested_amount || 0), original: cents(s.suggested_amount || 0),
                     period: s.period || 'monthly', exceptional: false,
                     reason: up
-                        ? t('sg_recalib_up', 'Dépassée {n} périodes de suite : vous dépensez en moyenne {avg}.', { n: s.observed_months || 3, avg })
-                        : t('sg_recalib_down', 'Sous-utilisée {n} périodes de suite : vous dépensez en moyenne {avg}.', { n: s.observed_months || 3, avg }),
+                        ? t('sg_recalib_up', 'Plafond dépassé sur les {n} dernières périodes ({list}).', { n, list })
+                        : t('sg_recalib_down', 'Moins de 60 % du plafond utilisé sur les {n} dernières périodes ({list}).', { n, list }) + year,
                     decisionId: s.decision_id, selected: true, edited: false,
                 };
             }

@@ -26,6 +26,7 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Catégories : supprimer une catégorie en versant ses opérations dans une autre fonctionne aussi quand un même budget suit les deux, et la catégorie supprimée ne revient plus au relevé suivant
 - Reste à vivre : une récurrence terminée (dernière mensualité payée) n'est plus déduite comme si une nouvelle mensualité allait arriver
 - Période de paie : quand le salaire est en retard, la période en cours continue jusqu'à son arrivée. La suivante démarrait au jour prévu, dans le Cockpit, le Journal et les budgets. Un salaire attendu en fin de mois l'est encore les premiers jours du mois suivant. D'ici là, les dépenses prévues jusqu'à aujourd'hui sont déduites du reste à vivre
+- Enveloppes : l'Auto-Pilote ne propose plus de baisser un plafond après quelques mois calmes si les dépenses de l'année ou de la période en cours le justifient. La proposition indique les montants sur lesquels elle s'appuie
 - Application Windows : la taille de l'affichage se règle avec un bouton dans l'en-tête, Ctrl + molette, Ctrl et + ou -. Pratique sur un écran de faible résolution. Le choix est gardé sur ce PC
 
 ## [1.23.3] - 2026-12-22

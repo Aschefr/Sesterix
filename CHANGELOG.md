@@ -26,6 +26,7 @@ All notable changes to this project will be documented in this file.
 - Categories: deleting a category while moving its transactions to another one also works when one budget follows both, and the deleted category no longer comes back with the next statement
 - Left to spend: a finished recurring operation (last instalment paid) is no longer deducted as if another instalment were coming
 - Pay period: when the salary is late, the current period now continues until it arrives. The next one used to start on the planned day, in the Cockpit, the Journal and the budgets. A salary expected at the end of a month is still awaited during the first days of the next one. Until then, the planned expenses dated up to today are deducted from the left to spend
+- Envelopes: Auto-Pilot no longer suggests lowering a limit after a few quiet months when spending over the year or in the current period justifies it. The suggestion now shows the amounts it is based on
 - Windows app: the display size can now be changed, with a button in the header, Ctrl + scroll, Ctrl and + or -. Useful on a low-resolution screen. The choice is kept on this computer
 
 ## [1.23.3] - 2026-12-22
