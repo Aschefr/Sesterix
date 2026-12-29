@@ -141,3 +141,14 @@ def test_a_shortfall_before_a_late_pay_arrives_is_not_after_it(monkeypatch, db):
     late = finance_engine.get_overdraft_warning(db, 1, current_date=date(2026, 12, 30))
     before = finance_engine.get_overdraft_warning(db, 1, current_date=date(2026, 12, 28))
     assert (late["is_after_next_paycheck"], before["is_after_next_paycheck"]) == (False, True)
+
+
+def test_without_any_known_pay_the_next_one_is_never_in_the_past(db, monkeypatch):
+    from app.services.finance_engine import predict_next_paycheck
+    db.query(Transaction).delete()
+    db.commit()
+    today = date.today()
+    monkeypatch.setattr("app.profile_manager.get_active_profile", lambda: {"id": "t", "pay_cycle_day": (today - timedelta(days=1)).day})
+    info = predict_next_paycheck(db)
+    assert today <= info["date"] <= today + timedelta(days=31)
+    assert info["logical_period"] == info["date"].strftime("%Y-%m")

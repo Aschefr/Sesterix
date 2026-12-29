@@ -1,6 +1,10 @@
 from datetime import timedelta, date
 import hashlib
+from sqlalchemy import or_
+import logging
 from app.models import Transaction
+
+logger = logging.getLogger(__name__)
 
 MAX_LABEL_CHARS = 500  # un libellé de banque tient en 140 caractères
 
@@ -484,7 +488,11 @@ def extract_all_sections_parsed(
     accounts_out = []
     used_account_ids = set()
     matched_ids_global = set()
-    tx_sig_counts = {}
+    tx_sig_counts, own_counts = {}, {}
+    ignored_lines = {}
+    if db is not None:
+        from app.services.bank_sync.pending_store import get_dismissed_transactions
+        ignored_lines = get_dismissed_transactions(db)
 
     for sec_i, block in enumerate(section_blocks):
         sec_rows = block["rows"]
@@ -695,6 +703,17 @@ def extract_all_sections_parsed(
             tx_sig_counts[tx_sha] = tx_sig_counts.get(tx_sha, 0) + 1
             occ_idx = tx_sig_counts[tx_sha] - 1
             deterministic_csv_id = f"csv_{tx_sha}_{occ_idx}"
+            if target_acc_id:
+                # La même ligne peut exister sur deux comptes : l'empreinte porte le compte. Celle des versions précédentes,
+                # sans compte, reste celle d'une ligne déjà enregistrée sur ce compte ou déjà ignorée
+                former = deterministic_csv_id
+                own_sha = hashlib.sha256(f"{target_acc_id}_{tx_sig_raw}".encode('utf-8')).hexdigest()[:12]
+                own_counts[own_sha] = own_counts.get(own_sha, 0) + 1
+                deterministic_csv_id = f"csv_{own_sha}_{own_counts[own_sha] - 1}"
+                if db is not None and (former in ignored_lines or db.query(Transaction.id).filter(
+                        Transaction.carries_line(former),
+                        or_(Transaction.from_account_id == target_acc_id, Transaction.to_account_id == target_acc_id)).first()):
+                    deterministic_csv_id = former
 
             tx_results.append({
                 "csv_id": deterministic_csv_id,
@@ -713,9 +732,12 @@ def extract_all_sections_parsed(
 
         if db is not None:
             # Le relevé entier d'un coup : les montants exacts d'abord, puis les montants changés arbitrés entre lignes.
-            # Sans l'empreinte de la ligne importée, comme avant (elle n'est pas une ligne de la banque en ligne)
+            # L'empreinte ne sert qu'aux lignes déjà enregistrées (deux lignes identiques gardent chacune leur opération) :
+            # sur une ligne nouvelle, elle cacherait les opérations déjà lues par la banque en ligne
+            saved = Transaction.carried_lines(db, Transaction.carries_line(*[t["csv_id"] for t in tx_results])) if target_acc_id else set()
             lines = [{"date_operation": t["date_operation"], "raw_amount": t["raw_amount"],
-                      "raw_description": t["raw_description"]} for t in tx_results]
+                      "raw_description": t["raw_description"], **({"csv_id": t["csv_id"]} if t["csv_id"] in saved else {})}
+                     for t in tx_results]
             matches = match_statement_lines(db, lines, target_acc_id, matched_ids_global, require_account=False)
             for t, match_info in zip(tx_results, matches):
                 if match_info:

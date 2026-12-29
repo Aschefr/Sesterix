@@ -514,12 +514,16 @@ def bank_line_account(db, line, accounts=None):
 def _release_lines_of_left_accounts(db, tx, accounts: dict) -> None:
     """Virement relié à tort puis corrigé : la ligne du compte qui n'y est plus redevient libre, sinon elle ne
     compterait plus nulle part."""
-    kept = [line for line in (tx.csv_id, tx.mirror_csv_id) if line and
+    held = [line for line in (tx.csv_id, tx.mirror_csv_id) if line]
+    kept = [line for line in held if
             bank_line_account(db, line, accounts) in (None, tx.from_account_id, tx.to_account_id)]
     if tx.from_account_id is None or tx.to_account_id is None:
         kept = kept[:1]
     if kept:  # les deux comptes changés : l'opération garde sa première ligne, comme une opération ordinaire
         tx.csv_id, tx.mirror_csv_id = (kept + [None])[:2]
+        announced = [line for line in held if line.startswith("woob_coming_")]
+        if len(announced) < len(held) and kept == announced:
+            tx.reconciliation_date = None  # la ligne passée est partie : celle qui reste n'est encore qu'annoncée
     else:
         tx.mirror_csv_id = None
 

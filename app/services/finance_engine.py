@@ -932,6 +932,11 @@ def predict_next_paycheck(db: Session):
             continue
         else:
             break
+    if not any(h.get("id") or h.get("is_override") for h in history_records):
+        # Aucune paie connue : rien ne peut être en retard. Le jour prévu ce mois-ci est passé, la prochaine est au mois suivant
+        due = date(logical_y, logical_m, min(predicted_day, calendar.monthrange(logical_y, logical_m)[1]))
+        if due < today:
+            logical_y, logical_m = next_y, next_m
             
     logical_period_str = f"{logical_y:04d}-{logical_m:02d}"
     

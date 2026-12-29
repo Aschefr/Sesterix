@@ -15,7 +15,8 @@ from app.services.bank_sync.transfer_pairing import LONE_HALF_USER
 from tests.money_simulator import World, play
 
 
-@pytest.mark.parametrize("seed", [*range(12), 1025, 1063, 1103, 2019, 2103, 6055, 7024, 8042])  # les derniers ont perdu de l'argent un jour
+@pytest.mark.parametrize("seed", [*range(12), 1025, 1063, 1103, 2019, 2103, 6055, 7024, 8042, 33461, 47207, 51027, 52022,
+                                  60023, 480001, 510009, 910029, 925054, 960025, 1015053, 1040034])  # les derniers ont perdu de l'argent un jour
 def test_every_bank_line_counts_once(seed):
     play(seed)
 
@@ -579,6 +580,7 @@ def test_undoing_the_joined_half_is_respected():
     apart = w.db.query(Transaction).count()
     w.statement(everything=True)
     assert w.db.query(Transaction).count() == apart
+    w.check()  # séparés pour de bon : le virement ne garde que sa ligne, le débit ne compte pas deux fois
     w.close()
 
 
@@ -690,3 +692,36 @@ def test_the_other_bank_already_filed_its_line(world):
     with world._clock():
         assert transfer_pairing.join_lone_halves(world.db, [account]) == 0
         assert transfer_pairing.join_lone_halves(world.db, [{**account, "new_lines": [transfer.csv_id]}]) == 1
+
+
+@pytest.mark.parametrize("autopilot", [True, False])
+@pytest.mark.parametrize("gap", [-5, 0, 4])
+def test_an_income_from_someone_else_does_not_take_the_debit_of_a_transfer(autopilot, gap):
+    """Un proche verse la même somme le jour du virement : elle reste une rentrée, le virement garde ses deux lignes."""
+    w = World(autopilot=autopilot)
+    day = w.day
+    _plan(w)
+    w.lines += [(day - timedelta(days=15), 1, -3.0, "CB PAIN"), (day - timedelta(days=15), 2, 3.0, "INTERETS"),
+                (day, 2, 40.0, "VIREMENT RECU"), (day - timedelta(days=gap), 1, -40.0, "VIREMENT VERS LIVRET"),
+                (day - timedelta(days=3), 2, 40.0, "VIR SEPA MARTIN JEANNE")]
+    w.day += timedelta(days=12)
+    for _ in range(3):
+        w.statement(everything=True)
+    w.check()
+    w.close()
+
+
+def test_a_planned_purchase_gives_the_line_of_the_transfer_back(world):
+    """Un achat prévu du même montant avait pris la ligne « virement » : il attend de nouveau la sienne."""
+    day = world.day
+    transfer = _plan(world, csv_id="woob_fake_0002_credit", reconciliation_date=day)
+    bought = Transaction(description="Cadeau", amount=40.0, type="expense", from_account_id=1, date_operation=day)
+    world._save(bought)
+    history_service.record_action(world.db, "transaction", bought.id, "CREATE", None, history_service.snapshot_entity(bought))
+    bought.csv_id, bought.raw_description, bought.reconciliation_date = "woob_fake_0001_debit", "VIREMENT VERS LIVRET", day
+    world.db.commit()
+    account = {"account_id": 1, "read_since": str(day), "transactions": [], "new_lines": ["woob_fake_0001_debit"]}
+    with world._clock():
+        assert transfer_pairing.join_lone_halves(world.db, [account]) == 1
+    assert {transfer.csv_id, transfer.mirror_csv_id} == {"woob_fake_0002_credit", "woob_fake_0001_debit"}
+    assert bought.csv_id is None and bought.reconciliation_date is None and bought.description == "Cadeau"

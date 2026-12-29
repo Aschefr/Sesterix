@@ -93,12 +93,14 @@ def _gap_with_the_bank(db: Session, acc_id: int, lines: List[Dict[str, Any]], ow
     if not lines:  # la banque ne montre que le solde : il fait foi tel quel, rien ne dit qu'un virement y manque
         return 0.0, {}
     matched = {tx.get("matched_db_id") for tx in lines} - {None}
-    settled = {tx.id for tx in db.query(Transaction).filter(Transaction.id.in_(matched)) if tx.settled}
+    settled = {tx.id: _own_lines(db, tx, acc_id, owners) for tx in db.query(Transaction).filter(Transaction.id.in_(matched)) if tx.settled}
     csv_ids = {tx.get("csv_id") for tx in lines} - {None}
     carried = Transaction.carried_lines(db, Transaction.carries_line(*csv_ids), Transaction.reconciliation_date.isnot(None),
                                         Transaction.is_skipped.isnot(True)) if csv_ids else set()
     waiting = {tx.get("csv_id"): float(tx.get("raw_amount") or 0) for tx in lines
-               if tx.get("csv_id") not in carried and tx.get("matched_db_id") not in settled}
+               if tx.get("csv_id") not in carried
+               # Un virement qui retient déjà une autre ligne de ce compte ne compte pas celle-ci
+               and (tx.get("matched_db_id") not in settled or settled[tx.get("matched_db_id")])}
     gap = -sum(waiting.values())
     for tx in db.query(Transaction).filter(
             Transaction.reconciliation_date.isnot(None), Transaction.is_skipped.isnot(True),

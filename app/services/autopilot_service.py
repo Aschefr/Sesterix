@@ -2002,6 +2002,17 @@ def _restore_bank_line(db: Session, tx: Transaction, csv_id: Optional[str]) -> N
         tx.reconciliation_date = None
 
 
+def _only_a_bank_line(db: Session, tx: Transaction) -> bool:
+    """Opération née d'une ligne de la banque, sans récurrence : sans sa ligne, elle ne représente plus rien."""
+    if tx.recurrence_id:
+        return False
+    created = db.query(ActionHistory.new_state).filter(
+        ActionHistory.entity_type == "transaction", ActionHistory.entity_id == tx.id,
+        ActionHistory.action_type == "CREATE").order_by(ActionHistory.id).first()
+    line = (json.loads(created[0] or "null") or {}).get("csv_id") if created else None
+    return str(line or "").startswith(("woob_", "csv_"))
+
+
 def _undo_recurrence_promotion(db: Session, tpl: RecurrenceTemplate, snap: Dict[str, Any], user_name: str) -> None:
     """Défait une récurrence créée par l'Auto-Pilote : ses prévisions générées partent avec elle, les opérations
     de la banque qu'elle avait reprises restent, sans lien ni marque de répétition. Tout passe par l'historique :
@@ -2644,6 +2655,11 @@ def unlink_forecast_decision(db: Session, decision_id: int, profile_id: Optional
             snapshot_entity(tx_target),
             user_name="Auto-Pilote (Déliement prévision)"
         )
+        if forecast_before.get("csv_id") and not tx_target.csv_id and _only_a_bank_line(db, tx_target):
+            # Elle n'était que cette ligne de la banque, qu'une autre opération porte désormais : elle compterait deux fois
+            record_action(db, "transaction", tx_target.id, "DELETE", snapshot_entity(tx_target), None,
+                          user_name="Auto-Pilote (Déliement prévision)")
+            db.delete(tx_target)
 
     # 4. Restaurer la décision AutopilotDecisionLog (sur l'opération qui porte sa ligne, si une autre l'a reprise)
     decision.entity_id = original_source_id
@@ -3212,7 +3228,7 @@ def link_review_transaction(
     if tx_forecast.csv_id != bank_csv_id and tx_review.reconciliation_date and announcement_gone(db, tx_forecast, pid):
         # Empreinte de carte que la banque n'annonce plus : le débit réel la remplace, il n'y a plus rien à échanger
         tx_forecast.csv_id = None
-    elif tx_forecast.csv_id and str(tx_forecast.csv_id).startswith("woob_") and tx_forecast.csv_id != bank_csv_id \
+    elif tx_forecast.csv_id and str(tx_forecast.csv_id).startswith(("woob_", "csv_")) and tx_forecast.csv_id != bank_csv_id \
             and tx_forecast.id != tx_review.id:
         displaced = {
             "csv_id": tx_forecast.csv_id, "amount": tx_forecast.amount, "raw_description": tx_forecast.raw_description,
@@ -3271,7 +3287,7 @@ def link_review_transaction(
         orig_csv = (planned or {}).get("csv_id")
         if not orig_csv:
             orig_csv = before_snap_review.get("csv_id") if before_snap_review else None
-        if orig_csv and not str(orig_csv).startswith("woob_"):
+        if orig_csv and orig_csv != bank_csv_id and not str(orig_csv).startswith("woob_"):
             tx_review.csv_id = _csv_id_free_for(db, orig_csv, tx_review.id)
         else:
             tx_review.csv_id = None

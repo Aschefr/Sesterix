@@ -63,3 +63,4 @@ REVIEW_MIN_TEXT_SCORE = 8
 # Au plus 15 jours d'écart ; une paire du même relevé à plus de 3 jours est gardée mais à vérifier
 TRANSFER_DAYS = 15
 TRANSFER_REVIEW_DAYS = 3
+LATE_LINE_DAYS = 7  # au-delà, la ligne de l'autre compte ne peut plus arriver

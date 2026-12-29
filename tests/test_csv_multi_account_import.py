@@ -255,3 +255,17 @@ def test_balance_rows_ignored_from_transactions(test_db):
     # Le solde de compte doit avoir été capturé
     assert accounts[0]["bank_balance"] == 5718.76
 
+
+
+def test_the_same_line_in_the_files_of_two_accounts_is_two_operations(test_db):
+    """L'empreinte d'une ligne porte son compte ; celle des versions précédentes reste reconnue."""
+    import hashlib
+    test_db.add_all([Account(id=1, name="Compte Courant", type="checking"), Account(id=2, name="Livret", type="savings")])
+    former = "csv_" + hashlib.sha256(b"2026-09-01_35.00_virement recu").hexdigest()[:12] + "_0"
+    test_db.add(Transaction(description="Reçu", amount=35.0, type="income", to_account_id=1, csv_id=former,
+                            date_operation=date(2026, 9, 1), reconciliation_date=date(2026, 9, 2)))
+    test_db.commit()
+    rows = [["Date", "Description", "Montant"], ["01/09/2026", "VIREMENT RECU", "35,00"], ["02/09/2026", "CB PAIN", "-3,00"]]
+    known, new = (extract_all_sections_parsed(rows, test_db, explicit_account_id=a)[0]["transactions"][0] for a in (1, 2))
+    assert known["csv_id"] == former and known["already_reconciled"]
+    assert new["csv_id"] != former and not new["is_reconciled"]
