@@ -8,6 +8,7 @@ import type {TransferDestinationProps} from './TransferDestination';
 import type {ReviewContext} from './useOperationEditorFields';
 import {gatewayHint} from '../banking/gatewayHint';
 import {proposeSimilar} from '../autopilot/SimilarDialog';
+import {savedType} from './OperationOptions';
 import {inferOperationType, occurrenceLimit, recurrenceFields} from '../main';
 import {controllerMethods} from '../controllerMethods';
 import {api as API} from '../common/api';
@@ -681,8 +682,8 @@ export const operationForm = controllerMethods<FormState>()({
         const dateOp = editorFields?.read().operationDate || '';
         const reconDate = editorFields?.read().reconciliationDate || '';
 
-        const type = editorFields?.read().type ?? 'neutral';
         const category = editorFields?.read().category ?? '';
+        const type = savedType(editorFields?.read().type ?? 'neutral', category, editorFields?.read().categories ?? []);
 
         const fromAcc = editorFields?.read().from ?? '';
         const toAcc = editorFields?.read().to ?? '';

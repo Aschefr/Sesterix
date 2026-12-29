@@ -29,7 +29,14 @@ All notable changes to this project will be documented in this file.
 - Envelopes: Auto-Pilot no longer suggests lowering a limit after a few quiet months when spending over the year or in the current period justifies it. The suggestion now shows the amounts it is based on
 - Windows app: the display size can now be changed, with a button in the header, Ctrl + scroll, Ctrl and + or -. Useful on a low-resolution screen. The choice is kept on this computer
 - History: several transactions can be changed at once. Search, filter or sort, then “Select”, tick the transactions (or all of them), and give them the same category or the same name. Transfers keep their category, and one undo reverts it all. The list can now be sorted by date, description, type, category or amount, from the column headers or, on a phone, from the filters
-- Dark theme: the green of income is brighter, so that it stands out from white on every screen
+- Statement with an SMS code: progress stays on screen once the code is entered, and a second click no longer starts another statement. With Auto-Pilot, operations are filed as in a usual statement, without opening the review window
+- First statement: the whole history received from the bank is now used to create recurring entries. A debit still paid every month becomes recurring, a stopped subscription does not. Insurance, phone plans, loans and energy bills that come back keep their category, instead of going back to review as miscellaneous expenses
+- Left to spend: if the main account chosen at setup was never used, the current account linked to the bank takes its place. Changing the main account now updates the figures immediately
+- Pay: a salary received a few days early is recognised and counts for the right month
+- Card holds (online consultation, fuel, hotel): when the bank debits less than the announced amount, the announced entry takes the actual amount instead of counting a second expense. Linking the two by hand leaves only one
+- Banks: a savings account, cooperative shares or a mortgage are no longer created as current accounts
+- Operation form: a fixed charge without recurrence keeps its category when edited. An extra space no longer creates a second category with the same name
+- Dark theme: the green used for income is brighter and grey text is darker, so both stand out from white on every screen. Reconciled entries are easier to spot in the Journal
 
 ## [1.23.3] - 2026-12-22
 

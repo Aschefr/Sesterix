@@ -12,7 +12,7 @@ import {openEventStream} from '../common/eventStream';
 
 interface Bank extends Connection {is_active: boolean}
 interface Progress {total: number; done: number; current_elapsed?: number; current?: string; phase?: 'connect' | 'account' | 'classify' | 'approval'; account?: string}
-interface SyncStatus {is_running?: boolean; refining?: boolean; refined_count?: number; progress?: Progress}
+interface SyncStatus {is_running?: boolean; interactive?: boolean; refining?: boolean; refined_count?: number; progress?: Progress}
 interface Preview {accounts?: {connection_id?: number; transactions?: unknown[]}[]}
 interface Cached {data: Preview; timestamp?: number}
 interface SyncHost {
@@ -128,7 +128,8 @@ export const syncController = controllerMethods<SyncHost>()({
     async checkBackgroundSyncStatus() {
         try {
             const statusRes = await API.get<SyncStatus>('/api/bank-sync/status', { silent: true });
-            const isRunning = Boolean(statusRes && statusRes.is_running);
+            // Un relevé qui a sa propre fenêtre (code de la banque) s'affiche et se termine dans celle-ci
+            const isRunning = Boolean(statusRes && statusRes.is_running && !statusRes.interactive);
 
             if (isRunning) {
                 // Dans cet ordre : setButtonsState repart de 4 %, l'avancement réel (après un F5) passe ensuite
@@ -395,6 +396,11 @@ export const syncController = controllerMethods<SyncHost>()({
 
     async promptAndSync(connId: number) {
         this.ensureModalsExist();
+        // Relevé déjà lancé ici : montrer où il en est, sans redemander un code à la banque
+        if (this.eventSource) {
+            bankProgress.current?.({visible:true});
+            return;
+        }
         // Un relevé en arrière-plan peut attendre la validation d'une demande déjà envoyée sur le téléphone :
         // en lancer un autre en enverrait une seconde. Il reprendra ici s'il échoue.
         const running = await API.get<SyncStatus>('/api/bank-sync/status', { silent: true }).catch(() => null);
@@ -503,7 +509,10 @@ export const syncController = controllerMethods<SyncHost>()({
             if (!active()) return;
             const data = JSON.parse(e.data);
             const percent = progressByStep.get(data.step);
-            bankProgress.current?.({message:data.message || 'Synchronisation...',...(percent ? {percent} : {})});
+            // La lecture des comptes commence : la banque a accepté la validation, sa fenêtre laisse place à l'avancement
+            const accepted = data.step === 'sync_account';
+            if (accepted) this.hide2FA();
+            bankProgress.current?.({message:data.message || 'Synchronisation...',...(percent ? {percent} : {}),...(accepted ? {visible:true} : {})});
         });
 
         es.addEventListener('2fa_required', (e) => {
@@ -511,6 +520,19 @@ export const syncController = controllerMethods<SyncHost>()({
             const data = JSON.parse(e.data);
             this.activeSessionId = data.session_id;
             this.show2FAModal(data.type, data.message);
+        });
+
+        // Auto-Pilote actif : le serveur a déjà tout rangé, il n'y a pas de revue à ouvrir
+        es.addEventListener('statement_filed', () => {
+            if (!active()) return;
+            bankProgress.current?.({percent:100});
+            es.close();
+            this.eventSource = null;
+            this.hide2FA();
+            this._streamFinishTimer=window.setTimeout(() => {
+                bankProgress.current?.(null);
+                if (!this._syncFinishing) void this._onSyncFinished();
+            }, 500);
         });
 
         es.addEventListener('preview_ready', (e) => {
@@ -587,6 +609,8 @@ export const syncController = controllerMethods<SyncHost>()({
             });
             if (value !== null && sessionId === this.activeSessionId) {
                 this.hide2FA();
+                // Le relevé continue plusieurs minutes chez certaines banques : sa progression reprend l'écran
+                if (this.eventSource) bankProgress.current?.({visible:true, message:window.i18n.t('bank_sync_code_sent')});
             }
             return true;
         } catch (err) {

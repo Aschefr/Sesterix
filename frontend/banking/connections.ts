@@ -3,6 +3,7 @@ import {mappingDialog} from './ConnectionDialogs';
 import {bankAccountTypes,type BulkChoice,type DraftMapping,type QuickAccount} from './AccountMappingRows';
 import {controllerMethods} from '../controllerMethods';
 import {secretsNeedThePc,secretsOverHttpConfirmed} from './dialogs';
+import {remoteAccountType} from './remoteAccountType';
 import {accountMapping} from '../accounts/accountMapping';
 import type {Connection, ConnectionsProps} from './BankSyncScreen';
 import type {CredentialField} from './CredentialFields';
@@ -306,24 +307,7 @@ export const bankConnections = controllerMethods<ConnectionHost & typeof bankDia
     },
 
     _detectRemoteType(r: RemoteAccount) {
-        const rawLower = (r.type || '').toLowerCase();
-        const nameLower = (r.label || '').toLowerCase();
-        if (rawLower.includes('prêt') || rawLower.includes('pret') || rawLower.includes('emprunt') || rawLower.includes('loan') || rawLower.includes('crédit') || rawLower.includes('credit') || nameLower.includes('prêt') || nameLower.includes('pret') || nameLower.includes('emprunt')) {
-            return 'Prêt / Emprunt';
-        }
-        if (rawLower.includes('livret') || rawLower.includes('saving') || rawLower.includes('epargne') || rawLower.includes('épargne')) {
-            return 'Livret';
-        }
-        if (rawLower.includes('pea')) {
-            return 'PEA';
-        }
-        if (rawLower.includes('assurance')) {
-            return 'Assurance Vie';
-        }
-        if (rawLower.includes('per')) {
-            return 'PER';
-        }
-        return 'Compte courant';
+        return remoteAccountType(r);
     },
 
     // Comptes distants pas encore associés : une liste à cocher (tout coché) et un seul bouton qui crée et associe

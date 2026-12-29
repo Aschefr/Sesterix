@@ -29,7 +29,14 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Enveloppes : l'Auto-Pilote ne propose plus de baisser un plafond après quelques mois calmes si les dépenses de l'année ou de la période en cours le justifient. La proposition indique les montants sur lesquels elle s'appuie
 - Application Windows : la taille de l'affichage se règle avec un bouton dans l'en-tête, Ctrl + molette, Ctrl et + ou -. Pratique sur un écran de faible résolution. Le choix est gardé sur ce PC
 - Historique : plusieurs opérations peuvent être modifiées d'un coup. Après une recherche, un filtre ou un tri, « Sélectionner » permet de cocher les opérations voulues (ou toutes) et de leur donner la même catégorie ou le même nom. Les virements gardent leur catégorie, et une seule annulation suffit pour tout remettre. La liste se trie par date, description, type, catégorie ou montant, depuis les en-têtes de colonnes ou, sur téléphone, depuis les filtres
-- Thème sombre : le vert des recettes est plus vif, pour se distinguer du blanc sur tous les écrans
+- Relevé avec code SMS : la progression reste affichée après la saisie du code, et un second clic ne lance plus un deuxième relevé. Avec l'Auto-Pilote, les opérations sont classées comme lors d'un relevé habituel, sans ouvrir la fenêtre de revue
+- Premier relevé : tout l'historique reçu de la banque sert maintenant à créer les récurrences. Un prélèvement toujours payé chaque mois devient une récurrence, un abonnement arrêté non. Les assurances, forfaits, prêts et factures d'énergie qui reviennent gardent leur catégorie, au lieu de repartir « à vérifier » en dépenses diverses
+- Reste à vivre : si le compte principal choisi au démarrage est resté vide, le compte courant relié à la banque prend sa place. Changer de compte principal met les chiffres à jour tout de suite
+- Paie : une paie versée quelques jours en avance est reconnue et compte pour le bon mois
+- Empreinte de carte (téléconsultation, carburant, hôtel) : quand la banque débite moins que le montant annoncé, l'opération annoncée prend le montant réel au lieu de compter une deuxième dépense. Relier les deux à la main n'en laisse qu'une
+- Banques : un livret, des parts sociales ou un prêt immobilier ne sont plus créés comme des comptes courants
+- Fiche d'une opération : une charge fixe sans récurrence garde sa catégorie quand on la modifie. Un espace en trop ne crée plus une deuxième catégorie du même nom
+- Thème sombre : le vert des recettes est plus vif et le gris plus marqué, pour se distinguer du blanc sur tous les écrans. Dans le Journal, les opérations pointées se repèrent mieux
 
 ## [1.23.3] - 2026-12-22
 
