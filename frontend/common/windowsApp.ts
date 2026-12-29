@@ -3,7 +3,8 @@
 
 type Invoke = (command: string, args: Record<string, unknown>) => Promise<unknown>;
 
-function invoker(): Invoke | null {
+/** Commandes de l'appli Windows ; null dans un navigateur ou sur téléphone. */
+export function invoker(): Invoke | null {
     const internals = window.__TAURI_INTERNALS__;
     if (internals) return (command, args) => internals.invoke(command, args);
     const core = window.__TAURI__?.core;

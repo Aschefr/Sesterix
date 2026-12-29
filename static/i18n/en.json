@@ -3891,6 +3891,7 @@
   "tooltip_skip_pay_period": "Skip to next period",
   "tooltip_theme_manager": "Change visual theme",
   "tooltip_unskip": "Restore this occurrence",
+  "tooltip_zoom": "Display size",
   "trends_1m": "1 month",
   "trends_1y": "1 year",
   "trends_2y": "2 years",
@@ -4786,5 +4787,8 @@
   "sandbox_source_operations": "Transactions already named",
   "sandbox_source_old": "Name kept from an earlier version",
   "sandbox_operations_title": "Transactions this name comes from",
-  "sandbox_operations_hint": "Renaming one of these transactions changes the next suggested name."
+  "sandbox_operations_hint": "Renaming one of these transactions changes the next suggested name.",
+  "zoom_default": "(normal)",
+  "zoom_hint": "Also with Ctrl + scroll",
+  "zoom_menu_title": "Display size"
 }

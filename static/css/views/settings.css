@@ -46,13 +46,13 @@
 
 /* ─── Section: Theme manager popover menu & config cards (Lines 9437-9698) ─── */
 /* ── Theme Manager Popover Menu & Config Components ── */
-#themeMenuWrapper {
+#themeMenuWrapper, #zoomMenuWrapper {
     position: relative;
     display: inline-flex;
     align-items: center;
 }
 
-#themeMenu {
+#themeMenu, #zoomMenu {
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
@@ -66,6 +66,12 @@
     display: none;
     user-select: none;
 }
+
+#zoomMenu { width: 200px; }
+.zoom-glyph { font-size: 17px; font-weight: 600; line-height: 1; letter-spacing: -0.5px; }
+.zoom-glyph small { font-size: 12px; }
+.zoom-default { color: var(--text-muted); font-weight: 400; }
+.zoom-hint { margin: 6px 0 0; padding: 8px 8px 2px; border-top: 1px solid var(--border-color); font-size: 12px; color: var(--text-muted); }
 
 .theme-menu-header {
     padding: 6px 8px 8px 8px;

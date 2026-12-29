@@ -3891,6 +3891,7 @@
   "tooltip_skip_pay_period": "Passer à la période suivante",
   "tooltip_theme_manager": "Changer de thème visuel",
   "tooltip_unskip": "Rétablir cette échéance",
+  "tooltip_zoom": "Taille de l'affichage",
   "trends_1m": "1 mois",
   "trends_1y": "1 an",
   "trends_2y": "2 ans",
@@ -4786,5 +4787,8 @@
   "sandbox_source_operations": "Opérations déjà nommées",
   "sandbox_source_old": "Nom gardé d'une ancienne version",
   "sandbox_operations_title": "Opérations d'où vient ce nom",
-  "sandbox_operations_hint": "Renommer une de ces opérations change le prochain nom proposé."
+  "sandbox_operations_hint": "Renommer une de ces opérations change le prochain nom proposé.",
+  "zoom_default": "(normale)",
+  "zoom_hint": "Aussi avec Ctrl + molette",
+  "zoom_menu_title": "Taille de l'affichage"
 }

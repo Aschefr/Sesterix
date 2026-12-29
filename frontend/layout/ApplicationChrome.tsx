@@ -8,6 +8,8 @@ import {DesktopThemeMenu,ThemePicker} from './ThemePicker';
 import {DesktopLanguageMenu} from '../locale/DesktopLanguageMenu';
 import {LanguagePicker} from '../LanguagePicker';
 import {HeaderDisplayControls} from './HeaderDisplayControls';
+import {ZoomMenu} from './ZoomMenu';
+import {windowsZoom} from '../common/windowsZoom';
 import {useState, useSyncExternalStore} from 'react';
 import {LineIcon} from './LineIcon';
 import {DesktopNavigation, MobileRouteTab, RouteButtons, SideNavigation} from './DesktopNavigation';
@@ -48,6 +50,7 @@ export function ApplicationChrome({app, server, theme}: Pick<ShellActions, 'app'
                     title={locale.t('sx_summary_toggle')} onClick={() => setSummaryOpen(!summaryOpen)}><LineIcon name="bank" size={17}/></button>
                 <NotificationCenter app={app} locale={locale}/>
                 <HeaderDisplayControls preferences={app.displayPreferences}/>
+                <ZoomMenu zoom={windowsZoom} t={key => locale.t(key)}/>
                 <DesktopThemeMenu {...themeProps}/>
                 <DesktopLanguageMenu {...picker} flag={flag}/>
             </div>

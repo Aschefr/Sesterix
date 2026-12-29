@@ -7,6 +7,7 @@
     "shell:allow-open",
     "updater:default",
     "core:app:default",
+    "core:webview:allow-set-webview-zoom",
     "dialog:allow-open",
     "allow-get-app-version",
     "allow-hello-status",

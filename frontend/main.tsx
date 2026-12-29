@@ -341,9 +341,11 @@ Object.assign(window, {FormView:operationForm});
 import {startApp} from './app';
 import {startSetupWizard} from './onboarding/setupWizard';
 import {applyTextScale} from './layout/textScale';
+import {windowsZoom} from './common/windowsZoom';
 
 if (document.getElementById('applicationShell')) {
     applyTextScale();
+    windowsZoom.start();
     queueMicrotask(() => {
         Object.assign(window, {TimelineView: createTimeline()});
         startSetupWizard();
