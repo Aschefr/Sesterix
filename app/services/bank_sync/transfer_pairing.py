@@ -107,7 +107,6 @@ def pair_internal_transfers(db: Session, created: List[Tuple[Transaction, Autopi
 
 
 LONE_HALF_USER = "Automatisme (Liaison Virement)"
-SECOND_LINE_DAYS = 5  # au-delà, la seconde ligne d'un virement ne viendra plus
 
 
 def _separated_before(db: Session, transfer: Transaction, half: Transaction) -> bool:
@@ -148,8 +147,9 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
     compte est déjà comptée à part (« PRLV BANQUE EN LIGNE » pris pour un achat, rentrée arrivée avant la saisie du
     virement), le même argent compte deux fois. Le virement reprend alors cette ligne, et l'opération à part disparaît :
     chaque ligne de la banque compte une fois, même si la réunion se trompait de libellé (d'où « à vérifier »).
-    Une opération déjà connue n'est reprise que si ce relevé de son compte remonte jusqu'au virement (`read_since`) : la vraie
-    seconde ligne y aurait été retrouvée. Une opération que l'utilisateur a saisie ou modifiée n'est reprise que quelques jours
+    Quand ce relevé apporte la ligne du virement ou celle de l'opération (`new_lines`), la réunion est toujours juste : si la
+    vraie seconde ligne arrive plus tard, elle comptera à part. Sinon elle a pu être lue autrefois et oubliée : ce relevé doit
+    remonter jusqu'au virement (`read_since`), il l'aurait redonnée. Une opération que l'utilisateur a saisie ou modifiée n'est reprise que quelques jours
     après, quand cette ligne ne peut plus venir. Renvoie le nombre d'opérations réunies."""
     owners = bank_line_accounts(db)
     read_since = {acc["account_id"]: date.fromisoformat(str(acc["read_since"])[:10]) for acc in read_accounts
@@ -175,20 +175,20 @@ def _join_lone_halves(db: Session, read_accounts: List[dict]) -> int:
             side, other, missing = "from_account_id", "to_account_id", transfer.from_account_id
         else:
             continue
-        if missing not in read_since or missing in loan_ids or held in loan_ids:
+        if missing in loan_ids or held in loan_ids:
             continue
         journal = [(transfer.csv_id, line_days[transfer.csv_id])] if transfer.csv_id in line_days else \
             [(line, day) for line, day in _journal_bank_lines(db, transfer.id) if line == transfer.csv_id and day]
         moved_on = journal[0][1] if journal else transfer.date_operation  # jour où la banque a passé ce virement
-        too_short = moved_on < read_since[missing]
-        settled_long_ago = (date.today() - moved_on).days > SECOND_LINE_DAYS
+        read_far_enough = transfer.csv_id in just_read or (missing in read_since and read_since[missing] <= moved_on)
+        settled_long_ago = (date.today() - moved_on).days > MAX_DAYS_APART
         halves = [h for h in db.query(Transaction).filter(
             *posted, getattr(Transaction, side) == missing, getattr(Transaction, other).is_(None), Transaction.recurrence_id.is_(None),
             Transaction.date_operation >= min(moved_on, transfer.date_operation) - timedelta(days=MAX_DAYS_APART),
             Transaction.amount.between(transfer.amount - tol.SAME_AMOUNT_EPSILON, transfer.amount + tol.SAME_AMOUNT_EPSILON))
-            if _days_from_transfer(transfer, journal, line_days.get(h.csv_id, h.date_operation)) <= REVIEW_DAYS_APART
+            if _days_from_transfer(transfer, journal, line_days.get(h.csv_id, h.date_operation)) <= MAX_DAYS_APART
             and bank_line_account(db, h.csv_id, owners) == missing and not (h.attachments and transfer.attachments)
-            and (not too_short or h.csv_id in just_read) and (settled_long_ago or not _known_by_the_user(db, h)) and not _separated_before(db, transfer, h)]
+            and (read_far_enough or h.csv_id in just_read) and (settled_long_ago or not _known_by_the_user(db, h)) and not _separated_before(db, transfer, h)]
         if not halves:
             continue
         half = min(halves, key=lambda h: (is_purchase_label(h.raw_description), abs((h.date_operation - transfer.date_operation).days), h.id))

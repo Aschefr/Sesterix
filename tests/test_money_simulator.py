@@ -665,3 +665,28 @@ def test_the_first_line_of_a_quiet_account_is_still_joined(world, gap):
     world.day += timedelta(days=8)
     world.statement(everything=True)
     world.check()
+
+
+@pytest.mark.parametrize("gap", [4, 7])
+def test_a_debit_some_days_after_the_credit_is_joined(world, gap):
+    """Crédit au jour prévu, débit au libellé sans « virement » passé 4 à 7 jours après."""
+    _plan(world)
+    world.lines += [(world.day, 2, 40.0, "VIREMENT RECU"), (world.day + timedelta(days=gap), 1, -40.0, "CB RECHARGE DUBLIN"),
+                    (world.day - timedelta(days=15), 1, -3.0, "CB PAIN"), (world.day - timedelta(days=15), 2, 3.0, "INTERETS")]
+    world.day += timedelta(days=9)
+    for _ in range(3):
+        world.statement(everything=True)
+    world.check()
+
+
+def test_the_other_bank_already_filed_its_line(world):
+    """Une banque vient de pointer le virement ; l'autre, lue juste avant, avait déjà classé son débit à part."""
+    day = world.day
+    transfer = _plan(world, csv_id="woob_fake_0002_credit", reconciliation_date=day)
+    world.db.add(Transaction(description="Dublin", amount=40.0, type="expense", from_account_id=1, csv_id="woob_fake_0001_debit",
+                             date_operation=day + timedelta(days=1), reconciliation_date=day))
+    world.db.commit()
+    account = {"account_id": 2, "read_since": str(day), "transactions": []}
+    with world._clock():
+        assert transfer_pairing.join_lone_halves(world.db, [account]) == 0
+        assert transfer_pairing.join_lone_halves(world.db, [{**account, "new_lines": [transfer.csv_id]}]) == 1
