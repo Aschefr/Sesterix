@@ -1,11 +1,11 @@
 {
     "platforms":  {
                       "windows-x86_64":  {
-                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RDJreXF3NkZWVFlEWTN4aDVwOGQvUGRHenY1Nys2R1c3MTQwUzg1QS9RYXVaNVBuU2lHZlhuMFZ6MitySWs2NkJaQS8rbUc0QjhNdHdOVy9HbW1KMEFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTU4MTAyCWZpbGU6U2VzdGVyaXhfMS4yMy4zX3g2NF9mci1GUi5tc2kKaVdRdm5xMFoyY1pPbnRVQ29GK3I0cmRUTmhFZU9mV0FhSDFPTXBTT2lWalNtNFQzWEwrU1pqUjRkWG9VYXloZjAzdlRSSitwbTd3OGlTWlg5MUVwQ0E9PQo=",
-                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.23.3/Sesterix_1.23.3_x64_fr-FR.msi"
+                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRdHB2YUJwOGF3RC94U1R5UWIxeHBoMC8yQk9ZRFVBUU9SbUZpeFV1OGxXaFczZ1dSVFhDZE1VT0ZGckF0MXlFZWdMT09hWDYxMGMycmQrT2xRWDQ5eVd3Mm9uN2tMK3dvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTY1MjY5CWZpbGU6U2VzdGVyaXhfMS4yMy43X3g2NF9mci1GUi5tc2kKMjdrVjE4WmxuTHEraEc3VnorUE0xVlpDdU13S0VGazR3ckllWTVKQ0c0OVpLQ28yWDFLUnFsUTVVbDcvTy9nQjhlZnd2TDhUeCtucXNVQTlMRkZ2RGc9PQo=",
+                                             "url":  "https://github.com/Aschefr/Sesterix/releases/download/v1.23.7/Sesterix_1.23.7_x64_fr-FR.msi"
                                          }
                   },
-    "pub_date":  "2026-12-22T16:48:22Z",
-    "version":  "1.23.3",
-    "notes":  "Sesterix 1.23.3: second part of the security review, bank data erased on deletion, refused transfers between profiles no longer counted"
+    "pub_date":  "2026-12-29T17:27:50Z",
+    "version":  "1.23.7",
+    "notes":  "Sesterix 1.23.7: balances equal to the bank in more cases, more French banks, a better first statement, end of the security review"
 }
