@@ -64,10 +64,13 @@ def re_evaluate_preview_data(db: Session, preview_data: Dict[str, Any], use_ai_f
         confirmed_txs = [tx for tx in txs if not tx.get("is_coming", False)]
         coming_txs = [tx for tx in txs if tx.get("is_coming", False)]
 
+        from app.services.bank_sync.pending_store import announced_lines
+
         def _evaluate_tx_list(tx_list, is_coming_flag):
             result_list = []
             rec_results = match_statement_lines(db, tx_list, local_acc_id, matched_ids_global, is_coming=is_coming_flag,
-                                                excluded_by_csv=rejected_by_csv, forced_by_csv=force_by_csv)
+                                                excluded_by_csv=rejected_by_csv, forced_by_csv=force_by_csv,
+                                                announced_csv=announced_lines(txs))
 
             for i, tx in enumerate(tx_list):
                 tx_copy = dict(tx)

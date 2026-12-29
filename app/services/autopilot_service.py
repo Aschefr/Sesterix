@@ -466,6 +466,7 @@ def process_incoming_batch(
     # 2.B Évaluation du rapprochement pour les transactions non encore annotées
     try:
         from app.services.reconciliation_engine import match_statement_lines
+        from app.services.bank_sync.pending_store import announced_lines
         from app.services.bank_sync.match_refusals import load_refusals
         refusals = load_refusals(db)
         for acc in preview_data.get("accounts", []):
@@ -494,7 +495,8 @@ def process_incoming_batch(
                                   "description": lbl, "csv_id": tx.get("csv_id")})
                 recs = match_statement_lines(db, lines, acc_id, set(batch_matched_ids), is_coming=coming_flag,
                                              excluded_by_csv=refusals, require_account=False,
-                                             taken_transfers=held_here)
+                                             taken_transfers=held_here,
+                                             announced_csv=announced_lines(acc.get("transactions", [])))
                 for tx, line, rec_info in zip(group, lines, recs):
                     raw_amt = line["raw_amount"]
                     op_d = date.fromisoformat(line["date_operation"])
@@ -1252,6 +1254,13 @@ def process_incoming_batch(
         except Exception as ob_err:
             logger.warning(f"[AutoPilot] Solde de départ non recalé : {ob_err}")
 
+        # 2.D Compte principal choisi au démarrage et resté vide : le compte relié à la banque prend sa place
+        try:
+            from app.services.finance_engine import adopt_main_account
+            adopt_main_account(db, [a["account_id"] for a in preview_data.get("accounts", []) if a.get("account_id")])
+        except Exception as main_err:
+            logger.warning(f"[AutoPilot] Compte principal non revu : {main_err}")
+
         # 3. Mise à jour du Sas pour les opérations résiduelles
         if pending_count > 0:
             residual_preview = dict(preview_data)
@@ -1359,6 +1368,30 @@ _LONE_FIXED_REVIEW_ACTION = {
 }
 
 
+def _regular_charges(db: Session):
+    """Reconnaît une charge fixe qui revient : contrat (prêt, assurance, télécoms, énergie…) ou impôt, hors carte et
+    épargne, payé au même marchand ou du même montant dans la même catégorie au cours d'un autre mois."""
+    from app.services.first_month_recurrences import _is_card_payment, _is_savings_payment, is_monthly_family
+    from app.services.recurrence_detector import _merchant_key
+    from app.services.smart_label.categories import _clean_token_str
+
+    def keys(tx):
+        return ((tx.from_account_id, _merchant_key(tx.description)),
+                (tx.from_account_id, tx.category, round(float(tx.amount or 0), 2)))
+
+    def candidate(tx):
+        label = tx.raw_description or tx.description
+        return ((is_monthly_family(tx.category) or "impot" in _clean_token_str(tx.category or ""))
+                and not _is_card_payment(label) and not _is_savings_payment(label))
+
+    months: Dict[tuple, set] = {}
+    for tx in db.query(Transaction).filter(Transaction.type == "expense_fixed", Transaction.to_account_id.is_(None),
+                                           Transaction.reconciliation_date.isnot(None)):
+        for key in keys(tx):
+            months.setdefault(key, set()).add((tx.date_operation.year, tx.date_operation.month))
+    return lambda tx: candidate(tx) and any(len(months.get(key, ())) >= 2 for key in keys(tx))
+
+
 def demote_lone_fixed_entries(db: Session, batch_id: str) -> int:
     """Une catégorie fixe est réservée aux dépenses récurrentes. Une opération inscrite par ce lot en dépense fixe
     (« Abonnements » trouvé par mot-clé pour un achat Apple), restée sans récurrence après la promotion, s'ouvrait en
@@ -1375,10 +1408,13 @@ def demote_lone_fixed_entries(db: Session, batch_id: str) -> int:
         AutopilotDecisionLog.entity_type == "transaction",
         AutopilotDecisionLog.is_undone == False,
     ).all()
+    regular = _regular_charges(db)
     for decision in decisions:
         tx = db.query(Transaction).filter(Transaction.id == decision.entity_id).first()
         if not tx or tx.type != "expense_fixed" or tx.recurrence_id is not None:
             continue
+        if regular(tx):
+            continue  # assurance, box, prêt… payés d'autres mois aussi : bien rangés, même sans récurrence
         if tx.reconciliation_date is None and may_become_first_month(db, tx):
             continue
         snap = json.loads(decision.raw_snapshot or "{}")
@@ -3071,6 +3107,7 @@ def list_link_candidates(db: Session, tx_id: int, search: Optional[str] = None, 
     prévu, pour qu'elle reste reconnaissable. Les prévisions sautées ne sont pas proposées."""
     import unicodedata
     from sqlalchemy import and_, func, or_
+    from app.services.bank_sync.pending_store import announcement_gone
     tx = db.query(Transaction).filter(Transaction.id == tx_id).first()
     if not tx:
         raise ValueError(f"Opération #{tx_id} introuvable.")
@@ -3098,7 +3135,8 @@ def list_link_candidates(db: Session, tx_id: int, search: Optional[str] = None, 
     candidates.sort(key=lambda c: (abs(((c.date_operation or ref) - ref).days), c.date_operation or ref, c.id))
     out = []
     for c in candidates[:limit]:
-        holds_bank_line = bool(c.csv_id and str(c.csv_id).startswith("woob_"))
+        holds_bank_line = bool(c.csv_id and str(c.csv_id).startswith("woob_")) and not (
+            tx.reconciliation_date and announcement_gone(db, c))
         planned = planned_forecast_state(db, c) if (holds_bank_line and c.recurrence_id) else None
         out.append({
             "id": c.id,
@@ -3167,7 +3205,11 @@ def link_review_transaction(
     # (échange). Sinon elle ne serait plus portée par personne jusqu'au relevé suivant, qui la rattacherait au hasard.
     displaced = None
     displaced_dlogs = []
-    if tx_forecast.csv_id and str(tx_forecast.csv_id).startswith("woob_") and tx_forecast.csv_id != bank_csv_id \
+    from app.services.bank_sync.pending_store import announcement_gone
+    if tx_forecast.csv_id != bank_csv_id and tx_review.reconciliation_date and announcement_gone(db, tx_forecast, pid):
+        # Empreinte de carte que la banque n'annonce plus : le débit réel la remplace, il n'y a plus rien à échanger
+        tx_forecast.csv_id = None
+    elif tx_forecast.csv_id and str(tx_forecast.csv_id).startswith("woob_") and tx_forecast.csv_id != bank_csv_id \
             and tx_forecast.id != tx_review.id:
         displaced = {
             "csv_id": tx_forecast.csv_id, "amount": tx_forecast.amount, "raw_description": tx_forecast.raw_description,

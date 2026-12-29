@@ -61,6 +61,10 @@ public class ReportMailPlugin extends Plugin {
         HashSet<String> seen = new HashSet<>();
         for (ResolveInfo app : packages.queryIntentActivities(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")), 0)) {
             Intent aimed = new Intent(send).setPackage(app.activityInfo.packageName);
+            // Gmail reçoit aussi pour ses discussions : on vise l'écran qui écrit un mail, quand il accepte une pièce jointe
+            for (ResolveInfo screen : packages.queryIntentActivities(aimed, 0)) {
+                if (screen.activityInfo.name.equals(app.activityInfo.name)) aimed.setClassName(app.activityInfo.packageName, app.activityInfo.name);
+            }
             if (seen.add(app.activityInfo.packageName) && aimed.resolveActivity(packages) != null) mailApps.add(aimed);
         }
         JSObject result = new JSObject().put("how", mailApps.isEmpty() ? "share" : "mail");

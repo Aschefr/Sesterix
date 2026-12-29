@@ -558,7 +558,15 @@ def set_main_account(account_id: int, db: Session = Depends(get_db)):
         conf.value = str(account_id)
     else:
         db.add(GlobalConfig(key="main_account_id", value=str(account_id)))
+    from app.services.finance_engine import MAIN_ACCOUNT_KEPT_KEY
+    if db.query(Transaction.id).first():
+        kept = db.query(GlobalConfig).filter(GlobalConfig.key == MAIN_ACCOUNT_KEPT_KEY).first()
+        if kept:
+            kept.value = str(account_id)
+        else:
+            db.add(GlobalConfig(key=MAIN_ACCOUNT_KEPT_KEY, value=str(account_id)))
     db.commit()
+    stats_cache.invalidate()
     return {"ok": True}
 
 

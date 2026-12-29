@@ -1338,6 +1338,46 @@ def _release_shared_transfers(db: Session, lines: List[Dict[str, Any]],
     return released
 
 
+# Empreinte de carte (visio, carburant, hôtel) : le débit réel suit l'annonce de quelques jours, jamais au-dessus d'elle
+CARD_HOLD_DAYS = 15
+
+
+def settle_card_holds(db: Session, lines: List[Dict[str, Any]], results: List[Optional[Dict[str, Any]]], matched_ids: Set[int],
+                      account_id: int, announced_csv: Set[str], excluded_by_csv: Dict[str, Set[int]]) -> None:
+    """La banque annonce 90 € (montant bloqué sur la carte), puis débite 67 € et retire son annonce : c'est le même
+    achat. Le débit resté seul prend l'opération annoncée si son libellé est mot pour mot celui de l'annonce, si cette
+    annonce n'est plus dans le relevé, et si aucun autre débit ni aucune autre annonce ne peut y prétendre."""
+    same = lambda label: " ".join((label or "").upper().split())
+    holds = [tx for tx in db.query(Transaction).filter(
+        Transaction.from_account_id == account_id, Transaction.to_account_id.is_(None),
+        Transaction.reconciliation_date.is_(None), Transaction.recurrence_id.is_(None),
+        Transaction.csv_id.like("woob#_coming#_%", escape="#"),
+        (Transaction.is_skipped == False) | (Transaction.is_skipped.is_(None)),
+    ) if tx.id not in matched_ids and tx.csv_id not in announced_csv]
+    claims: Dict[int, List[int]] = {}
+    for i, line in enumerate(lines):
+        line_dt, raw = _line_date(line), line.get("raw_amount")
+        label = same(line.get("raw_description") or line.get("description"))
+        if results[i] is not None or not line_dt or raw is None or float(raw) >= 0 or not label:
+            continue
+        fits = [tx for tx in holds if same(tx.raw_description) == label and abs(float(raw)) <= tx.amount
+                and 0 <= (line_dt - tx.date_operation).days <= CARD_HOLD_DAYS
+                and tx.id not in excluded_by_csv.get(line.get("csv_id"), set())]
+        for tx in fits:
+            claims.setdefault(tx.id, []).append(i)
+    for tx in holds:
+        takers = claims.get(tx.id, [])
+        if len(takers) != 1 or sum(takers[0] in others for others in claims.values()) != 1:
+            continue
+        actual = abs(float(lines[takers[0]]["raw_amount"]))
+        results[takers[0]] = {
+            "id": tx.id, "description": tx.description, "category": tx.category, "type": tx.type, "already_reconciled": False,
+            "is_amount_deviant": True, "original_forecast_amount": tx.amount, "actual_amount": actual,
+            "amount_gap": (tx.amount - actual) / tx.amount, "match_rule": "card_hold", "match_score": 95, "collision_detected": False,
+        }
+        matched_ids.add(tx.id)
+
+
 def match_statement_lines(
     db: Session,
     lines: List[Dict[str, Any]],
@@ -1347,7 +1387,8 @@ def match_statement_lines(
     excluded_by_csv: Optional[Dict[str, Set[int]]] = None,
     forced_by_csv: Optional[Dict[str, int]] = None,
     require_account: bool = True,
-    taken_transfers: Optional[Set[int]] = None
+    taken_transfers: Optional[Set[int]] = None,
+    announced_csv: Optional[Set[str]] = None
 ) -> List[Optional[Dict[str, Any]]]:
     """
     Rapproche les lignes d'un relevé (débits passés, ou annonces) d'un même compte avec la base, dans l'ordre :
@@ -1359,7 +1400,8 @@ def match_statement_lines(
       4. le reste du moteur (virements, déjà pointée hors empreinte…), ligne par ligne.
     `excluded_by_csv` : prévisions refusées à la main pour une ligne. `require_account` : sans compte local, seules
     les liaisons imposées valent (sas) ; sinon le moteur cherche sur tous les comptes (imports). `taken_transfers` :
-    virements déjà retrouvés par d'autres lignes de ce compte, traitées avant celles-ci. Remplit `matched_ids`
+    virements déjà retrouvés par d'autres lignes de ce compte, traitées avant celles-ci. `announced_csv` : annonces
+    encore présentes dans ce relevé, qui permet de reconnaître une empreinte de carte soldée. Remplit `matched_ids`
     en place ; rend une correspondance (ou None) par ligne.
     """
     results: List[Optional[Dict[str, Any]]] = [None] * len(lines)
@@ -1468,6 +1510,8 @@ def match_statement_lines(
     match_rest(range(len(lines)), taken_transfers or set())
     if not account_id:
         return results
+    if announced_csv is not None and not is_coming:
+        settle_card_holds(db, lines, results, matched_ids, account_id, announced_csv, excluded_by_csv)
     # Chaque tour donne au moins un virement à sa ligne ; les lignes rendues cherchent parmi ceux qui restent
     for _round in range(len(lines)):
         released = _release_shared_transfers(db, lines, results)

@@ -26,7 +26,7 @@ DATA_TABLES = [
 
 # Réglages qui désignent un compte, une opération, un scénario, ou l'état d'un traitement sur les données supprimées
 DATA_CONFIG_KEYS = [
-    "main_account_id", "file_account_mapping", "overview_account_id", "trends_account_id", "sim_account",
+    "main_account_id", "main_account_kept", "file_account_mapping", "overview_account_id", "trends_account_id", "sim_account",
     "sim_active_scenario", "bank_pending_sync_cache", "bank_last_statement_cache", "autopilot_seen_review_tx_ids",
     "autopilot_last_visit_at", "budget_alerts_sent", "budget_pinned_ids", "budget_sidebar_labels",
     "last_budget_recalibration_period", "last_budget_autopilot_run_at", "last_budget_alert_check_at",

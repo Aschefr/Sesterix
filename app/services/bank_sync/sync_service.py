@@ -858,7 +858,8 @@ class BankSyncService:
 
                 # ── PASSE 1 : Matching des opérations confirmées (historique) en priorité ──
                 history_rec = match_statement_lines(db, history_raw, local_acc.id, matched_ids_global,
-                                                    excluded_by_csv=refusals)
+                                                    excluded_by_csv=refusals,
+                                                    announced_csv={c["csv_id"] for c in coming_raw if c.get("csv_id")})
                 remember_second_lines(db, history_raw, history_rec)
 
                 for i, item in enumerate(history_raw):
@@ -1293,6 +1294,8 @@ class BankSyncService:
             imported += 1
 
         align_opening_balances(db, waiting_accounts, first_statement_ids)
+        from app.services.finance_engine import adopt_main_account
+        adopt_main_account(db, distinct_account_ids)
 
         if conn:
             conn.last_sync_at = datetime.now(timezone.utc)

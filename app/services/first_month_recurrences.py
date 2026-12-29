@@ -80,7 +80,7 @@ def propose_first_month_recurrences(db: Session, account_id: int, batch_id: Opti
     from app.services.automation_switch import automation_active
     if not automation_active(db, "auto_promote_recurrences"):
         return 0
-    from app.services.recurrence_detector import label_words, parse_fractional_signature
+    from app.services.recurrence_detector import _merchant_key, label_words, parse_fractional_signature
 
     txs = db.query(Transaction).filter(
         Transaction.from_account_id == account_id,
@@ -102,6 +102,7 @@ def propose_first_month_recurrences(db: Session, account_id: int, batch_id: Opti
         oldest = since
 
     templates = db.query(RecurrenceTemplate).filter(RecurrenceTemplate.from_account_id == account_id).all()
+    dated = [(t, _as_date(t.date_operation)) for t in txs if _as_date(t.date_operation)]
     taken_amounts = {round(float(t.amount or 0), 2) for t in templates}
 
     created = 0
@@ -115,6 +116,11 @@ def propose_first_month_recurrences(db: Session, account_id: int, batch_id: Opti
             continue  # carte : pas un contrat mensuel ; épargne (PER, assurance-vie) : versements souvent ponctuels
         if parse_fractional_signature(tx.raw_description or tx.description):
             continue  # paiement en plusieurs fois : géré par la promotion des fractionnés
+        # L'historique connaît déjà ce marchand sans paiement le mois d'avant (facture tous les deux mois, annuelle)
+        merchant = _merchant_key(tx.description)
+        earlier = [d for t, d in dated if _merchant_key(t.description) == merchant and d < op_date - timedelta(days=5)]
+        if earlier and (op_date - max(earlier)).days > _RECENT_DAYS:
+            continue
 
         tpl = RecurrenceTemplate(
             description=tx.description,

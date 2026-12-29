@@ -70,6 +70,7 @@ def get_categories_averages(db: Session = Depends(get_db)):
 
 @router.post("/", response_model=CategoryOut)
 def create_category(cat: CategoryBase, force_move: bool = False, db: Session = Depends(get_db)):
+    cat.name = cat.name.strip() or cat.name  # un espace en trop ferait deux catégories identiques à l'écran
     db_cat = db.query(Category).filter(Category.name == cat.name).first()
     if db_cat:
         if db_cat.type == cat.type:

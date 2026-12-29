@@ -36,6 +36,8 @@ FRACTIONAL_PAYMENT_REGEX = re.compile(
 # Intervalle mensuel attendu avec battement calendaire (+/- 2 jours sur 28-31j)
 MIN_MONTHLY_INTERVAL_DAYS = 26
 MAX_MONTHLY_INTERVAL_DAYS = 33
+# Une charge mensuelle est encore en cours si elle a été payée dans ce délai avant la dernière opération du compte
+ALIVE_DAYS = 45
 
 
 def parse_fractional_signature(label: str) -> Optional[Tuple[str, int, int]]:
@@ -110,6 +112,12 @@ def _close_amount(amount: float, template_amount: Optional[float]) -> bool:
     """Montant à 25 % près de celui de la récurrence, pour un rattachement sur le seul nom du marchand."""
     reference = abs(float(template_amount or 0.0))
     return reference > 0 and abs(abs(amount) - reference) <= reference * NAME_MATCH_AMOUNT_TOLERANCE
+
+
+def _merchant_key(description: Optional[str]) -> str:
+    """Marchand sans les mots chiffrés, qui changent chaque mois (part de capital d'une échéance de prêt)."""
+    clean = get_clean_merchant(description)
+    return " ".join(w for w in clean.split() if not any(c.isdigit() for c in w)) or clean
 
 
 def _is_valid_expense_for_recurrence(tx: Transaction) -> bool:
@@ -423,38 +431,33 @@ def process_recurrence_promotions(
             except Exception:
                 since_date = None
 
-        ordinary_txs = []
-        for tx in recent_txs:
-            if since_date:
-                t_date = tx.date_operation
-                if isinstance(t_date, datetime):
-                    t_date = t_date.date()
-                elif isinstance(t_date, str):
-                    try:
-                        t_date = datetime.strptime(t_date[:10], "%Y-%m-%d").date()
-                    except Exception:
-                        t_date = None
-                if t_date and t_date < since_date:
-                    continue
-            ordinary_txs.append(tx)
+        # Tout l'historique sert à reconnaître une charge mensuelle, mais elle doit être encore payée : dernier paiement
+        # après la date d'effet et dans le dernier mois et demi connu du compte. Un abonnement arrêté ne revient pas.
+        newest = max((t.date_operation for t in recent_txs), default=None)
+        alive_from = newest - timedelta(days=ALIVE_DAYS) if newest else None
+        if since_date and alive_from:
+            alive_from = max(alive_from, since_date)
+        template_ids = {tpl_id for (tpl_id,) in db.query(RecurrenceTemplate.id)}
 
         from app.services.recurrence_links import detached_tx_ids
         detached = detached_tx_ids(db)
         ordinary_groups: Dict[Tuple[str, float], List[Transaction]] = {}
-        for tx in ordinary_txs:
+        for tx in recent_txs:
             if not _is_valid_expense_for_recurrence(tx) or tx.id in detached:
                 continue
             # Exclure formellement les fractionnés de la promotion infinie
             if parse_fractional_signature(tx.raw_description or tx.description):
                 continue
 
-            clean_merchant = get_clean_merchant(tx.description)
+            clean_merchant = _merchant_key(tx.description)
             amt = round(float(tx.amount or 0.0), 2)
             ordinary_groups.setdefault((clean_merchant, amt), []).append(tx)
 
         for (clean_merchant, amt), o_txs in ordinary_groups.items():
             # 1. Si toutes les transactions sont déjà rattachées à un template (actif ou clôturé), ignorer
             if all(t.recurrence_id is not None for t in o_txs):
+                continue
+            if o_txs[-1].date_operation < alive_from:
                 continue
 
             # 2. Vérifier si un template (actif ou clôturé) de même montant existe déjà pour ce compte. Le montant
@@ -511,13 +514,16 @@ def process_recurrence_promotions(
                 # l'historique. Une opération que l'utilisateur en a sortie, ou dont le rattachement a été annulé,
                 # n'y retourne pas.
                 for t in o_txs:
-                    if t.recurrence_id != existing_tpl.id:
+                    if t.recurrence_id != existing_tpl.id and not (since_date and t.date_operation < since_date):
                         _attach_to_template(db, t, existing_tpl, account_id, bid)
+                continue
+
+            # Rangées autrefois dans une récurrence supprimée depuis : elle n'est pas recréée
+            if existing_rec_ids - template_ids:
                 continue
 
             # Vérifier les intervalles consécutifs (au moins 2 intervalles valides => 3 transactions consécutives)
             dates = [t.date_operation for t in o_txs]
-            dates.sort()
 
             consecutive_intervals = 0
             chain_txs = [o_txs[0]]
@@ -534,7 +540,7 @@ def process_recurrence_promotions(
             if consecutive_intervals >= 2 and len(chain_txs) >= 3:
                 latest_tx = chain_txs[-1]
                 tpl = RecurrenceTemplate(
-                    description=clean_merchant,
+                    description=latest_tx.description or clean_merchant,
                     amount=amt,
                     type="expense_fixed",
                     category=latest_tx.category or "Abonnements",

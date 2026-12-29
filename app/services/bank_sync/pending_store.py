@@ -395,7 +395,7 @@ def get_all_pending_sync(db: Session, profile_id: Optional[str] = None) -> Dict[
             nonlocal total_matches, total_confirmed_matches, total_coming_matches, total_discrepancies, total_new
             result_list = []
             rec_results = match_statement_lines(db, tx_list, local_acc_id, matched_ids_global, is_coming=is_coming_flag,
-                                                excluded_by_csv=refusals)
+                                                excluded_by_csv=refusals, announced_csv=announced_lines(txs))
 
             for i, tx in enumerate(tx_list):
                 tx_copy = dict(tx)
@@ -703,4 +703,18 @@ def get_last_statement_snapshot(
     return sorted_stmts[0] if sorted_stmts else None
 
 
+def announced_lines(transactions) -> set:
+    """Empreintes des opérations que la banque annonce sans les avoir encore débitées."""
+    return {t.get("csv_id") for t in transactions or [] if t.get("is_coming") and t.get("csv_id")}
 
+
+def announcement_gone(db: Session, tx, profile_id: Optional[str] = None) -> bool:
+    """Vrai si `tx` vient d'une annonce que le dernier relevé de son compte ne contient plus : la banque l'a débitée
+    sous une autre forme, ou abandonnée (empreinte de carte). Sans relevé connu de ce compte, l'annonce tient."""
+    if not str(tx.csv_id or "").startswith("woob_coming_"):
+        return False
+    get_last_statement_snapshot(db, profile_id=profile_id)  # charge les relevés du profil s'ils ne le sont pas
+    account = tx.from_account_id or tx.to_account_id
+    held = [a for s in _LAST_STATEMENT_SNAPSHOTS.get(_resolve_profile_id(profile_id), {}).values()
+            for a in s.get("accounts") or [] if a.get("account_id") == account]
+    return bool(held) and not any(t.get("csv_id") == tx.csv_id for a in held for t in a.get("transactions") or [])

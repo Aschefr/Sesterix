@@ -124,6 +124,10 @@ def get_liquid_net_worth(db: Session, end_date: date = None, only_reconciled: bo
     return round(liquid_total, 2), round(loan_total, 2)
 
 
+# Compte principal choisi par l'utilisateur alors que des opérations existaient déjà : jamais remplacé tout seul
+MAIN_ACCOUNT_KEPT_KEY = "main_account_kept"
+
+
 def get_main_account(db: Session):
     """
     Returns the main checking account.
@@ -148,6 +152,36 @@ def get_main_account(db: Session):
     if result:
         return db.query(Account).filter(Account.id == result.from_account_id).first()
     return db.query(Account).first()
+
+def adopt_main_account(db: Session, account_ids) -> Optional[int]:
+    """Le compte principal choisi au démarrage n'a jamais servi (créé à la main, avant de relier la banque) : le compte
+    courant qui vient de recevoir ses opérations prend sa place, sinon le reste à vivre porte sur un compte vide.
+    Un compte choisi alors que des opérations existaient déjà est gardé."""
+    from sqlalchemy import or_
+    main = get_main_account(db)
+    chosen = db.query(GlobalConfig).filter(GlobalConfig.key == MAIN_ACCOUNT_KEPT_KEY).first()
+    if not main or (chosen and chosen.value == str(main.id)) or (main.initial_balance or 0):
+        return None
+
+    def used(acc_id):
+        return db.query(Transaction.id).filter(or_(Transaction.from_account_id == acc_id,
+                                                   Transaction.to_account_id == acc_id)).count()
+    if used(main.id):
+        return None
+    candidates = [a for a in db.query(Account).filter(Account.id.in_(list(account_ids or [])),
+                                                      Account.type == "Compte courant") if not a.is_closed and used(a.id)]
+    best = max(candidates, key=lambda a: used(a.id), default=None)
+    if not best:
+        return None
+    conf = db.query(GlobalConfig).filter(GlobalConfig.key == "main_account_id").first()
+    if conf:
+        conf.value = str(best.id)
+    else:
+        db.add(GlobalConfig(key="main_account_id", value=str(best.id)))
+    db.flush()
+    logger.info(f"[FinanceEngine] Compte principal vide #{main.id} remplacé par le compte #{best.id}")
+    return best.id
+
 
 def overdue_echeances(db: Session, account_id: int, current_date: date, next_pay_date: Optional[date] = None):
     """
@@ -558,6 +592,19 @@ def _previous_pay_is_late(history: list, pay_day: int, today: date) -> bool:
     return today <= deadline
 
 
+# Paie en avance sur la fenêtre habituelle (5 jours autour du jour de paie) : jusqu'où la chercher, et à partir de
+# quelle part de la paie moyenne (un acompte ou un remboursement de frais n'est pas la paie)
+EARLY_PAY_DAYS = 5
+EARLY_PAY_MIN_SHARE = 0.6
+
+
+def _employer_words(description: Optional[str]) -> set:
+    from app.services.recurrence_detector import label_words
+    generic = {"SALAIRE", "SALAIRES", "PAIE", "PAYE", "SAL", "NOTPROVIDED", "NOTPROVIDE", "MOIS", "JANVIER", "FEVRIER", "MARS", "AVRIL",
+               "MAI", "JUIN", "JUILLET", "AOUT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DECEMBRE"}
+    return {w for w in label_words(description) if w not in generic and not any(c.isdigit() for c in w)}
+
+
 def predict_next_paycheck(db: Session):
     """
     Intelligently predict the next pay date and amount.
@@ -652,6 +699,20 @@ def predict_next_paycheck(db: Session):
         Transaction.reconciliation_date.isnot(None)
     ).all()
     
+    def _early_pay(window_start, until):
+        """Paie versée en avance (avant un week-end, un jour férié) : même employeur, montant proche des paies connues,
+        et pas déjà comptée pour un autre mois."""
+        if not historical_amounts:
+            return None
+        employers = [_employer_words(h["description"]) for h in history_records if h.get("id")]
+        counted = {h.get("id") for h in history_records}
+        least = statistics.mean(historical_amounts) * EARLY_PAY_MIN_SHARE
+        early = [tx for tx in all_incomes
+                 if tx.is_salary is not False and tx.id not in counted and tx.amount >= least
+                 and window_start - timedelta(days=EARLY_PAY_DAYS) <= tx.date_operation <= until
+                 and any(_employer_words(tx.description) & words for words in employers)]
+        return max(early, key=lambda tx: tx.amount, default=None)
+
     # Iterate from OLDEST month (12 months ago) to CURRENT month (i=0).
     # This ensures the historical average is established from real paycheck
     # data before we evaluate the current month — preventing low-amount
@@ -723,6 +784,9 @@ def predict_next_paycheck(db: Session):
                 if best_income is None or tx.amount > best_income.amount:
                     best_income = tx
                     
+        if best_income is None:
+            best_income = _early_pay(window_start, window_start - timedelta(days=1))
+
         # 2. Check if there is an override for THIS specific period
         has_override_for_period = False
         if override_period_conf and override_period_conf.value == period_str:
@@ -791,6 +855,20 @@ def predict_next_paycheck(db: Session):
                 "logical_period": period_str
             })
 
+    # Jour de paie en début de mois : la paie du mois prochain a pu arriver ces derniers jours. La suivante est alors
+    # celle d'après, sinon la même paie serait à la fois encaissée et attendue jusqu'à la fin du mois.
+    next_y, next_m = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
+    next_month_received = False
+    if current_month_received and any(h.get("id") and h["logical_period"] == current_period_str for h in history_records):
+        next_target = date(next_y, next_m, min(base_pay_day, calendar.monthrange(next_y, next_m)[1]))
+        already = _early_pay(next_target - timedelta(days=5), today)
+        if already:
+            next_month_received = True
+            historical_amounts.append(already.amount)
+            historical_days.append(already.date_operation.day)
+            history_records.append({"id": already.id, "date": already.date_operation.isoformat(), "amount": already.amount,
+                                    "description": already.description, "logical_period": f"{next_y:04d}-{next_m:02d}"})
+
     # Reverse so the most recent entry is first (expected by UI pay history modal)
     history_records.reverse()
             
@@ -822,7 +900,8 @@ def predict_next_paycheck(db: Session):
                 logical_m = 1
                 logical_y += 1
             continue
-        elif logical_y == today.year and logical_m == today.month and current_month_received:
+        elif ((logical_y == today.year and logical_m == today.month and current_month_received)
+              or ((logical_y, logical_m) == (next_y, next_m) and next_month_received)):
             logical_m += 1
             if logical_m > 12:
                 logical_m = 1
