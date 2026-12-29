@@ -177,9 +177,17 @@ def budget_period(db: Session, offset: int = 0, today: Optional[date] = None) ->
 
 
 def _pay_starts(info: dict, today: date) -> tuple:
-    """Jours de paie connus jusqu'à aujourd'hui (triés) et prochaine paie prévue."""
-    starts = sorted({date.fromisoformat(h["date"][:10]) for h in info.get("history") or []
-                     if h.get("date") and date.fromisoformat(h["date"][:10]) <= today})
+    """Jours de paie connus jusqu'à aujourd'hui (triés) et prochaine paie prévue. Une paie attendue mais pas encore
+    reçue n'ouvre pas de période, même si son jour est passé ; sans paie connue juste avant, le jour prévu fait foi."""
+    history = info.get("history") or []
+
+    def awaited(k: int) -> bool:
+        h = history[k]
+        return (not h.get("id") and h.get("logical_period") == info.get("logical_period")
+                and k + 1 < len(history) and bool(history[k + 1].get("id")))
+
+    days = [date.fromisoformat(h["date"][:10]) for k, h in enumerate(history) if h.get("date") and not awaited(k)]
+    starts = sorted({d for d in days if d <= today})
     return starts, info.get("date")
 
 

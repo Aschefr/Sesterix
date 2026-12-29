@@ -533,6 +533,23 @@ def pays_from_history(history: list) -> Tuple[Dict[Tuple[int, int], float], Dict
     return pays, overrides
 
 
+def _previous_pay_is_late(history: list, pay_day: int, today: date) -> bool:
+    """La paie du mois dernier peut encore arriver : attendue en fin de mois, elle n'est pas là et le mois a changé.
+    L'attente dure autant que la recherche d'une paie (5 jours après le jour prévu, ou la date saisie à la main) et
+    suppose une paie connue juste avant. history va du mois en cours au plus ancien."""
+    from calendar import monthrange
+    if len(history) < 3 or history[1].get("id") or not history[2].get("id"):
+        return False
+    y, m = map(int, history[1]["logical_period"].split("-"))
+    deadline = date(y, m, min(pay_day, monthrange(y, m)[1])) + timedelta(days=5)
+    if history[1].get("is_override"):
+        try:
+            deadline = max(deadline, date.fromisoformat(history[1]["date"][:10]))
+        except (ValueError, TypeError):
+            pass
+    return today <= deadline
+
+
 def predict_next_paycheck(db: Session):
     """
     Intelligently predict the next pay date and amount.
@@ -784,6 +801,8 @@ def predict_next_paycheck(db: Session):
     # Calculate exact logical period using a loop to support forcing multiple months forward
     logical_y = today.year
     logical_m = today.month
+    if not current_month_received and _previous_pay_is_late(history_records, base_pay_day, today):
+        logical_y, logical_m = map(int, history_records[1]["logical_period"].split("-"))
     
     while True:
         current_period_str = f"{logical_y:04d}-{logical_m:02d}"
