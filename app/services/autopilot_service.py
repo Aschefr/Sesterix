@@ -549,9 +549,10 @@ def process_incoming_batch(
 
     # 2.A' Les deux côtés d'un virement interne sont dans ce relevé : une correspondance faible ne doit pas retenir
     # l'un d'eux en attente, sinon il n'est jamais réuni à l'autre (réunion en 2.B, sur les opérations créées)
+    batch_mirror_lines: set = set()  # lignes dont l'autre côté du virement est dans ce relevé
     try:
         from app.services.bank_sync.transfer_pairing import release_weak_matches_for_batch_mirrors
-        release_weak_matches_for_batch_mirrors(db, preview_data.get("accounts", []))
+        release_weak_matches_for_batch_mirrors(db, preview_data.get("accounts", []), batch_mirror_lines)
     except Exception as release_err:
         logger.warning(f"[AutoPilot] Virements internes du relevé non préparés : {release_err}")
 
@@ -926,7 +927,9 @@ def process_incoming_batch(
                 # Pour protéger le cockpit et le budget contre des doublons silencieux,
                 # on interdit l'auto-commit automatique et on maintient l'opération dans le Sas.
                 suspected_dup = None
-                if not is_rec and matched_id is None and bool(acc_id) and amt > 0:
+                # Les deux côtés d'un virement interne sont dans ce relevé : il est formé, une prévision du même montant
+                # reste prévue
+                if not is_rec and matched_id is None and bool(acc_id) and amt > 0 and tx.get("csv_id") not in batch_mirror_lines:
                     from sqlalchemy import or_, and_
                     from app.services.reconciliation_engine import bank_line_variants, label_paid_elsewhere
                     # Une autre ligne de la banque (deux achats Amazon le même jour) n'est pas une prévision : seule

@@ -80,6 +80,46 @@ def test_both_sides_in_statement_become_one_transfer_despite_weak_forecast(db):
     assert forecast.reconciliation_date is None and forecast.type == "income" and forecast.to_account_id == 1
 
 
+@pytest.mark.parametrize("days_before", [5, 8, 20])
+def test_both_sides_in_statement_become_one_transfer_despite_a_planned_purchase_of_the_same_amount(db, days_before):
+    """Un achat prévu de 150 € quelques jours plus tôt, sans rapport : la sortie du compte courant restait « à vérifier »,
+    non pointée, le virement n'était pas formé et le solde pointé du compte courant s'écartait de la banque."""
+    db.add(Category(name="Cadeaux", type="expense_var"))
+    planned = Transaction(date_operation=DAY - timedelta(days=days_before), description="Cadeau prévu", amount=150.0,
+                          type="expense_var", category="Cadeaux", from_account_id=1)
+    db.add(planned)
+    db.commit()
+
+    process_incoming_batch(db, conn_id=1, preview_data=_statement(
+        [_line("VIREMENT EMIS WEB", -150.0, "woob_test_courant_out")],
+        [_line("VIREMENT RECU WEB", 150.0, "woob_test_livret_in")],
+    ))
+
+    rows = db.query(Transaction).filter(Transaction.id != planned.id).all()
+    assert [(r.type, r.from_account_id, r.to_account_id, bool(r.reconciliation_date)) for r in rows] == [("transfer", 1, 2, True)]
+    db.refresh(planned)
+    assert planned.reconciliation_date is None and planned.csv_id is None
+
+
+def test_a_card_purchase_still_waits_for_its_planned_twin_when_another_account_receives_the_same_amount(db):
+    """Un achat par carte n'est pas un virement : face à sa prévision du même montant, il reste à vérifier même si un
+    autre compte reçoit la même somme dans le relevé."""
+    db.add(Category(name="Cadeaux", type="expense_var"))
+    planned = Transaction(date_operation=DAY - timedelta(days=8), description="Cadeau prévu", amount=150.0,
+                          type="expense_var", category="Cadeaux", from_account_id=1)
+    db.add(planned)
+    db.commit()
+
+    process_incoming_batch(db, conn_id=1, preview_data=_statement(
+        [_line("CB BIJOUTERIE DU PORT", -150.0, "woob_test_courant_cb")],
+        [_line("VIREMENT RECU M. MARTIN", 150.0, "woob_test_livret_tiers")],
+    ))
+
+    assert db.query(Transaction).filter(Transaction.type == "transfer").count() == 0
+    purchase = db.query(Transaction).filter(Transaction.csv_id == "woob_test_courant_cb").one()
+    assert purchase.needs_review and purchase.reconciliation_date is None
+
+
 def test_planned_transfer_confirmed_by_the_bank_is_kept(db):
     """Un virement prévu que la banque confirme reste rapproché : pas de second virement en double."""
     planned = Transaction(date_operation=DAY, description="Economie", amount=250.0, type="transfer",

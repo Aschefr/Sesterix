@@ -522,13 +522,15 @@ def is_unsure_match(tx: dict) -> bool:
     return float(tx.get("match_score") or 0) < 60.0 or bool(tx.get("collision_detected"))
 
 
-def release_weak_matches_for_batch_mirrors(db: Session, accounts: list) -> int:
+def release_weak_matches_for_batch_mirrors(db: Session, accounts: list, mirrors: Optional[set] = None) -> int:
     """Les deux côtés d'un virement interne sont dans ce relevé, mais l'un n'a trouvé en base qu'une correspondance
     faible (score < 60) : le revenu prévu « Aide de Camille » de 150 € dans 9 jours pour la sortie de 150 € du Livret A,
     dont l'entrée sur le compte courant n'est pas encore créée. Cette correspondance le laissait en attente : il n'était
     jamais créé, donc jamais réuni à l'autre côté, qui restait un revenu. On l'oublie pour que les deux côtés soient
     créés puis réunis par pair_internal_transfers. Un vrai rapprochement (score ≥ 60) reste prioritaire.
-    Renvoie le nombre de lignes libérées."""
+    Renvoie le nombre de lignes libérées. `mirrors` reçoit les lignes des virements ainsi reconnus : une prévision du
+    même montant sur l'un des comptes (un achat prévu de 150 €) ne doit pas non plus retenir son côté « à vérifier »,
+    non pointé, sans quoi le virement n'est pas formé et le solde pointé s'écarte de la banque."""
     loan_ids = {a.id for a in db.query(Account).all() if _is_loan(a)}
     lines = []
     for acc in accounts or []:
@@ -562,6 +564,8 @@ def release_weak_matches_for_batch_mirrors(db: Session, accounts: list) -> int:
             continue
         in_line = min(candidates, key=lambda line: abs((line[2] - out_date).days))
         used.add(id(in_line[3]))
+        if mirrors is not None and not is_purchase_label(out_tx.get("raw_description") or out_tx.get("description")):
+            mirrors.update(tx["csv_id"] for tx in (out_tx, in_line[3]) if tx.get("csv_id"))
         for tx in (out_tx, in_line[3]):
             if tx.get("matched_db_id") is not None or tx.get("suggested_forecast_id") is not None:
                 logger.info(f"[AutoPilot] Correspondance faible écartée pour '{tx.get('raw_description') or tx.get('description')}' "
