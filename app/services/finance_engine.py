@@ -1,3 +1,4 @@
+import re
 import logging
 import statistics
 from datetime import date, datetime, timedelta
@@ -161,6 +162,9 @@ def adopt_main_account(db: Session, account_ids) -> Optional[int]:
     main = get_main_account(db)
     chosen = db.query(GlobalConfig).filter(GlobalConfig.key == MAIN_ACCOUNT_KEPT_KEY).first()
     if not main or (chosen and chosen.value == str(main.id)) or (main.initial_balance or 0):
+        return None
+    from app.models import bank_line_accounts
+    if main.id in bank_line_accounts(db).values():  # relié à la banque : ses opérations vont arriver
         return None
 
     def used(acc_id):
@@ -592,17 +596,25 @@ def _previous_pay_is_late(history: list, pay_day: int, today: date) -> bool:
     return today <= deadline
 
 
-# Paie en avance sur la fenêtre habituelle (5 jours autour du jour de paie) : jusqu'où la chercher, et à partir de
-# quelle part de la paie moyenne (un acompte ou un remboursement de frais n'est pas la paie)
-EARLY_PAY_DAYS = 5
+# Paie en avance sur la fenêtre habituelle (5 jours autour du jour de paie) : jusqu'où la chercher avant la date où
+# elle arrive d'ordinaire, et à partir de quelle part de la paie moyenne (un acompte n'est pas la paie)
+EARLY_PAY_DAYS = 7
 EARLY_PAY_MIN_SHARE = 0.6
 
 
-def _employer_words(description: Optional[str]) -> set:
+# Versé par l'employeur sans être la paie du mois
+_NOT_THE_PAY = re.compile(r"\b(?:PRIMES?|BONUS|13\s*E(?:ME)?|TREIZIEME|INTERESSEMENT|PARTICIPATION|FRAIS|ACOMPTE|AVANCE|REMB\w*)\b", re.IGNORECASE)
+
+
+def _employer_words(description: Optional[str], places: frozenset = frozenset()) -> set:
     from app.services.recurrence_detector import label_words
+    from app.services.smart_label.places import is_place_token
     generic = {"SALAIRE", "SALAIRES", "PAIE", "PAYE", "SAL", "NOTPROVIDED", "NOTPROVIDE", "MOIS", "JANVIER", "FEVRIER", "MARS", "AVRIL",
-               "MAI", "JUIN", "JUILLET", "AOUT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DECEMBRE"}
-    return {w for w in label_words(description) if w not in generic and not any(c.isdigit() for c in w)}
+               "MAI", "JUIN", "JUILLET", "AOUT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DECEMBRE", "RECU", "RECUE", "FAVEUR",
+               "VOTRE", "TIERS", "MOTIF", "INST", "INSTANTANE", "REMUNERATION", "VERSEMENT", "MME", "MLLE", "SARL", "SAS",
+               "SASU", "EURL", "FRANCE", "REF"}
+    return {w for w in label_words(description)
+            if w not in generic and not any(c.isdigit() for c in w) and not is_place_token(w, places)}
 
 
 def predict_next_paycheck(db: Session):
@@ -692,25 +704,35 @@ def predict_next_paycheck(db: Session):
         Transaction.date_operation,
         Transaction.description,
         Transaction.category,
-        Transaction.is_salary
+        Transaction.is_salary,
+        Transaction.raw_description
     ).filter(
         Transaction.type == "income",
         Transaction.date_operation >= lookback_date,
         Transaction.reconciliation_date.isnot(None)
     ).all()
     
-    def _early_pay(window_start, until):
+    pay_offsets = []  # écart, en jours, entre chaque paie retrouvée et le jour de paie prévu
+
+    def _early_pay(target_date, until):
         """Paie versée en avance (avant un week-end, un jour férié) : même employeur, montant proche des paies connues,
-        et pas déjà comptée pour un autre mois."""
-        if not historical_amounts:
+        pas déjà comptée pour un autre mois, et pas un second versement régulier (déjà vu à cette date le mois d'avant)."""
+        if not historical_amounts or not pay_offsets:
             return None
-        employers = [_employer_words(h["description"]) for h in history_records if h.get("id")]
-        counted = {h.get("id") for h in history_records}
+        from app.services.smart_label.places import place_words
+        places = place_words(db)
+        # Le libellé de la banque d'abord : le nom affiché a pu être deviné d'après une autre opération
+        words_of = lambda tx: _employer_words(tx.raw_description or tx.description, places)
+        counted = {h["id"] for h in history_records if h.get("id")}
+        employers = [words_of(tx) for tx in all_incomes if tx.id in counted]
         least = statistics.mean(historical_amounts) * EARLY_PAY_MIN_SHARE
-        early = [tx for tx in all_incomes
-                 if tx.is_salary is not False and tx.id not in counted and tx.amount >= least
-                 and window_start - timedelta(days=EARLY_PAY_DAYS) <= tx.date_operation <= until
-                 and any(_employer_words(tx.description) & words for words in employers)]
+        since = target_date + timedelta(days=round(statistics.median(pay_offsets)) - EARLY_PAY_DAYS)
+        extra = [tx for tx in all_incomes
+                 if tx.is_salary is not False and tx.id not in counted and tx.amount >= least and tx.date_operation <= until
+                 and any(words_of(tx) & words for words in employers)]
+        early = [tx for tx in extra if tx.date_operation >= since
+                 and not _NOT_THE_PAY.search(f"{tx.description or ''} {tx.raw_description or ''}")
+                 and not any(26 <= (tx.date_operation - other.date_operation).days <= 35 for other in extra)]
         return max(early, key=lambda tx: tx.amount, default=None)
 
     # Iterate from OLDEST month (12 months ago) to CURRENT month (i=0).
@@ -785,7 +807,7 @@ def predict_next_paycheck(db: Session):
                     best_income = tx
                     
         if best_income is None:
-            best_income = _early_pay(window_start, window_start - timedelta(days=1))
+            best_income = _early_pay(target_date, window_start - timedelta(days=1))
 
         # 2. Check if there is an override for THIS specific period
         has_override_for_period = False
@@ -800,6 +822,7 @@ def predict_next_paycheck(db: Session):
                 current_month_received = True
             historical_amounts.append(best_income.amount)
             historical_days.append(best_income.date_operation.day)
+            pay_offsets.append((best_income.date_operation - target_date).days)
             history_records.append({
                 "id": best_income.id,
                 "date": best_income.date_operation.isoformat(),

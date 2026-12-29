@@ -146,6 +146,34 @@ def waiting_line_dismissed(db: Session, csv_id: str, dismissed: bool = True) -> 
             _remember_waiting_lines(db, acc, lines)
 
 
+def settle_old_twins(db: Session, preview_accounts: List[Dict[str, Any]], first_ids: Set[int]) -> int:
+    """Deux achats identiques le même jour ne comptaient que pour un avant la version 1.23.7. Le second, lu maintenant, était
+    déjà dans le solde de départ s'il datait du premier relevé : le compter à son tour écarte le solde pointé de celui de
+    la banque, d'exactement son montant. Il en ressort. Un achat vraiment oublié, lui, comble l'écart : rien ne bouge."""
+    from app.services.finance_engine import calculate_balances
+    settled = 0
+    for acc_data in preview_accounts:
+        acc_id, bank_balance = acc_data.get("account_id"), acc_data.get("bank_balance")
+        twins = [tx for tx in acc_data.get("transactions") or [] if tx.get("same_day_twin") and not tx.get("already_reconciled")]
+        if not twins or not acc_id or acc_id in first_ids or bank_balance is None:
+            continue
+        db.flush()
+        counted = Transaction.carried_lines(db, Transaction.carries_line(*[tx["csv_id"] for tx in twins]),
+                                            Transaction.reconciliation_date.isnot(None), Transaction.is_skipped.isnot(True))
+        twins = sorted((tx for tx in twins if tx["csv_id"] in counted), key=lambda tx: str(tx["date_operation"]))
+        acc = db.query(Account).filter(Account.id == acc_id).first() if twins else None
+        if not acc:
+            continue
+        gap, _waiting = _gap_with_the_bank(db, acc_id, _past_lines(db, acc_data), bank_line_accounts(db))
+        delta = round(float(bank_balance) + gap - calculate_balances(db, only_reconciled=True).get(acc_id, 0.0), 2)
+        # Les plus anciens d'abord : ce sont eux que le premier relevé contenait
+        if delta and any(abs(delta + sum(float(tx["raw_amount"]) for tx in twins[:n])) < 0.005 for n in range(1, len(twins) + 1)):
+            _move_opening_balance(db, acc, delta)
+            settled += 1
+            logger.info(f"[BankSync] '{acc.name}' : achats identiques déjà contenus dans le solde de départ, qui passe à {acc.initial_balance:.2f} €")
+    return settled
+
+
 def align_opening_balances(db: Session, preview_accounts: List[Dict[str, Any]], first_ids: Set[int]) -> int:
     """Recale le solde de départ des comptes à leur premier relevé. Renvoie le nombre de comptes recalés."""
     if not first_ids:

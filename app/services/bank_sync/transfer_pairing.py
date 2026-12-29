@@ -10,12 +10,12 @@ laissés de côté : une échéance reste une dépense.
 import json
 import logging
 import re
-from datetime import date
-from typing import List, Tuple
+from datetime import date, timedelta
+from typing import Iterable, List, Tuple
 
 from sqlalchemy.orm import Session
 
-from app.models import Account, AutopilotDecisionLog, Transaction, bank_line_account, bank_line_accounts
+from app.models import Account, ActionHistory, AutopilotDecisionLog, Transaction, bank_line_account, bank_line_accounts
 from app.services.history_service import action_group, record_action, snapshot_entity
 from app.services import reconciliation_tolerances as tol
 from app.services.reconciliation_engine import is_purchase_label
@@ -104,6 +104,88 @@ def pair_internal_transfers(db: Session, created: List[Tuple[Transaction, Autopi
         logger.info(f"[AutoPilot] Virement interne réuni dans le relevé : {out_tx.amount:.2f} € "
                     f"compte #{out_tx.from_account_id} → #{out_tx.to_account_id} ({days_apart} j d'écart)")
     return paired, review_drop
+
+
+LONE_HALF_USER = "Automatisme (Liaison Virement)"
+LONE_HALF_WINDOW_DAYS = 25  # moins que l'historique lu à chaque relevé (30 jours) : la vraie seconde ligne y serait
+
+
+def _separated_before(db: Session, transfer: Transaction, line: str) -> bool:
+    """L'utilisateur a déjà défait cette réunion : elle n'est pas refaite."""
+    if db.query(ActionHistory.id).filter(
+            ActionHistory.entity_type == "transaction", ActionHistory.entity_id == transfer.id, ActionHistory.is_undone.is_(True),
+            ActionHistory.user_name == LONE_HALF_USER, ActionHistory.new_state.contains(line, autoescape=True)).first():
+        return True
+    return db.query(AutopilotDecisionLog.id).filter(
+        AutopilotDecisionLog.entity_type == "transaction", AutopilotDecisionLog.entity_id == transfer.id,
+        AutopilotDecisionLog.decision_type == "transfer_link", AutopilotDecisionLog.is_undone.is_(True),
+        AutopilotDecisionLog.raw_snapshot.contains(line, autoescape=True)).first() is not None
+
+
+def join_lone_halves(db: Session, read_accounts: Iterable[int]) -> int:
+    """Un virement pointé par la ligne d'un seul compte débite (ou crédite) aussi l'autre compte. Si la ligne de cet autre
+    compte est déjà comptée à part (« PRLV BANQUE EN LIGNE » pris pour un achat, rentrée arrivée avant la saisie du
+    virement), le même argent compte deux fois. Le virement reprend alors cette ligne, et l'opération à part disparaît :
+    chaque ligne de la banque compte une fois, même si la réunion se trompait de libellé (d'où « à vérifier »).
+    Seulement sur un compte lu dans ce relevé : la vraie seconde ligne du virement y aurait été retrouvée.
+    Renvoie le nombre d'opérations réunies."""
+    owners = bank_line_accounts(db)
+    read = {a for a in read_accounts if a} & set(owners.values())
+    if not read:
+        return 0
+    loan_ids = {a.id for a in db.query(Account).all() if _is_loan(a)}
+    since = date.today() - timedelta(days=LONE_HALF_WINDOW_DAYS)
+    posted = (Transaction.reconciliation_date.isnot(None), Transaction.is_skipped.isnot(True),
+              Transaction.cross_profile_link_id.is_(None), Transaction.csv_id.like("woob_%"),
+              ~Transaction.csv_id.like("woob_coming_%"), Transaction.mirror_csv_id.is_(None))
+    transfers = db.query(Transaction).filter(
+        *posted, Transaction.date_operation >= since - timedelta(days=REVIEW_DAYS_APART),
+        Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None)).order_by(Transaction.date_operation, Transaction.id).all()
+    joined = 0
+    for transfer in transfers:
+        held = bank_line_account(db, transfer.csv_id, owners)
+        if held == transfer.from_account_id:
+            side, other, missing = "to_account_id", "from_account_id", transfer.to_account_id
+        elif held == transfer.to_account_id:
+            side, other, missing = "from_account_id", "to_account_id", transfer.from_account_id
+        else:
+            continue
+        if missing not in read or missing in loan_ids or held in loan_ids:
+            continue
+        halves = [h for h in db.query(Transaction).filter(
+            *posted, getattr(Transaction, side) == missing, getattr(Transaction, other).is_(None),
+            Transaction.recurrence_id.is_(None), Transaction.date_operation >= since,
+            Transaction.date_operation >= transfer.date_operation - timedelta(days=REVIEW_DAYS_APART),
+            Transaction.date_operation <= transfer.date_operation + timedelta(days=REVIEW_DAYS_APART),
+            Transaction.amount.between(transfer.amount - tol.SAME_AMOUNT_EPSILON, transfer.amount + tol.SAME_AMOUNT_EPSILON))
+            if bank_line_account(db, h.csv_id, owners) == missing and not (h.attachments and transfer.attachments)
+            and not _separated_before(db, transfer, h.csv_id)]
+        if not halves:
+            continue
+        half = min(halves, key=lambda h: (is_purchase_label(h.raw_description), abs((h.date_operation - transfer.date_operation).days), h.id))
+        before, removed, line = snapshot_entity(transfer), snapshot_entity(half), half.csv_id
+        half.csv_id = None  # une ligne de la banque n'est portée que par une seule opération
+        db.flush()
+        transfer.hold_line(line)
+        transfer.needs_review = True
+        transfer.attachments = transfer.attachments or half.attachments
+        transfer.comment = " · ".join(dict.fromkeys(c for c in (transfer.comment, half.comment) if c)) or None
+        with action_group():
+            record_action(db, "transaction", transfer.id, "UPDATE", before, snapshot_entity(transfer), user_name=LONE_HALF_USER)
+            record_action(db, "transaction", half.id, "DELETE", removed, None, user_name=LONE_HALF_USER)
+        # Annuler la décision qui avait créé cette opération la sépare de nouveau du virement
+        for dec in db.query(AutopilotDecisionLog).filter(
+                AutopilotDecisionLog.entity_type == "transaction", AutopilotDecisionLog.entity_id == half.id,
+                AutopilotDecisionLog.is_undone.isnot(True)):
+            snap = json.loads(dec.raw_snapshot or "{}")
+            snap.update({"decision_reason": "transfer_other_half", "paired_with": half.id, "before": before, "after": snapshot_entity(transfer)})
+            dec.decision_type, dec.action = "transfer_link", "AUTO_LINKED_TRANSFER_PENDING_REVIEW"
+            dec.entity_id, dec.raw_snapshot = transfer.id, json.dumps(snap, default=str)
+        db.delete(half)
+        db.flush()
+        joined += 1
+        logger.info(f"[BankSync] Opération #{removed['id']} reprise par le virement #{transfer.id}, dont c'est l'autre côté")
+    return joined
 
 
 _TRANSFER_WORDS = re.compile(r"\b(?:VIR|VIRT|VIREMENT|VRT|TRANSFER|TRF)\b|^\W*WEB\b", re.IGNORECASE)

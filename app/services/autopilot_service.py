@@ -371,7 +371,7 @@ def process_incoming_batch(
     threshold = get_auto_reconcile_threshold(db)
 
     # Comptes dont c'est le premier relevé : leur solde de départ sera recalé sur la banque une fois le lot écrit
-    from app.services.bank_sync.opening_balance import accounts_without_bank_history, align_opening_balances, first_statement_accounts
+    from app.services.bank_sync.opening_balance import accounts_without_bank_history, align_opening_balances, first_statement_accounts, settle_old_twins
     first_statement_ids = accounts_without_bank_history(
         db, (acc.get("account_id") for acc in preview_data.get("accounts", []))
     ) | first_statement_accounts(db, preview_data.get("accounts", []))
@@ -1247,10 +1247,13 @@ def process_incoming_batch(
                 needs_review_count = max(0, needs_review_count - review_drop)
         except Exception as pair_err:
             logger.warning(f"[AutoPilot] Réunion des virements internes du relevé non faite : {pair_err}")
+        from app.services.bank_sync.transfer_pairing import join_lone_halves
+        join_lone_halves(db, [a.get("account_id") for a in preview_data.get("accounts", [])])
 
         # 2.C Premier relevé d'un compte : solde de départ recalé pour que le solde pointé égale la banque
         try:
             align_opening_balances(db, preview_data.get("accounts", []), first_statement_ids)
+            settle_old_twins(db, preview_data.get("accounts", []), first_statement_ids)
         except Exception as ob_err:
             logger.warning(f"[AutoPilot] Solde de départ non recalé : {ob_err}")
 

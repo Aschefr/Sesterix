@@ -7,9 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.models import Account, BankConnection, Transaction
+from app.models import Account, ActionHistory, BankConnection, Transaction
 from app.services import autopilot_service, history_service
 from app.services.bank_sync.sync_service import LineFingerprints
+from app.services.bank_sync.transfer_pairing import LONE_HALF_USER
 from tests.money_simulator import World, play
 
 
@@ -531,4 +532,50 @@ def test_a_line_ignored_before_the_first_save_can_be_taken_back():
     remove_dismissed_transaction(w.db, ignored["csv_id"])
     _save_line(w, ignored, 2)
     w.check()
+    w.close()
+
+
+@pytest.mark.parametrize("order", ["DC", "D,DC", "C,DC"])
+@pytest.mark.parametrize("label", ["PRLV SEPA BANQUE EN LIGNE", "CB RECHARGE DUBLIN"])
+def test_a_planned_transfer_paid_by_debit_or_card_counts_once(world, label, order):
+    """Le virement est prévu, mais la banque le montre comme un prélèvement : un seul débit."""
+    line = {"D": (world.day, 1, -40.0, label), "C": (world.day, 2, 40.0, "VIREMENT RECU")}
+    _plan(world)
+    for step in order.split(","):
+        world.lines.extend(x for c in step if (x := line[c]) not in world.lines)
+        world.statement(everything=True)
+    world.check()
+
+
+@pytest.mark.parametrize("typed_after", [True, False])
+def test_money_from_someone_else_does_not_double_the_users_transfer(world, typed_after):
+    """Une autre personne verse 40 € sur le livret, puis l'utilisateur y vire 40 € : trois lignes, chacune une fois."""
+    if not typed_after:
+        _plan(world)
+    world.lines.append((world.day, 2, 40.0, "VIREMENT RECU CAMILLE"))
+    world.statement(everything=True)
+    if typed_after:
+        _plan(world)
+    for line in ((world.day, 1, -40.0, "VIREMENT VERS LIVRET"), (world.day, 2, 40.0, "VIREMENT DE COURANT")):
+        world.lines.append(line)
+        world.statement(everything=True)
+    world.statement(everything=True)
+    world.check()
+
+
+def test_undoing_the_joined_half_is_respected():
+    w = World(autopilot=True)
+    w.day += timedelta(days=30)
+    _plan(w)
+    w.lines += [(w.day, 1, -40.0, "PRLV SEPA BANQUE EN LIGNE"), (w.day, 2, 40.0, "VIREMENT RECU")]
+    w.statement(everything=True)
+    transfer, = _transfers(w)
+    assert transfer.csv_id and transfer.mirror_csv_id and transfer.needs_review
+    entry = w.db.query(ActionHistory).filter(ActionHistory.entity_id == transfer.id,
+                                             ActionHistory.user_name == LONE_HALF_USER).one()
+    history_service.undo_entry(w.db, entry)
+    w.db.commit()
+    apart = w.db.query(Transaction).count()
+    w.statement(everything=True)
+    assert w.db.query(Transaction).count() == apart
     w.close()

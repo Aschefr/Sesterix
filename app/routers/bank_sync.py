@@ -495,9 +495,11 @@ async def sync_connection_stream(
 
     def sse_callback(event_type: str, payload: Dict[str, Any]):
         if event_type == "2fa_required":
-            statement.awaits_user(True)
-        elif event_type == "code_received" or payload.get("step") == "sync_account":
-            statement.awaits_user(False)
+            statement.awaits_code(payload.get("type") == "otp_code")
+            if statement.dropped:  # une banque à qui on ne répond plus redemanderait encore et encore
+                raise Exception("Relevé annulé.")
+        elif event_type == "code_received":
+            statement.awaits_code(False)
         if event_type == "code_received" or (files_itself and event_type == "preview_ready"):
             return
         data_str = json.dumps({"session_id": session_id, **payload})
@@ -520,7 +522,7 @@ async def sync_connection_stream(
                     db=worker_db, connection=worker_conn, master_password=pw, since_days=30,
                     event_callback=sse_callback, session_id=session_id, defer_ai=True, catch_up=True
                 )
-                if not statement.begin_filing():
+                if is_2fa_session_cancelled(session_id) or not statement.begin_filing():
                     logger.info(f"[BankSync] Relevé {conn_id} abandonné : la fenêtre a été fermée avant la fin.")
                     return
                 file_statement(worker_db, worker_conn, preview, active_pid, "manual")

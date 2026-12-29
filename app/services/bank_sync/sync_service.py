@@ -31,6 +31,7 @@ from app.services.bank_sync.backend_names import hand_over_backend_state
 from app.services.bank_sync.opening_balance import (
     accounts_without_bank_history,
     align_opening_balances,
+    settle_old_twins,
     accounts_to_align,
 )
 from app.services.bank_sync.twofa_manager import (
@@ -175,6 +176,7 @@ class LineFingerprints:
     def __init__(self, backend: str, remote_id: str):
         self.start = f"{backend}_{remote_id}_"
         self.seen: Dict[str, List[str]] = {}
+        self.is_twin = False  # la dernière ligne lue en répète une autre du même jour
 
     def next(self, tx, day: date, raw_amount: float, label: str) -> Optional[str]:
         text = f"{self.start}{day}_{raw_amount}_{label}"
@@ -183,7 +185,8 @@ class LineFingerprints:
         if bank_id and bank_id in ids:
             return None
         ids.append(bank_id)
-        rank = f"_n{len(ids)}" if len(ids) > 1 else ""
+        self.is_twin = len(ids) > 1
+        rank = f"_n{len(ids)}" if self.is_twin else ""
         return hashlib.sha256((text + rank).encode("utf-8")).hexdigest()[:12]
 
 
@@ -759,6 +762,7 @@ class BankSyncService:
                         csv_id = f"woob_{connection.backend}_{remote_id}_{raw_hash}"
 
                         history_raw.append({
+                            "same_day_twin": history_ids.is_twin,
                             "date_operation": tx_date.isoformat(),
                             "tx_date_obj": tx_date,
                             "description": tx_label,
@@ -913,6 +917,7 @@ class BankSyncService:
                         "category": rec_cat,
                         "db_category": rec_cat,
                         "csv_id": item["csv_id"],
+                        "same_day_twin": bool(item.get("same_day_twin")),
                         "account_id": local_acc.id,
                         "account_name": local_acc.name,
                         "remote_id": remote_id,
@@ -1140,10 +1145,10 @@ class BankSyncService:
         # Comptes dont c'est le premier relevé : leur solde de départ sera recalé une fois les opérations écrites
         distinct_account_ids = set(item.get("account_id") for item in transactions_data if item.get("account_id"))
         # (parfois sans ligne à lui dans cet envoi : un virement confirmé par l'autre compte change aussi son solde)
-        waiting_accounts, first_statement_ids = [], set()
+        first_statement_ids = set()
         from app.services.bank_sync.pending_store import get_all_pending_sync, has_first_statement
+        waiting_accounts = get_all_pending_sync(db).get("accounts") or []
         if has_first_statement(db):
-            waiting_accounts = get_all_pending_sync(db).get("accounts") or []
             first_statement_ids = accounts_to_align(db, waiting_accounts, distinct_account_ids)
 
         for item in transactions_data:
@@ -1294,7 +1299,10 @@ class BankSyncService:
             record_action(db, "transaction", new_tx.id, "CREATE", None, snapshot_entity(new_tx), user_name=creator_name)
             imported += 1
 
+        from app.services.bank_sync.transfer_pairing import join_lone_halves
+        join_lone_halves(db, distinct_account_ids | {acc.get("account_id") for acc in waiting_accounts})
         align_opening_balances(db, waiting_accounts, first_statement_ids)
+        settle_old_twins(db, waiting_accounts, first_statement_ids)
         from app.services.finance_engine import adopt_main_account
         adopt_main_account(db, distinct_account_ids)
 

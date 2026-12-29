@@ -1060,15 +1060,6 @@ def check_reconciliation(
 
     # Recherche des candidats parmi les prédictions non pointées et les opérations déjà pointées
     unrec_match = _find_unreconciled_prediction()
-    # Virement prévu, alors que l'autre compte a déjà apporté sa moitié à part (dépense ou rentrée isolée) : cette ligne la
-    # complète. Pointer la prévision compterait cette moitié deux fois
-    if unrec_match and account_id and not is_coming and db.query(Transaction.id).filter(
-            Transaction.id == unrec_match["id"], Transaction.csv_id.is_(None),
-            Transaction.from_account_id.isnot(None), Transaction.to_account_id.isnot(None)).first():
-        half = _find_orphan_half(tol.TRANSFER_REVIEW_DAYS, set())
-        if half and db.query(Transaction.id).filter(Transaction.id == half["id"], Transaction.csv_id.like("woob_%"),
-                                                    Transaction.reconciliation_date.isnot(None)).first():
-            return half
     # Un virement que la ligne de l'autre compte vient de retrouver dans ce relevé attend celle-ci : à score égal, il
     # passe avant une autre prévision du même montant
     if unrec_match and seen_on_other_accounts and not is_coming:

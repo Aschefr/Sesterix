@@ -115,9 +115,10 @@ def _close_amount(amount: float, template_amount: Optional[float]) -> bool:
 
 
 def _merchant_key(description: Optional[str]) -> str:
-    """Marchand sans les mots chiffrés, qui changent chaque mois (part de capital d'une échéance de prêt)."""
+    """Marchand sans les mots chiffrés, qui changent chaque mois (part de capital d'une échéance de prêt). Un repère
+    court (« Box B12 ») distingue au contraire deux abonnements du même montant : il reste."""
     clean = get_clean_merchant(description)
-    return " ".join(w for w in clean.split() if not any(c.isdigit() for c in w)) or clean
+    return " ".join(w for w in clean.split() if not any(c.isdigit() for c in w) or (w[0].isalpha() and sum(c.isdigit() for c in w) <= 2)) or clean
 
 
 def _is_valid_expense_for_recurrence(tx: Transaction) -> bool:

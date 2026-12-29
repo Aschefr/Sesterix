@@ -55,7 +55,8 @@ class InteractiveStatement:
         self.thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
         self._stage = "reading"
-        self._awaits_user = True  # tant que la banque attend un code ou une validation
+        self._awaits_code = False  # la banque attend un code, que seule la fenêtre peut donner
+        self._closed = False
 
     def start(self, thread: threading.Thread) -> bool:
         """False : un relevé est déjà en cours pour ce profil, rien n'est lancé."""
@@ -73,9 +74,13 @@ class InteractiveStatement:
             self._stage = "filing"
             return True
 
-    def awaits_user(self, waiting: bool) -> None:
+    def awaits_code(self, waiting: bool) -> None:
+        """Code demandé alors que la fenêtre est déjà fermée : personne ne le donnera, le relevé est abandonné."""
         with self._lock:
-            self._awaits_user = waiting
+            self._awaits_code = waiting
+            drop = waiting and self._closed and self._stage == "reading"
+        if drop:
+            self.close_window(cancelled=True)
 
     @property
     def dropped(self) -> bool:
@@ -84,10 +89,11 @@ class InteractiveStatement:
 
     def close_window(self, cancelled: bool) -> None:
         """Fenêtre fermée. Annulé, ou code encore attendu : le relevé est abandonné et la place rendue.
-        Sinon (page rechargée, onglet fermé, réseau coupé) il continue comme un relevé en arrière-plan :
-        l'abandonner ferait redemander un code à la banque."""
+        Sinon (page rechargée, téléphone passé sur l'appli de la banque pour valider, réseau coupé) il continue comme
+        un relevé en arrière-plan : l'abandonner ferait redemander un code ou une validation."""
         with self._lock:
-            drop = self._stage == "reading" and (cancelled or self._awaits_user)
+            self._closed = True
+            drop = self._stage == "reading" and (cancelled or self._awaits_code)
             if drop:
                 self._stage = "dropped"
         with _SLOT_LOCK:

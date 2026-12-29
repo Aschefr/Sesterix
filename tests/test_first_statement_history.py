@@ -12,6 +12,7 @@ from app.database import Base
 from app.models import Account, AutopilotDecisionLog, GlobalConfig, RecurrenceTemplate, Transaction
 from app.services import finance_engine, stats_cache
 from app.services.autopilot_service import process_incoming_batch, set_autopilot_enabled
+from app.services.bank_sync.opening_balance import settle_old_twins
 from app.services.bank_sync.woob_adapter import _format_account_type
 
 TODAY = date.today()
@@ -175,6 +176,37 @@ def test_a_pay_received_early_counts_for_the_coming_month(db, monkeypatch, today
                                    (date(2026, 10, 26), 150.0, "VIR ATELIER VERDIER FRAIS")])
 def test_another_income_before_the_pay_day_is_not_the_pay(db, monkeypatch, early):
     assert _pays(db, monkeypatch, date(2026, 11, 2), REGULAR + [early])["logical_period"] == "2026-11"
+
+
+@pytest.mark.parametrize("extra", [
+    [(date(2026, 10, 26), 2000.0, "VIR ATELIER VERDIER PRIME")],
+    [(date(2026, 9, 22), 2000.0, "VIR ATELIER VERDIER SALAIRE"), (date(2026, 10, 22), 2000.0, "VIR ATELIER VERDIER SALAIRE")],
+    [(date(2026, 9, 26), 2000.0, "VIR ATELIER VERDIER SALAIRE"), (date(2026, 10, 26), 2000.0, "VIR ATELIER VERDIER SALAIRE")]],
+    ids=["prime", "second_versement_le_22", "second_versement_le_26"])
+def test_a_bonus_or_a_second_regular_payment_is_not_an_early_pay(db, monkeypatch, extra):
+    assert _pays(db, monkeypatch, date(2026, 10, 27), REGULAR + extra)["logical_period"] == "2026-11"
+
+
+def test_common_words_do_not_make_an_employer():
+    assert not finance_engine._employer_words("VIREMENT RECU EN VOTRE FAVEUR TIERS")
+
+
+def _twins(db, opening, twin_date):
+    _account(db).initial_balance = opening
+    for n, known in (("a", True), ("a2", False)):
+        db.add(Transaction(description="Ticket", amount=2.0, type="expense_var", from_account_id=1, csv_id=f"woob_b_1_{n}",
+                           date_operation=twin_date, reconciliation_date=twin_date))
+    db.commit()
+    lines = [{"csv_id": f"woob_b_1_{n}", "raw_amount": -2.0, "date_operation": str(twin_date), "same_day_twin": n == "a2",
+              "already_reconciled": n == "a"} for n in ("a", "a2")]
+    settle_old_twins(db, [{"account_id": 1, "bank_balance": 100.0, "transactions": lines}], set())
+    return db.get(Account, 1).initial_balance
+
+
+@pytest.mark.parametrize("opening, after", [(102.0, 104.0), (104.0, 104.0), (110.0, 110.0)],
+                         ids=["deja_dans_le_solde_de_depart", "vraiment_oublie", "autre_ecart"])
+def test_a_twin_purchase_read_after_the_update_keeps_the_balance_of_the_bank(db, opening, after):
+    assert _twins(db, opening, date.today() - timedelta(days=9)) == after
 
 
 def test_bank_account_types_all_have_a_name():

@@ -5,6 +5,7 @@ Maintains an in-memory ring buffer of logs and exceptions, gathers anonymous
 system/environment metadata, and strictly sanitizes all output for public GitHub issues.
 """
 
+import json
 import os
 import sys
 import platform
@@ -306,12 +307,20 @@ def get_diagnostic_report(db_session=None) -> Dict[str, Any]:
                 for name, backend in names:
                     text = text.replace(name, f"[{backend}]")
                 return sanitize_text(text)
+
+            def without_old_name(n, text: str) -> str:
+                # Connexion renommée ou supprimée depuis : son nom d'alors est gardé avec l'alerte
+                try:
+                    old = json.loads(n.link_data or "{}").get("conn_label")
+                except (ValueError, AttributeError):
+                    old = None
+                return without_names(text.replace(old, "[connexion]") if old else text)
             for n in notifs:
                 recent_alerts.append({
                     "id": n.id,
                     "type": n.type,
-                    "title": without_names(n.title or ""),
-                    "content": without_names(n.content or ""),
+                    "title": without_old_name(n, n.title or ""),
+                    "content": without_old_name(n, n.content or ""),
                     "is_read": bool(n.is_read),
                     "created_at": n.created_at.strftime("%Y-%m-%d %H:%M:%S UTC") if n.created_at else None
                 })

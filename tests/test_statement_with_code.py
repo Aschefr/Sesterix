@@ -150,21 +150,30 @@ def running():
 
 
 def test_closing_the_window_before_the_code_drops_the_statement(running):
+    running.awaits_code(True)
     running.close_window(cancelled=False)
     assert running.dropped and not running.begin_filing()
     assert not is_background_sync_running("essai")
 
 
+def test_closing_the_window_while_the_bank_app_approves_keeps_the_statement(running):
+    """Sur un téléphone, passer sur l'appli de la banque pour valider ferme la page."""
+    running.close_window(cancelled=False)
+    assert not running.dropped and is_background_sync_running("essai")
+    running.awaits_code(True)  # un code demandé ensuite n'aura pas de réponse
+    assert running.dropped and not is_background_sync_running("essai")
+
+
 def test_closing_the_window_after_the_code_lets_the_statement_finish(running):
     """Page rechargée pendant la lecture : abandonner ferait redemander un code. Le bouton suit la fin du relevé."""
-    running.awaits_user(False)
+    running.awaits_code(False)
     running.close_window(cancelled=False)
     assert is_background_sync_running("essai") and not is_interactive_statement_running("essai")
     assert running.begin_filing()
 
 
 def test_cancelling_after_the_code_stops_the_statement(running):
-    running.awaits_user(False)
+    running.awaits_code(False)
     running.close_window(cancelled=True)
     assert not running.begin_filing() and not is_background_sync_running("essai")
 
@@ -206,6 +215,8 @@ def test_silent_stream_sends_pings(world, monkeypatch):
 def test_report_does_not_name_the_connection(world):
     from app.services.diagnostic_service import get_diagnostic_report
     world.add(Notification(type="bank_sync_error", title="Échec relevé Banque Exemple", content="Erreur de Banque Exemple : délai dépassé"))
+    world.add(Notification(type="bank_sync_error", title="Échec relevé Compte de Camille", content="Erreur",
+                           link_data=json.dumps({"conn_label": "Compte de Camille"})))
     world.commit()
     alerts = json.dumps(get_diagnostic_report(world)["recent_alerts"], ensure_ascii=False)
-    assert "Banque Exemple" not in alerts and "[fake]" in alerts
+    assert "Banque Exemple" not in alerts and "Camille" not in alerts and "[fake]" in alerts
