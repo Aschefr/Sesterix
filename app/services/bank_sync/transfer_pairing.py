@@ -123,6 +123,17 @@ def _separated_before(db: Session, transfer: Transaction, line: str) -> bool:
 
 
 def join_lone_halves(db: Session, read_accounts: Iterable[int]) -> int:
+    """Réunion ci-dessous, tout ou rien : un échec ne laisse rien à moitié fait et n'empêche pas le relevé de s'enregistrer."""
+    db.flush()
+    try:
+        with db.begin_nested():
+            return _join_lone_halves(db, read_accounts)
+    except Exception as error:
+        logger.warning(f"[BankSync] Réunion des deux côtés d'un virement non faite : {error}", exc_info=True)
+        return 0
+
+
+def _join_lone_halves(db: Session, read_accounts: Iterable[int]) -> int:
     """Un virement pointé par la ligne d'un seul compte débite (ou crédite) aussi l'autre compte. Si la ligne de cet autre
     compte est déjà comptée à part (« PRLV BANQUE EN LIGNE » pris pour un achat, rentrée arrivée avant la saisie du
     virement), le même argent compte deux fois. Le virement reprend alors cette ligne, et l'opération à part disparaît :

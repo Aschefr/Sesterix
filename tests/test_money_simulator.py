@@ -579,3 +579,19 @@ def test_undoing_the_joined_half_is_respected():
     w.statement(everything=True)
     assert w.db.query(Transaction).count() == apart
     w.close()
+
+
+def test_a_failed_join_leaves_the_statement_filed(monkeypatch):
+    from app.services.bank_sync import transfer_pairing
+    w = World(autopilot=True)
+    w.day += timedelta(days=30)
+    _plan(w)
+    w.lines += [(w.day, 1, -40.0, "PRLV SEPA BANQUE EN LIGNE"), (w.day, 2, 40.0, "VIREMENT RECU")]
+    with monkeypatch.context() as patch:
+        # échoue au milieu : le virement tient déjà la ligne de l'autre opération
+        patch.setattr(transfer_pairing, "action_group", lambda: 1 / 0)
+        w.statement(everything=True)
+    assert w.db.query(Transaction).filter(Transaction.csv_id.like("woob_%"), Transaction.mirror_csv_id.is_(None)).count() == 2
+    w.statement(everything=True)
+    w.check()
+    w.close()
