@@ -7,9 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.models import Account, ActionHistory, BankConnection, Transaction
+from app.models import Account, ActionHistory, AutopilotDecisionLog, BankConnection, Transaction
 from app.services import autopilot_service, history_service
 from app.services.bank_sync.sync_service import LineFingerprints
+from app.services.bank_sync import transfer_pairing
 from app.services.bank_sync.transfer_pairing import LONE_HALF_USER
 from tests.money_simulator import World, play
 
@@ -582,7 +583,6 @@ def test_undoing_the_joined_half_is_respected():
 
 
 def test_a_failed_join_leaves_the_statement_filed(monkeypatch):
-    from app.services.bank_sync import transfer_pairing
     w = World(autopilot=True)
     w.day += timedelta(days=30)
     _plan(w)
@@ -595,3 +595,73 @@ def test_a_failed_join_leaves_the_statement_filed(monkeypatch):
     w.statement(everything=True)
     w.check()
     w.close()
+
+
+@pytest.mark.parametrize("late", [0, 3, 4])
+@pytest.mark.parametrize("old", [0, 28])
+def test_the_join_follows_the_day_of_the_bank_not_the_plan(world, late, old):
+    """Virement prévu le 1er et passé le 5, ou relevé lu un mois plus tard : toujours un seul débit."""
+    day = world.day
+    _plan(world, date_operation=day - timedelta(days=late))
+    world.lines += [(day - timedelta(days=30), 1, -3.0, "CB PAIN"), (day - timedelta(days=30), 2, 3.0, "INTERETS"),
+                    (day, 1, -40.0, "PRLV SEPA BANQUE EN LIGNE"), (day, 2, 40.0, "VIREMENT RECU")]
+    world.day += timedelta(days=old)
+    world.statement(everything=True)
+    world.check()
+
+
+def test_a_statement_that_stops_before_the_transfer_joins_nothing(world):
+    """La banque ne remonte plus jusqu'au virement : sa seconde ligne est peut-être hors du relevé, rien n'est repris."""
+    transfer = _plan(world, date_operation=world.day - timedelta(days=11), csv_id="woob_fake_0001_ancienne",
+                     reconciliation_date=world.day - timedelta(days=11))
+    world.db.add(Transaction(description="Camille", amount=40.0, type="income", to_account_id=2, csv_id="woob_fake_0002_recu",
+                             date_operation=world.day - timedelta(days=9), reconciliation_date=world.day - timedelta(days=9)))
+    world.db.commit()
+    accounts = [{"account_id": 2, "read_since": str(world.day - timedelta(days=days)), "transactions": []} for days in (10, 20)]
+    with world._clock():
+        assert transfer_pairing.join_lone_halves(world.db, accounts[:1]) == 0
+        assert transfer_pairing.join_lone_halves(world.db, accounts[1:]) == 1
+    assert transfer.mirror_csv_id == "woob_fake_0002_recu"
+
+
+def test_an_operation_the_user_knows_waits_for_the_real_second_line(world):
+    """Un achat renommé par l'utilisateur, au même montant que son virement dont le débit arrive deux jours après."""
+    world.lines.append((world.day, 1, -40.0, "CB EPICERIE DU LAC"))
+    world.statement(everything=True)
+    bought = world.db.query(Transaction).filter(Transaction.amount == 40.0).one()
+    before = history_service.snapshot_entity(bought)
+    bought.description = "Cadeau"
+    history_service.record_action(world.db, "transaction", bought.id, "UPDATE", before, history_service.snapshot_entity(bought))
+    _plan(world)
+    world.lines.append((world.day, 2, 40.0, "VIREMENT DE COURANT"))
+    world.statement(everything=True)
+    world.day += timedelta(days=2)
+    world.lines.append((world.day, 1, -40.0, "VIREMENT VERS LIVRET"))
+    world.statement(everything=True)
+    world.check()
+    assert world.db.query(Transaction).filter(Transaction.description == "Cadeau", Transaction.to_account_id.is_(None)).count() == 1
+
+
+@pytest.mark.parametrize("label", ["PRLV SEPA BANQUE EN LIGNE", "CB RECHARGE DUBLIN"])
+def test_a_whole_cycle_undone_then_read_again_counts_once(label):
+    w = World(autopilot=True)
+    w.day += timedelta(days=30)
+    _plan(w)
+    w.lines += [(w.day, 1, -40.0, label), (w.day, 2, 40.0, "VIREMENT RECU")]
+    w.statement(everything=True)
+    batch = w.db.query(AutopilotDecisionLog.batch_id).filter(AutopilotDecisionLog.batch_id.isnot(None)).first()[0]
+    autopilot_service.rollback_autopilot_cycle(w.db, batch)
+    w.statement(everything=True)
+    w.statement(everything=True)
+    w.check()
+    w.close()
+
+
+@pytest.mark.parametrize("gap", [1, 3])
+def test_the_first_line_of_a_quiet_account_is_still_joined(world, gap):
+    """Le débit est la toute première ligne de son compte, un peu après le virement : il vient d'être lu, il est repris."""
+    _plan(world)
+    world.lines += [(world.day, 2, 40.0, "VIREMENT DE COURANT"), (world.day + timedelta(days=gap), 1, -40.0, "PRLV SEPA BANQUE EN LIGNE")]
+    world.day += timedelta(days=8)
+    world.statement(everything=True)
+    world.check()

@@ -7,6 +7,7 @@ Une plage, plus longue que celle de la suite :  python -m tests.money_simulator 
 lot de l'Auto-Pilote annulé en entier, et des montants qui se répètent moins.
 """
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -25,7 +26,7 @@ from app.models import Account, ActionHistory, AutopilotDecisionLog, Base, BankC
 from app.routers import transactions
 from app.schemas.api_schemas import TransactionUpdate
 from app.services import autopilot_service, history_service, stats_cache
-from app.services.bank_sync import opening_balance, sync_service
+from app.services.bank_sync import opening_balance, sync_service, transfer_pairing
 from app.services.bank_sync.pending_store import clear_all_pending_sync, get_all_pending_sync, remove_committed_from_pending
 from app.services.credential_vault import CredentialVault
 from app.services.finance_engine import calculate_balances
@@ -156,8 +157,12 @@ class World:
                                           section_title=None, db=self.db))
 
     def _clock(self):
-        """Le recalage du solde de départ regarde les virements des derniers jours : ceux du scénario."""
-        return mock.patch.object(opening_balance, "date", SimpleNamespace(today=lambda: self.day))
+        """Le recalage du solde de départ et la réunion des virements regardent les derniers jours : ceux du scénario."""
+        clock = SimpleNamespace(today=lambda: self.day, fromisoformat=date.fromisoformat)
+        both = contextlib.ExitStack()
+        for module in (opening_balance, transfer_pairing):
+            both.enter_context(mock.patch.object(module, "date", clock))
+        return both
 
     def _sync(self, connection):
         if self.newcomer and 2 in json.loads(connection.account_mapping).values():

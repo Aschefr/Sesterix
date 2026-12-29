@@ -790,6 +790,7 @@ class BankSyncService:
                 from app.services.bank_sync.pending_store import unprocessed_lines_before
                 known_csv_ids = {item["csv_id"] for item in history_raw}
                 covered_from = min((item["tx_date_obj"] for item in history_raw), default=date.today() + timedelta(days=1))
+                read_since = covered_from.isoformat() if history_raw and not history_failed else None
                 for line in unprocessed_lines_before(db, connection.id, local_acc.id, covered_from):
                     if line["csv_id"] not in known_csv_ids:
                         history_raw.append({
@@ -1014,6 +1015,8 @@ class BankSyncService:
                     "bank_balance": bank_balance,
                     "first_statement": is_first_statement,
                     "history_cut": history_cut,
+                    "read_since": read_since,  # la plus ancienne ligne donnée par la banque dans ce relevé
+                    "new_lines": [t["csv_id"] for t in parsed_txs if t.get("csv_id") and not t.get("already_reconciled")],
                     "local_reconciled_balance": local_reconciled_bal,
                     "is_suspicious_statement": fingerprint.get("is_suspicious", False),
                     "suspicious_fingerprint": fingerprint,
@@ -1300,7 +1303,7 @@ class BankSyncService:
             imported += 1
 
         from app.services.bank_sync.transfer_pairing import join_lone_halves
-        join_lone_halves(db, distinct_account_ids | {acc.get("account_id") for acc in waiting_accounts})
+        join_lone_halves(db, waiting_accounts)
         align_opening_balances(db, waiting_accounts, first_statement_ids)
         settle_old_twins(db, waiting_accounts, first_statement_ids)
         from app.services.finance_engine import adopt_main_account

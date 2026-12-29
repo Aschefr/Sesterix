@@ -1248,7 +1248,7 @@ def process_incoming_batch(
         except Exception as pair_err:
             logger.warning(f"[AutoPilot] Réunion des virements internes du relevé non faite : {pair_err}")
         from app.services.bank_sync.transfer_pairing import join_lone_halves
-        join_lone_halves(db, [a.get("account_id") for a in preview_data.get("accounts", [])])
+        join_lone_halves(db, preview_data.get("accounts", []))
 
         # 2.C Premier relevé d'un compte : solde de départ recalé pour que le solde pointé égale la banque
         try:
