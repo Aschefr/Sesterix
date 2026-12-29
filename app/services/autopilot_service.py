@@ -3237,11 +3237,6 @@ def link_review_transaction(
             "csv_id": tx_forecast.csv_id, "amount": tx_forecast.amount, "raw_description": tx_forecast.raw_description,
             "reconciliation_date": tx_forecast.reconciliation_date,
         }
-        if tx_review.from_account_id is not None and tx_review.to_account_id is not None \
-                and None in (tx_forecast.from_account_id, tx_forecast.to_account_id):
-            # Un virement entre deux comptes qui reçoit la ligne d'une opération d'un seul compte la suit sur ce compte :
-            # resté virement, il compterait cette ligne une seconde fois sur l'autre compte, où la banque n'a rien
-            displaced["side"] = (tx_forecast.from_account_id, tx_forecast.to_account_id, tx_forecast.type, tx_forecast.category)
         displaced_dlogs = db.query(AutopilotDecisionLog).filter(
             AutopilotDecisionLog.entity_type == "transaction",
             AutopilotDecisionLog.entity_id == tx_forecast.id,
@@ -3307,8 +3302,6 @@ def link_review_transaction(
             tx_review.csv_id = displaced["csv_id"]
             tx_review.raw_description = displaced["raw_description"]
             tx_review.reconciliation_date = displaced["reconciliation_date"]
-            if displaced.get("side"):
-                tx_review.from_account_id, tx_review.to_account_id, tx_review.type, tx_review.category = displaced["side"]
             planned_amt = tx_review.amount
             tx_review.amount = displaced["amount"]
             if planned_amt is not None and abs(planned_amt - displaced["amount"]) > 0.005:
@@ -3330,8 +3323,6 @@ def link_review_transaction(
         tx_review.raw_description = displaced["raw_description"]
         tx_review.amount = displaced["amount"]
         tx_review.reconciliation_date = displaced["reconciliation_date"]
-        if displaced.get("side"):
-            tx_review.from_account_id, tx_review.to_account_id, tx_review.type, tx_review.category = displaced["side"]
         tx_review.needs_review = True
         record_action(db, "transaction", tx_review.id, "UPDATE", before_snap_review, snapshot_entity(tx_review),
                       user_name="Auto-Pilote (Échange de ligne)")
