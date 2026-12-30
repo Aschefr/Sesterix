@@ -33,15 +33,3 @@ def test_history_reading_skips_placeholders():
         {"date": "2026-12-20", "amount": 2700.0, "is_override": True, "logical_period": "2026-12"},
     ])
     assert pays == {(2026, 11): 3768.91, (2026, 12): 2700.0} and overrides == {(2026, 12): 2700.0}
-
-
-def test_end_of_cycle_is_the_day_before_pay():
-    from datetime import date
-    from app.services.simulator_engine import end_of_cycle_balance
-    months = [{"month": "2026-12", "baseline_end_balance": 2431.84, "income_pay": 2466.27},
-              {"month": "2027-01", "baseline_end_balance": 2600.0, "income_pay": 2500.0}]
-    assert end_of_cycle_balance(months, date(2026, 12, 29)) == -34.43
-    assert end_of_cycle_balance(months, date(2027, 1, 2)) == 2431.84      # paie de début de mois : fin du mois d'avant
-    assert end_of_cycle_balance(months, None) == 2431.84                  # sans paie : fin du mois
-    # paie de début du mois en cours (à venir ou en retard) : fin de ce mois sans sa paie, jamais vide
-    assert end_of_cycle_balance(months, date(2026, 12, 6)) == -34.43

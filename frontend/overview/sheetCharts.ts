@@ -19,6 +19,8 @@ interface Host {
     _stats: ChartStats | null;
     _transactions: LedgerTransaction[];
     _forecastSummary?: {next_month?:ForecastMonth; cycle_forecast?:ForecastMonth; trajectory_3m?:{months:ForecastMonth[]}};
+    _forecastAccountKey?: string | null;
+    _simAccountKey?(): string;
     _cockpitGaugeContext?: Record<string,number>;
     _accountsMap?: Record<string, {balance?: number}>;
 }
@@ -263,6 +265,8 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
         // Les fiches « Fin de cycle » et « Risque de découvert » ne regardent que devant, sans fenêtre passée à choisir
         const isCycleProjection = tileKey === 'projection';
         const projection = isCycleProjection && this._stats ? this._calculateProjection(this._stats) : null;
+        // Mode personnel : la courbe du serveur, celle du chiffre de la tuile (rien en mode organisation)
+        const cycleDetail = (isCycleProjection && this._forecastAccountKey === this._simAccountKey?.() && this._forecastSummary?.cycle_forecast?.detail) || null;
         const overdraftCurve = tileKey === 'hero_overdraft' ? (this._stats?.overdraft_warning?.curve || []) : null;
 
         const choices = isCycleProjection || overdraftCurve ? null : periods;
@@ -274,7 +278,7 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
 
         if (projection) {
             startDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-            const [cy, cm, cd] = projection.cutoffDate.split('-').map(Number);
+            const [cy, cm, cd] = (cycleDetail?.end_date || projection.cutoffDate).split('-').map(Number);
             endDate = new Date(cy, cm - 1, cd);
             if (endDate < startDate) endDate = new Date(startDate);
         } else if (overdraftCurve) {
@@ -562,7 +566,10 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
             // Même calcul que le chiffre de la fiche : le dernier point est le solde annoncé
             chartTitle = `🔮 ${t('cockpit_chart_title_projection', 'Solde bancaire prévisionnel')}`;
             let running = projection.baseBalance;
+            const serverBalances: Record<string, number> = {};
+            for (const point of cycleDetail?.points || []) serverBalances[point.date] = point.balance;
             const projectedSeries = dateList.map(item => {
+                if (cycleDetail) return serverBalances[item.iso] ?? null;
                 running += projection.dailyFlows[item.iso] || 0;
                 return Math.round(running * 100) / 100;
             });
@@ -577,7 +584,8 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                     fill: true,
                     stepped: 'after',
                     borderWidth: 2,
-                    pointRadius: 0,
+                    // La veille de la paie il ne reste qu'un jour : un point seul doit se voir
+                    pointRadius: dateList.length < 2 ? 4 : 0,
                     pointHoverRadius: 5
                 },
                 {

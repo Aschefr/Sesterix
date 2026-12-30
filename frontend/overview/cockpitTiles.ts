@@ -15,12 +15,17 @@ interface Stats extends CockpitStats {
     late_echeances?: Installments; skip_pending_echeances?: Installments & {ids:number[]};
     budget_summary?: Record<string,{target:number;reconciled_expenses?:number;expenses?:number}>;
 }
+/** Le détail du solde de fin de période, calculé par le serveur : ses lignes s'additionnent au chiffre de la tuile. */
+export interface CycleDetail {
+    end_date:string; end_balance:number; days_left:number; pointed_balance:number; planned_income:number;
+    planned_expenses:number; recurrences_due:number; usual_net:number; points:{date:string; balance:number}[];
+}
 export interface ForecastMonth {
     month?: string; next_pay_date?: string;
     month_label?: string; period_start?: string; period_end?: string;
     base_variable?: number; base_variable_projected?: number; fixed_charges?: number;
     fixed_expense?: number; income?: number; net_savings?: number;
-    optimistic_end_balance?: number; pessimistic_end_balance?: number; projected_end_balance?: number; end_of_cycle_balance?: number | null;
+    optimistic_end_balance?: number; pessimistic_end_balance?: number; projected_end_balance?: number; end_of_cycle_balance?: number | null; detail?: CycleDetail | null;
     projected_income?: number; projected_net?: number; seasonal_pct?: number;
     start_balance?: number; total_expense?: number; total_expenses?: number;
     variable_allocated?: number; variable_expense?: number; variable_expenses?: number;
@@ -674,18 +679,30 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
 
         // ── Build Cards HTML ──
         // Card 1: Projection Fin de Cycle / Fin de Mois
-        // Le chiffre de la tuile : le solde prévu par le simulateur la veille de la paie (fin de mois sans paie),
-        // dépenses courantes comprises, sur le compte affiché ; le même que Le point. Les opérations prévues seules
-        // restent dans le détail.
+        // Le chiffre de la tuile : le solde prévu la veille de la paie (fin de mois sans paie), dépenses courantes
+        // comprises, sur le compte affiché ; le même que Le point, que la courbe à son enregistrement et que le repère
+        // de rythme. En mode personnel son détail vient du serveur avec lui et s'additionne à ce chiffre.
         const proj = this._calculateProjection(stats);
-        const simEnd = this._forecastAccountKey === this._simAccountKey() ? this._forecastSummary?.cycle_forecast?.end_of_cycle_balance : undefined;
+        const cycle = this._forecastAccountKey === this._simAccountKey() ? this._forecastSummary?.cycle_forecast : undefined;
+        const simEnd = cycle?.end_of_cycle_balance;
+        const cycleDetail = cycle?.detail || null;
         const projReady = typeof simEnd === 'number';
         const projAmount = projReady ? simEnd : 0;
         const provisionalTip = this._provisionalTip(stats);
         const projColorClass = !projReady ? 'text-main' : (projAmount < 0 ? 'text-red' : (provisionalTip ? 'text-main' : 'text-green'));
         const projTitle = proj.titleText || (proj.hasPayCycle ? t('cockpit_projection_cycle_title', 'Fin de cycle') : t('cockpit_projection_title', 'Projection'));
-        const projDate = window.i18n?.lang === 'en' ? `${proj.monthName} ${proj.dayNum}` : `${proj.dayNum} ${proj.monthName}`;
-        const projSubText = proj.hasPayCycle
+        // La date annoncée est celle du calcul : la veille de la paie, sinon le dernier jour compté (paie en retard,
+        // période ramenée au mois)
+        const cycleEnd = cycleDetail ? new Date(`${cycleDetail.end_date}T12:00:00`) : null;
+        const afterEnd = cycleEnd ? new Date(cycleEnd.getFullYear(), cycleEnd.getMonth(), cycleEnd.getDate() + 1) : null;
+        const dayAfterEnd = afterEnd ? `${afterEnd.getFullYear()}-${String(afterEnd.getMonth() + 1).padStart(2, '0')}-${String(afterEnd.getDate()).padStart(2, '0')}` : '';
+        const endsBeforePay = !cycleEnd || dayAfterEnd === String(stats.next_pay_date || '').slice(0, 10);
+        const endMonth = cycleEnd ? cycleEnd.toLocaleDateString(window.i18n?.lang === 'en' ? 'en-US' : 'fr-FR', { month: 'long' }) : proj.monthName;
+        const endDay = cycleEnd ? cycleEnd.getDate() : proj.dayNum;
+        const projDate = endsBeforePay
+            ? (window.i18n?.lang === 'en' ? `${proj.monthName} ${proj.dayNum}` : `${proj.dayNum} ${proj.monthName}`)
+            : (window.i18n?.lang === 'en' ? `${endMonth} ${endDay}` : `${endDay} ${endMonth}`);
+        const projSubText = proj.hasPayCycle && endsBeforePay
             ? tp('cockpit_projection_sim_sub_cycle', { date: projDate }, `Veille de la paie du ${projDate}`)
             : tp('cockpit_projection_sim_sub_month', { date: projDate }, `Au ${projDate}`);
         const projValue = projReady ? formatCurrency(projAmount) : '…';
@@ -921,18 +938,27 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     badge: stats.overdraft_warning ? (stats.overdraft_warning.covered_by_income ? '⏳ Vigilance' : '⚠️ Risque') : (projAmount < 0 ? '⚠️ Déficit' : (provisionalTip ? t('cockpit_provisional_badge') : '✨ Positif')),
                     badgeClass: stats.overdraft_warning ? (stats.overdraft_warning.covered_by_income ? 'badge-warning' : 'badge-danger') : (projAmount < 0 ? 'badge-danger' : (provisionalTip ? 'badge-warning' : 'badge-success')),
                     subtitle: projSubText,
-                    rows: [
-                        { label: t('cockpit_projection_sim_row', 'Prévision, dépenses courantes estimées comprises'), value: projValue, valueClass: projColorClass },
+                    // Du solde pointé au chiffre annoncé : chaque ligne est dans le calcul, la dernière est leur somme
+                    rows: cycleDetail ? [
+                        { label: t('cockpit_sheet_balance_reconciled', 'Solde actuel pointé'), value: formatCurrency(cycleDetail.pointed_balance) },
+                        { label: t('cockpit_sheet_income_upcoming', 'Recettes à venir'), value: `+${formatCurrency(cycleDetail.planned_income)}`, valueClass: 'text-green' },
+                        { label: t('cockpit_sheet_expenses_upcoming', 'Dépenses à venir'), value: `-${formatCurrency(cycleDetail.planned_expenses)}`, valueClass: 'text-red' },
+                        ...(cycleDetail.recurrences_due > 0 ? [
+                            { label: t('cockpit_projection_recurrences_row', 'Récurrences à venir, pas encore inscrites'), value: `-${formatCurrency(cycleDetail.recurrences_due)}`, valueClass: 'text-red' }
+                        ] : []),
+                        ...(cycleDetail.usual_net ? [
+                            { label: tp('cockpit_projection_usual_row', { days: cycleDetail.days_left }, `Dépenses courantes estimées sur ${cycleDetail.days_left} j`),
+                              value: `${cycleDetail.usual_net > 0 ? '+' : ''}${formatCurrency(cycleDetail.usual_net)}`, valueClass: cycleDetail.usual_net > 0 ? 'text-green' : 'text-red' }
+                        ] : []),
+                        { label: t('cockpit_projection_total_row', 'Solde prévu en fin de période'), value: projValue, valueClass: projColorClass }
+                    ] : [
+                        // Prévision du serveur pas arrivée (ou serveur d'une version précédente) : les opérations prévues seules
                         { label: t('cockpit_sheet_balance_reconciled', 'Solde actuel pointé'), value: formatCurrency(proj.baseBalance) },
                         { label: t('cockpit_sheet_income_upcoming', 'Recettes à venir'), value: `+${formatCurrency(proj.incomingSum)}`, valueClass: 'text-green' },
                         { label: t('cockpit_sheet_expenses_upcoming', 'Dépenses à venir'), value: `-${formatCurrency(proj.outgoingSum)}`, valueClass: 'text-red' },
-                        { label: t('cockpit_projection_ops_row', 'Solde avec les opérations prévues seules'), value: formatCurrency(proj.projectedEnd) },
-                        ...(candidateSum > 0 ? [
-                            { label: t('cockpit_sheet_recurring_expected', 'Charges récurrentes anticipées'), value: `-${formatCurrency(candidateSum)}` },
-                            { label: t('cockpit_sheet_net_after_recurring', 'Net prévisionnel après récurrences'), value: formatCurrency(netProjAmount), valueClass: 'text-main' }
-                        ] : [])
+                        { label: t('cockpit_projection_ops_row', 'Solde avec les opérations prévues seules'), value: formatCurrency(proj.projectedEnd) }
                     ],
-                    text: proj.tooltipText + (stats.overdraft_warning && stats.overdraft_warning.covered_by_income ? `\n\n${window.i18n.tp('overview_projection_dip_note', { amount: formatCurrency(stats.overdraft_warning.projected_balance), date: window.formatDate(stats.overdraft_warning.date), income: formatCurrency(stats.overdraft_warning.planned_income_before_risk || stats.overdraft_warning.planned_income_total || 0) })}` : '')
+                    text: (cycleDetail ? t('cockpit_projection_detail_text') : proj.tooltipText) + (stats.overdraft_warning && stats.overdraft_warning.covered_by_income ? `\n\n${window.i18n.tp('overview_projection_dip_note', { amount: formatCurrency(stats.overdraft_warning.projected_balance), date: window.formatDate(stats.overdraft_warning.date), income: formatCurrency(stats.overdraft_warning.planned_income_before_risk || stats.overdraft_warning.planned_income_total || 0) })}` : '')
                         + (provisionalTip ? `\n\n${provisionalTip}` : '')
                 }
             };

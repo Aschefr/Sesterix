@@ -1,9 +1,13 @@
 """
 Cockpit : le réel comparé à la prévision de la période en cours.
 
-La prévision est enregistrée une fois, à sa première demande dans la période, puis n'est plus recalculée : une prévision
-refaite chaque jour intégrerait les opérations passées et rejoindrait toujours le réel.
+La prévision est enregistrée à sa première demande dans la période et suit encore ce qui est saisi ce jour-là ; elle
+n'est plus recalculée ensuite : une prévision refaite chaque jour intégrerait les opérations passées et rejoindrait
+toujours le réel.
 Mode personnel : cycle de paie, jour par jour. Mode organisation : exercice civil, mois par mois.
+
+Le plan jour par jour du mode personnel est aussi le seul calcul de la fin de période : la tuile « Fin de cycle », son
+détail, la fin de la courbe à son enregistrement et le repère de rythme en sortent tous.
 """
 import json
 import logging
@@ -18,7 +22,9 @@ from sqlalchemy.orm import Session
 from app.models import Account, ForecastSnapshot, RecurrenceTemplate, Transaction
 from app.services.budget_service import budget_period, is_org_mode
 from app.services.finance_engine import calculate_balances, predict_next_paycheck
-from app.services.simulator_engine import RECENT_HISTORY_MONTHS, _add_months, _recurrence_amount_for_month, run_simulation
+from app.services.simulator_engine import (
+    RECENT_HISTORY_MONTHS, _add_months, _recurrence_amount_for_month, cockpit_simulation_settings, run_simulation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +66,11 @@ def _signed_flow(amount: float, from_id: Optional[int], to_id: Optional[int], id
     return flow
 
 
-def _planned_recurrences(db: Session, ids: set, today: date, end: date) -> dict:
-    """Récurrences attendues d'ici la fin de période et pas encore saisies. Une échéance déjà passée arrive au plus tôt demain."""
-    flows = {}
+def _planned_recurrences(db: Session, ids: set, today: date, end: date) -> list:
+    """(jour, flux) des récurrences attendues d'ici la fin de période et pas encore saisies. Une échéance déjà passée
+    arrive au plus tôt demain."""
+    flows = []
+    placed = {}
     tomorrow = today + timedelta(days=1)
     recurrences = db.query(RecurrenceTemplate).filter(RecurrenceTemplate.is_closed == False).all()
     month = date(today.year, today.month, 1)
@@ -84,14 +92,16 @@ def _planned_recurrences(db: Session, ids: set, today: date, end: date) -> dict:
             if rec.max_occurrences and db.query(Transaction).filter(
                 Transaction.recurrence_id == rec.id,
                 (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
-            ).count() >= rec.max_occurrences:
+            ).count() + placed.get(rec.id, 0) >= rec.max_occurrences:
                 continue
             flow = _signed_flow(amount, rec.from_account_id, rec.to_account_id, ids)
             if not flow:
                 continue
             due = max(date(month.year, month.month, min(rec.day_of_month or 1, last_day.day)), tomorrow)
-            if due <= min(end, last_day):
-                flows[due] = flows.get(due, 0.0) + flow
+            # En retard le dernier jour du mois : « demain » tombe le mois suivant, elle reste due
+            if due <= end:
+                flows.append((due, flow))
+                placed[rec.id] = placed.get(rec.id, 0) + 1
         month = _add_months(month, 1)
     return flows
 
@@ -130,33 +140,96 @@ def _recommended_run(db: Session, account_id: Optional[int], horizon: int) -> di
     return run_simulation(db=db, horizon_months=horizon, account_id=account_id, income_mode="auto", projection_profile="recommended")
 
 
-def _daily_plan(db: Session, account_id: Optional[int], ids: set, today: date, end: date) -> tuple:
-    """Du jour à la fin de période : les opérations et récurrences à leur date, le reste réparti sur chaque jour."""
-    run = _recommended_run(db, account_id, 2)
+def _usual_per_day(run: dict) -> dict:
+    """Par mois, ce que le simulateur projette sans date pour un jour : recettes habituelles, moins les charges sans
+    récurrence et les dépenses courantes (une récurrence déjà comptée ce mois-là en est retirée par le simulateur)."""
+    rates = {}
+    for month in run.get("monthly_data") or []:
+        year_num, month_num = int(month["month"][:4]), int(month["month"][5:7])
+        days = float(month.get("month_share") or 1.0) * monthrange(year_num, month_num)[1]
+        usual = float(month.get("income_usual") or 0.0) - float(month.get("fixed_usual") or 0.0) - float(month.get("variable_expense_projected") or 0.0)
+        rates[(year_num, month_num)] = usual / days
+    return rates
+
+
+def _daily_plan(db: Session, account_id: Optional[int], ids: set, today: date, end: date, run: Optional[dict] = None) -> dict:
+    """Du jour à la fin de période : les opérations et récurrences à leur date, le reste réparti sur chaque jour.
+    Rend les points de la courbe et le détail du solde de fin, qui s'additionne exactement.
+    `run` : la projection du Cockpit déjà calculée, pour ne pas la refaire."""
+    if run is None:
+        months = (end.year - today.year) * 12 + end.month - today.month + 1
+        run = run_simulation(db=db, horizon_months=months, account_id=account_id, **cockpit_simulation_settings(db))
     operations = _dated_operations(db, today, end)
-    by_day = _planned_recurrences(db, ids, today, end)
-    for t in operations:
+    # Saisies jusqu'à aujourd'hui mais pas pointées : déjà dans le solde du jour, montrées avec ce qui reste à passer
+    unreconciled = db.query(Transaction).filter(
+        Transaction.date_operation <= today,
+        Transaction.reconciliation_date == None,
+        (Transaction.is_skipped == False) | (Transaction.is_skipped == None),
+        Transaction.counted_cross_profile(),
+    ).all()
+    by_day, income, expenses, recurrences, not_pointed = {}, 0.0, 0.0, 0.0, 0.0
+    for t in [*unreconciled, *operations]:
         flow = _signed_flow(t.amount, t.from_account_id, t.to_account_id, ids)
-        if flow:
+        if t.date_operation > today:
             by_day[t.date_operation] = by_day.get(t.date_operation, 0.0) + flow
+            if t.reconciliation_date is not None:
+                # Déjà pointée mais datée plus tard : elle fait partie du solde pointé, pas de ce qui reste à passer
+                not_pointed -= flow
+                continue
+        else:
+            not_pointed += flow
+        if flow > 0:
+            income += flow
+        else:
+            expenses -= flow
+    for due, flow in _planned_recurrences(db, ids, today, end):
+        by_day[due] = by_day.get(due, 0.0) + flow
+        if flow > 0:
+            income += flow
+        else:
+            recurrences -= flow
     pay_date, pay_amount = _expected_pay(db, ids, run, today, end, operations)
     if pay_date:
         by_day[pay_date] = by_day.get(pay_date, 0.0) + pay_amount
+        income += pay_amount
 
-    # Les dépenses variables récurrentes sont déjà à leur date : elles ne comptent pas une seconde fois dans la moyenne
-    usual_spending = max(0.0, float(run.get("avg_variable_expense") or 0.0) - float(run.get("recurring_variable_monthly") or 0.0))
-    per_day = (float(run.get("other_income_avg") or 0.0) - float(run.get("unplanned_fixed_avg") or 0.0) - usual_spending) / DAYS_PER_MONTH
+    per_day = _usual_per_day(run)
     stddev = float(run.get("variable_expense_stddev") or 0.0)
-
     balance = _balance_on(db, ids, today)
+    pointed = round(balance - not_pointed, 2)
     points = [{"date": today.isoformat(), "balance": balance, "tolerance": _tolerance(stddev, 0.0)}]
-    day, elapsed = today, 0
+    day = today
     while day < end:
         day += timedelta(days=1)
-        elapsed += 1
-        balance += per_day + by_day.get(day, 0.0)
-        points.append({"date": day.isoformat(), "balance": round(balance, 2), "tolerance": _tolerance(stddev, elapsed / DAYS_PER_MONTH)})
-    return points, bool(run.get("recent_history"))
+        balance += per_day.get((day.year, day.month), 0.0) + by_day.get(day, 0.0)
+        points.append({"date": day.isoformat(), "balance": round(balance, 2), "tolerance": _tolerance(stddev, (day - today).days / DAYS_PER_MONTH)})
+    income, expenses, recurrences = round(income, 2), round(expenses, 2), round(recurrences, 2)
+    end_balance = points[-1]["balance"]
+    return {
+        "points": points,
+        "recent_history": bool(run.get("recent_history")),
+        "end_date": end.isoformat(),
+        "end_balance": end_balance,
+        "tolerance": points[-1]["tolerance"],
+        "days_left": (end - today).days,
+        "pointed_balance": pointed,
+        "planned_income": income,
+        "planned_expenses": expenses,
+        "recurrences_due": recurrences,
+        # Le reste : ce qui est réparti sur chaque jour
+        "usual_net": round(end_balance - (pointed + income - expenses - recurrences), 2) + 0.0,
+    }
+
+
+def period_forecast(db: Session, account_id: Optional[int] = None, run: Optional[dict] = None, today: Optional[date] = None) -> Optional[dict]:
+    """La prévision du jour pour la fin de la période (veille de la paie, ou fin du mois sans cycle de paie) : le chiffre
+    de la tuile « Fin de cycle », son détail et sa courbe. Rien en mode organisation, qui suit le mois civil."""
+    today = today or date.today()
+    ids = _scope_ids(db, account_id)
+    period = _current_period(db, today)
+    if not ids or period["kind"] == "exercise":
+        return None
+    return _daily_plan(db, account_id, ids, today, max(period["end"], today), run)
 
 
 def _monthly_plan(db: Session, account_id: Optional[int], ids: set, today: date, end: date) -> tuple:
@@ -180,15 +253,25 @@ def _current_period(db: Session, today: date) -> dict:
     return {"kind": period["kind"], "start": date.fromisoformat(period["start"]), "end": date.fromisoformat(period["end"])}
 
 
-def _frozen_forecast(db: Session, account_id: Optional[int], ids: set, period: dict, today: date) -> ForecastSnapshot:
-    """La prévision de la période : celle déjà enregistrée, sinon celle d'aujourd'hui, qui ne bougera plus."""
+def _frozen_forecast(db: Session, account_id: Optional[int], ids: set, period: dict, today: date, plan: Optional[dict] = None) -> ForecastSnapshot:
+    """La prévision de la période : celle déjà enregistrée, sinon celle d'aujourd'hui. Le jour de son enregistrement
+    elle suit encore ce qui est saisi ou supprimé ; elle ne bouge plus à partir du lendemain."""
     scope = f"account:{account_id}" if account_id is not None else "all"
     query = db.query(ForecastSnapshot).filter(ForecastSnapshot.scope == scope, ForecastSnapshot.period_start == period["start"])
     snapshot = query.first()
-    if snapshot:
+    if snapshot and today > snapshot.created_on:
         return snapshot
-    planner = _monthly_plan if period["kind"] == "exercise" else _daily_plan
-    points, recent = planner(db, account_id, ids, today, max(period["end"], today))
+    if period["kind"] == "exercise":
+        points, recent = _monthly_plan(db, account_id, ids, today, max(period["end"], today))
+    else:
+        plan = plan or _daily_plan(db, account_id, ids, today, max(period["end"], today))
+        points, recent = plan["points"], plan["recent_history"]
+    if snapshot:
+        changed = json.loads(snapshot.points) != points or bool(snapshot.recent_history) != recent or snapshot.period_end != period["end"]
+        if snapshot.period_kind == period["kind"] and changed:
+            snapshot.points, snapshot.recent_history, snapshot.period_end = json.dumps(points), recent, period["end"]
+            db.commit()
+        return snapshot
     snapshot = ForecastSnapshot(
         scope=scope, period_kind=period["kind"], period_start=period["start"], period_end=period["end"],
         created_on=today, points=json.dumps(points), recent_history=recent,
@@ -273,9 +356,10 @@ def record_period_forecasts(db: Session, profile_id: str, now: Optional[datetime
     return created
 
 
-def _spending_pace(db: Session, account_id: Optional[int], kind: str, end: date, today: date) -> Optional[dict]:
+def _spending_pace(db: Session, account_id: Optional[int], kind: str, end: date, today: date, plan: Optional[dict] = None) -> Optional[dict]:
     """Le rythme de dépenses d'aujourd'hui, recalculé à chaque demande : contrairement à la prévision, il doit suivre la
-    situation. Rien tant que l'historique est trop court pour parler de rythme."""
+    situation. Rien tant que l'historique est trop court pour parler de rythme.
+    Cycle de paie : le rythme habituel par jour et le solde où il mène en fin de période, celui de la tuile."""
     if end <= today:
         return None
     if kind == "exercise":
@@ -292,12 +376,11 @@ def _spending_pace(db: Session, account_id: Optional[int], kind: str, end: date,
             "expected_spending": round(expected, 2),
             "engageable": round(float(monthly[-1]["baseline_end_balance"]) + expected, 2),
         }
-    run = _recommended_run(db, account_id, 2)
-    if run.get("recent_history"):
+    if plan is None or plan["recent_history"] or plan["days_left"] <= 0:
         return None
-    usual_spending = max(0.0, float(run.get("avg_variable_expense") or 0.0) - float(run.get("recurring_variable_monthly") or 0.0))
-    net_per_month = usual_spending + float(run.get("unplanned_fixed_avg") or 0.0) - float(run.get("other_income_avg") or 0.0)
-    return {"kind": "cycle", "usual_per_day": round(net_per_month / DAYS_PER_MONTH, 2), "days_left": (end - today).days}
+    # planned_balance : ce qu'il reste après ce qui est prévu à une date, sans les dépenses courantes
+    return {"kind": "cycle", "usual_per_day": round(-plan["usual_net"] / plan["days_left"], 2), "days_left": plan["days_left"],
+            "end_balance": plan["end_balance"], "planned_balance": round(plan["end_balance"] - plan["usual_net"], 2)}
 
 
 def get_forecast_tracking(db: Session, account_id: Optional[int] = None, today: Optional[date] = None) -> dict:
@@ -308,7 +391,8 @@ def get_forecast_tracking(db: Session, account_id: Optional[int] = None, today: 
         return {"available": False}
 
     period = _current_period(db, today)
-    snapshot = _frozen_forecast(db, account_id, ids, period, today)
+    plan = None if period["kind"] == "exercise" else _daily_plan(db, account_id, ids, today, max(period["end"], today))
+    snapshot = _frozen_forecast(db, account_id, ids, period, today, plan)
     points = json.loads(snapshot.points)
     real = _real_series(db, ids, snapshot.period_kind, snapshot.period_start, today)
     forecast_today, tolerance = _forecast_at(points, today)
@@ -330,5 +414,5 @@ def get_forecast_tracking(db: Session, account_id: Optional[int] = None, today: 
         "gap": gap,
         "tolerance": tolerance,
         "status": status,
-        "pace": _spending_pace(db, account_id, snapshot.period_kind, snapshot.period_end, today),
+        "pace": _spending_pace(db, account_id, period["kind"], period["end"], today, plan),
     }

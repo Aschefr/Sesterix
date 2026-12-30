@@ -91,34 +91,31 @@ test.describe('Cockpit : réel face à la prévision', () => {
   });
 
   test('16.05 - Le repère de rythme selon la situation', async ({ page }) => {
-    await openCockpit(page, tracking());
-    const show = (pace, known) => page.evaluate(([p, k]) => {
-      const view = window.OverviewView;
-      view._stats = view._stats || {};
-      view._calculateProjection = () => ({ projectedEnd: k, titleText: 'Fin de cycle, opérations prévues seules' });
-      view._forecastTracking = { ...view._forecastTracking, pace: p };
-      view._renderForecastTracking();
-    }, [pace, known]);
+    // end_balance : le solde de fin de période au rythme habituel, celui de la tuile « Fin de cycle » ;
+    // planned_balance : ce qu'il reste après les opérations prévues, sans les dépenses courantes
     const line = page.locator('.cockpit-tracking-pace');
 
-    await show({ kind: 'cycle', usual_per_day: 38, days_left: 24 }, 213);
+    // 213 € restent après les opérations prévues : 38 €/jour mènent à -699 €, 9 €/jour à 0 €
+    await openCockpit(page, tracking({ pace: { kind: 'cycle', usual_per_day: 38, days_left: 24, end_balance: -699, planned_balance: 213 } }));
     await expect(line).toHaveClass(/is-warning/);
     await expect(line).toContainText('38');
-    await expect(line).toContainText('9');
-    await expect(page.locator('.cockpit-tracking-explain')).toBeVisible();
+    await expect(line).toContainText('699');
+    await expect(line).toContainText(/9\s€\/jour\.$/);
 
-    await show({ kind: 'cycle', usual_per_day: 5, days_left: 24 }, 213);
+    await openCockpit(page, tracking({ pace: { kind: 'cycle', usual_per_day: 5, days_left: 24, end_balance: 93, planned_balance: 213 } }));
     await expect(line).toHaveClass(/is-calm/);
+    await expect(line).toContainText('93');
 
-    await show({ kind: 'cycle', usual_per_day: 38, days_left: 24 }, -120);
+    // Les opérations prévues seules dépassent déjà le solde de 120 €
+    await openCockpit(page, tracking({ pace: { kind: 'cycle', usual_per_day: 38, days_left: 24, end_balance: -1032, planned_balance: -120 } }));
     await expect(line).toHaveClass(/is-warning/);
     await expect(line).toContainText('120');
 
-    await show({ kind: 'exercise', engageable: 50000, expected_spending: 15000 }, 0);
+    await openCockpit(page, tracking({ kind: 'exercise', pace: { kind: 'exercise', engageable: 50000, expected_spending: 15000 } }));
     await expect(line).toHaveClass(/is-calm/);
     await expect(line).toContainText('50');
 
-    await show(null, 213);
+    await openCockpit(page, tracking());
     await expect(line).toHaveCount(0);
   });
 

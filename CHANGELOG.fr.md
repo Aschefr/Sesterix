@@ -2,6 +2,10 @@
 
 Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait référence ; une version absente de ce fichier s'affiche en anglais dans l'application.
 
+## [Unreleased]
+
+- Cockpit : la tuile « Fin de cycle », la courbe « Évolution de la période » et le repère de rythme donnent maintenant le même solde de fin de période, arrêté la veille de la paie. Avant, la tuile comptait aussi les jours après la paie jusqu'à la fin du mois, la courbe oubliait certains achats passés payés en plusieurs fois, et le repère pouvait annoncer une fin au-dessus de 0 € sous une courbe négative. La fenêtre de la tuile détaille ce solde ligne par ligne, jusqu'au chiffre annoncé, et la prévision de la courbe suit encore ce qui est saisi le jour de son enregistrement
+
 ## [1.23.8] - 2026-12-30
 
 - Achats depuis une capture : une commande que la banque débite article par article (un débit par vendeur ou par colis) est maintenant reconnue avec l'Auto-Pilote. Chaque débit prend le nom de ses articles et la catégorie de l'achat, et l'achat prévu ne compte plus en plus de ses débits.

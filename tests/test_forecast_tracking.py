@@ -11,7 +11,7 @@ from app.database import Base
 from app.models import Account, Budget, ForecastSnapshot, GlobalConfig, RecurrenceTemplate, Transaction
 from app.services import forecast_tracking
 from app.services.forecast_tracking import _forecast_at, _tolerance, get_forecast_tracking, record_period_forecasts
-from app.services.simulator_engine import _add_months
+from app.services.simulator_engine import _add_months, get_cockpit_forecast_summary
 
 COURANT, LIVRET = 1, 2
 SALAIRE = 2000.0
@@ -50,6 +50,23 @@ def _life(db, months=6):
     db.commit()
 
 
+def _paid_life(db):
+    """Six mois de vie, la paie du mois en cours comprise si son jour est passé : la période va jusqu'à la veille du 15."""
+    _life(db)
+    if date.today().day >= 15:
+        _tx(db, date.today().replace(day=15), SALAIRE, "income", to_acc=COURANT, is_salary=True, category="Salaire")
+        db.commit()
+
+
+def _recorded_yesterday(db):
+    """La prévision enregistrée, vue du lendemain : elle ne suit plus ce qui est saisi."""
+    result = get_forecast_tracking(db)
+    for snapshot in db.query(ForecastSnapshot).all():
+        snapshot.created_on = date.today() - timedelta(days=1)
+    db.commit()
+    return result
+
+
 def _point(result, day):
     return next(p for p in result["points"] if p["date"] == day.isoformat())
 
@@ -74,7 +91,7 @@ def test_first_day_records_the_forecast_and_starts_from_the_real_balance(db):
 
 def test_forecast_is_frozen_when_things_change_later(db):
     _life(db)
-    first = get_forecast_tracking(db)["points"]
+    first = _recorded_yesterday(db)["points"]
 
     db.add(RecurrenceTemplate(description="Nouveau loyer", amount=900.0, type="expense_fixed", frequency="Monthly", day_of_month=28, from_account_id=COURANT, category="Loyer"))
     _tx(db, date.today(), 500.0, "expense_var", from_acc=COURANT, category="Garage")
@@ -88,7 +105,7 @@ def test_forecast_is_frozen_when_things_change_later(db):
 
 def test_gap_outside_the_tolerance_is_reported_with_its_direction(db):
     _life(db)
-    get_forecast_tracking(db)
+    _recorded_yesterday(db)
 
     _tx(db, date.today(), 500.0, "expense_var", from_acc=COURANT, category="Garage")
     db.commit()
@@ -107,7 +124,7 @@ def test_gap_outside_the_tolerance_is_reported_with_its_direction(db):
 
 def test_small_gap_stays_on_track(db):
     _life(db)
-    get_forecast_tracking(db)
+    _recorded_yesterday(db)
 
     _tx(db, date.today(), 15.0, "expense_var", from_acc=COURANT, category="Cafe")
     db.commit()
@@ -120,7 +137,7 @@ def test_small_gap_stays_on_track(db):
 
 def test_real_counts_operations_entered_even_if_not_reconciled(db):
     _life(db)
-    get_forecast_tracking(db)
+    _recorded_yesterday(db)
     today = date.today()
     db.add(Transaction(date_saisie=today, date_operation=today, description="Saisie", amount=100.0, type="expense_var", from_account_id=COURANT, category="Courses"))
     db.commit()
@@ -448,19 +465,20 @@ def test_background_and_curve_work_with_the_simulator_disabled(db, fresh_backgro
 # ── Le rythme de dépenses ───────────────────────────────────
 
 def test_pace_gives_the_usual_net_spending_per_day(db):
-    _life(db, months=6)
+    _paid_life(db)
 
     pace = get_forecast_tracking(db)["pace"]
 
     if pace is None:
         pytest.skip("la période se termine aujourd'hui")
     assert pace["kind"] == "cycle"
-    assert pace["usual_per_day"] == pytest.approx(300.0 / 30.44, abs=0.02)
+    # 300 € par mois, répartis sur les jours du mois traversé
+    assert 300.0 / 31 - 0.02 <= pace["usual_per_day"] <= 300.0 / 28 + 0.02
     assert pace["days_left"] >= 1
 
 
 def test_pace_counts_regular_income_against_spending(db):
-    _life(db, months=6)
+    _paid_life(db)
     for offset in range(-6, 0):
         _tx(db, _month(offset, 20), 100.0, "income", to_acc=COURANT, category="Ventes")
     db.commit()
@@ -470,12 +488,12 @@ def test_pace_counts_regular_income_against_spending(db):
     if pace is None:
         pytest.skip("la période se termine aujourd'hui")
     # 300 € de dépenses habituelles, moins la moitié des 100 € de ventes (part des recettes habituelles comptée)
-    assert pace["usual_per_day"] == pytest.approx(250.0 / 30.44, abs=0.5)
+    assert 250.0 / 31 - 0.5 <= pace["usual_per_day"] <= 250.0 / 28 + 0.5
 
 
 def test_pace_follows_the_situation_while_the_forecast_stays_frozen(db):
-    _life(db, months=6)
-    first = get_forecast_tracking(db)
+    _paid_life(db)
+    first = _recorded_yesterday(db)
     if first["pace"] is None:
         pytest.skip("la période se termine aujourd'hui")
     for offset in range(-6, 0):
@@ -517,3 +535,180 @@ def test_young_organisation_has_no_pace(db):
     db.commit()
 
     assert get_forecast_tracking(db)["pace"] is None
+
+
+# ── Un seul calcul : la tuile « Fin de cycle », la courbe et le repère ──
+
+
+def _planned(db, when, amount, type_="expense_fixed", **kw):
+    """Une opération prévue, pas encore pointée."""
+    db.add(Transaction(date_saisie=date.today(), date_operation=when, description=kw.pop("description", "Prévu"), amount=amount,
+                       type=type_, from_account_id=kw.pop("from_acc", COURANT), to_account_id=kw.pop("to_acc", None), **kw))
+    db.commit()
+
+
+def _cycle(db):
+    return get_cockpit_forecast_summary(db=db)["cycle_forecast"]
+
+
+def test_tile_ignores_what_comes_after_the_period(db):
+    """La tuile annonce la veille de la paie : une facture du jour de la paie ou d'après n'y entre pas."""
+    _paid_life(db)
+    before = _cycle(db)
+    pay = date.fromisoformat(before["next_pay_date"])
+    if pay <= date.today():
+        pytest.skip("paie attendue aujourd'hui selon la date du jour")
+
+    _planned(db, pay, 400.0)
+
+    assert _cycle(db)["end_of_cycle_balance"] == before["end_of_cycle_balance"]
+
+
+def test_finished_instalments_stay_in_the_usual_spending(db):
+    """Un paiement en plusieurs fois terminé fait partie des dépenses passées : plus rien ne le porte à une date,
+    il ne se retire donc pas des dépenses habituelles."""
+    _paid_life(db)
+    base = get_forecast_tracking(db)["pace"]
+    if base is None:
+        pytest.skip("la période se termine aujourd'hui")
+    db.add(RecurrenceTemplate(id=7, description="Achat en 3 fois", amount=90.0, type="expense_var", frequency="Monthly", day_of_month=8,
+                              from_account_id=COURANT, category="Courses", is_closed=True))
+    for offset in (-4, -3, -2):
+        _tx(db, _month(offset, 8), 90.0, "expense_var", from_acc=COURANT, category="Courses", recurrence_id=7)
+    db.commit()
+
+    assert get_forecast_tracking(db)["pace"]["usual_per_day"] > base["usual_per_day"] + 1.0
+
+
+def test_tile_curve_and_pace_give_the_same_end_of_period(db):
+    _paid_life(db)
+    tomorrow = date.today() + timedelta(days=1)
+    if tomorrow > date.fromisoformat(get_forecast_tracking(db)["period_end"]):
+        pytest.skip("la période se termine aujourd'hui")
+    _planned(db, tomorrow, 120.0)
+    db.add(RecurrenceTemplate(id=9, description="Assurance", amount=50.0, type="expense_fixed", frequency="Monthly", day_of_month=tomorrow.day,
+                              from_account_id=COURANT, category="Assurance"))
+    db.commit()
+
+    tracking = get_forecast_tracking(db)
+    cycle = _cycle(db)
+
+    assert cycle["end_of_cycle_balance"] == tracking["points"][-1]["balance"] == tracking["pace"]["end_balance"]
+    assert cycle["detail"]["end_date"] == tracking["period_end"]
+    assert cycle["detail"]["points"] == tracking["points"]
+
+
+def test_tile_detail_adds_up_to_its_figure(db):
+    _paid_life(db)
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+    if tomorrow > date.fromisoformat(get_forecast_tracking(db)["period_end"]):
+        pytest.skip("la période se termine aujourd'hui")
+    _planned(db, today, 30.0, description="Saisie aujourd'hui, pas pointée")
+    _planned(db, tomorrow, 120.0)
+    _planned(db, tomorrow, 80.0, "income", from_acc=None, to_acc=COURANT)
+    _planned(db, tomorrow, 200.0, "transfer", to_acc=LIVRET, description="Vers le livret")
+    db.add(RecurrenceTemplate(id=9, description="Assurance", amount=50.0, type="expense_fixed", frequency="Monthly", day_of_month=tomorrow.day,
+                              from_account_id=COURANT, category="Assurance"))
+    db.commit()
+
+    cycle = _cycle(db)
+    detail = cycle["detail"]
+
+    assert detail["planned_income"] == 80.0
+    assert detail["planned_expenses"] == 150.0          # le virement interne ne sort pas de la trésorerie
+    # Le dernier jour du mois, l'échéance du mois (jamais saisie, donc en retard) s'ajoute à celle de demain
+    assert detail["recurrences_due"] == (100.0 if tomorrow.month != today.month else 50.0)
+    assert detail["usual_net"] < 0
+    total = detail["pointed_balance"] + detail["planned_income"] - detail["planned_expenses"] - detail["recurrences_due"] + detail["usual_net"]
+    assert round(total, 2) == cycle["end_of_cycle_balance"]
+
+    one_account = get_cockpit_forecast_summary(db=db, account_id=COURANT)["cycle_forecast"]["detail"]
+    assert one_account["planned_expenses"] == 350.0     # vu du compte courant, le virement est une sortie
+
+
+def test_forecast_follows_its_first_day_then_freezes(db):
+    """Le jour où elle est enregistrée, la prévision suit encore ce qui est saisi ou supprimé ; elle ne bouge plus ensuite."""
+    _paid_life(db)
+    today = date.today()
+    first = get_forecast_tracking(db)
+    if len(first["points"]) < 2:
+        pytest.skip("la période se termine aujourd'hui")
+    _planned(db, today + timedelta(days=1), 200.0)
+
+    same_day = get_forecast_tracking(db)
+
+    assert same_day["points"][-1]["balance"] == pytest.approx(first["points"][-1]["balance"] - 200.0, abs=0.01)
+    assert db.query(ForecastSnapshot).count() == 1
+
+    db.query(ForecastSnapshot).one().created_on = today - timedelta(days=1)
+    db.commit()
+    _planned(db, today + timedelta(days=1), 300.0)
+
+    later = get_forecast_tracking(db)
+
+    assert later["points"] == same_day["points"]
+    assert later["pace"]["end_balance"] == pytest.approx(same_day["pace"]["end_balance"] - 300.0, abs=0.01)
+
+
+def test_reconciled_operation_dated_later_stays_in_the_pointed_balance(db):
+    _paid_life(db)
+    tomorrow = date.today() + timedelta(days=1)
+    if tomorrow > date.fromisoformat(get_forecast_tracking(db)["period_end"]):
+        pytest.skip("la période se termine aujourd'hui")
+    before = _cycle(db)
+
+    _tx(db, tomorrow, 70.0, "expense_var", from_acc=COURANT, category="Courses")   # pointée, datée de demain
+    db.commit()
+    after = _cycle(db)
+
+    assert after["detail"]["pointed_balance"] == pytest.approx(before["detail"]["pointed_balance"] - 70.0)
+    assert after["detail"]["planned_expenses"] == before["detail"]["planned_expenses"]
+    assert after["end_of_cycle_balance"] == pytest.approx(before["end_of_cycle_balance"] - 70.0, abs=0.01)
+
+
+def test_pace_gives_what_is_left_after_planned_operations(db):
+    _paid_life(db)
+    res = get_forecast_tracking(db)
+    if res["pace"] is None:
+        pytest.skip("la période se termine aujourd'hui")
+    _planned(db, date.today() + timedelta(days=1), 120.0)
+
+    pace = get_forecast_tracking(db)["pace"]
+
+    assert pace["planned_balance"] == pytest.approx(res["pace"]["planned_balance"] - 120.0, abs=0.01)
+    assert pace["planned_balance"] == pytest.approx(pace["end_balance"] + pace["usual_per_day"] * pace["days_left"], abs=0.01 * pace["days_left"])
+
+
+def test_instalments_left_are_never_planned_more_than_they_are(db):
+    """Trois échéances, deux payées, la troisième en retard : une seule reste à venir, pas celle du mois suivant en plus."""
+    db.add(RecurrenceTemplate(id=11, description="Achat en 3 fois", amount=90.0, type="expense_fixed", frequency="Monthly", day_of_month=10,
+                              from_account_id=COURANT, category="Achats", max_occurrences=3))
+    for month in (1, 2):
+        _tx(db, date(2027, month, 10), 90.0, "expense_fixed", from_acc=COURANT, category="Achats", recurrence_id=11)
+    db.commit()
+
+    flows = forecast_tracking._planned_recurrences(db, {COURANT}, date(2027, 3, 20), date(2027, 4, 14))
+
+    assert flows == [(date(2027, 3, 21), -90.0)]
+
+
+def test_late_recurrence_on_the_last_day_of_the_month_is_still_due(db):
+    db.add(RecurrenceTemplate(id=12, description="Loyer", amount=900.0, type="expense_fixed", frequency="Monthly", day_of_month=31,
+                              from_account_id=COURANT, category="Loyer"))
+    db.commit()
+
+    flows = forecast_tracking._planned_recurrences(db, {COURANT}, date(2027, 12, 31), date(2028, 1, 2))
+
+    assert flows == [(date(2028, 1, 1), -900.0)]
+
+
+def test_first_day_follows_a_corrected_period_end(db):
+    _paid_life(db)
+    res = get_forecast_tracking(db)
+    snapshot = db.query(ForecastSnapshot).filter(ForecastSnapshot.scope == "all").one()
+    real_end = snapshot.period_end
+    snapshot.period_end = real_end - timedelta(days=3)      # comme si la date de paie avait été corrigée depuis
+    db.commit()
+
+    assert get_forecast_tracking(db)["period_end"] == res["period_end"] == real_end.isoformat()

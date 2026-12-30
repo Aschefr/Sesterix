@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+- Cockpit: the "End of cycle" tile, the "Period trend" curve and the pace guide now give the same balance for the end of the period, on the day before the pay. Before, the tile also counted the days after the pay up to the end of the month, the curve left out some past instalment purchases, and the guide could announce an end above €0 under a negative curve. The tile's window now details this balance line by line, down to the announced figure, and the curve's forecast still follows what is entered on the day it is recorded
+
 ## [1.23.8] - 2026-12-30
 
 - Purchases from a capture: an order that the bank debits item by item (one debit per seller or per parcel) is now recognised with Auto-Pilot. Each debit takes the name of its items and the category of the purchase, and the planned purchase no longer counts on top of them.

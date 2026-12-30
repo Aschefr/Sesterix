@@ -6,7 +6,7 @@ export interface Tracking {
     available:boolean; kind:string; status:string; period_start:string; is_first_day:boolean;
     gap:number; created_on:string; recent_history:boolean;
     pace?: {kind:'exercise'; engageable:number; expected_spending:number} |
-        {kind:'period'; days_left:number; usual_per_day:number};
+        {kind:'cycle'; days_left:number; usual_per_day:number; end_balance:number; planned_balance:number};
     real:{date:string;balance:number}[];
     points:{date:string;balance:number;tolerance:number}[];
 }
@@ -41,7 +41,7 @@ export const tracking = controllerMethods<{_stats:CockpitStats | null} & typeof 
         return isEn ? text : text.replace(/^1 /, '1er ');
     },
 
-    /** Le repère de rythme, à partir de la projection affichée sur le Cockpit. */
+    /** Le repère de rythme : où mène le rythme habituel, avec le solde de fin de période de la tuile « Fin de cycle ». */
     _trackingPace(data: Tracking) {
         const pace = data.pace;
         if (!pace) return null;
@@ -52,13 +52,20 @@ export const tracking = controllerMethods<{_stats:CockpitStats | null} & typeof 
             const text = t('cockpit_track_pace_org').replace('{amount}', money(pace.engageable));
             return { level: pace.engageable < pace.expected_spending ? 'warning' : 'calm', text };
         }
-        if (!this._stats || !pace.days_left) return null;
-        const known = this._calculateProjection(this._stats).projectedEnd;
-        if (known < 0) return { level: 'warning', text: t('cockpit_track_pace_over').replace('{amount}', money(known)) };
-        if (pace.usual_per_day * pace.days_left <= known) return { level: 'calm', text: t('cockpit_track_pace_ok') };
-        const text = t('cockpit_track_pace_tight')
-            .replace('{usual}', Math.round(pace.usual_per_day).toLocaleString(window.i18n?.lang === 'en' ? 'en-US' : 'fr-FR'))
-            .replace('{allowed}', Math.round(known / pace.days_left).toLocaleString(window.i18n?.lang === 'en' ? 'en-US' : 'fr-FR'));
+        if (!pace.days_left || typeof pace.end_balance !== 'number') return null;
+        const isEn = window.i18n?.lang === 'en';
+        const whole = (value: number) => (Math.round(value) || 0).toLocaleString(isEn ? 'en-US' : 'fr-FR');
+        const end = Math.round(pace.end_balance) || 0;
+        const endText = isEn ? `${end < 0 ? '-' : ''}€${whole(Math.abs(end))}` : `${whole(end)} €`;
+        const ends = t('cockpit_track_pace_ok').replace('{amount}', endText);
+        if (end >= 0) return { level: 'calm', text: ends };
+        // Ce qui est prévu à une date, sans les dépenses courantes : ce qu'il reste à leur consacrer
+        const known = pace.planned_balance;
+        if (Math.round(known) < 0) return { level: 'warning', text: t('cockpit_track_pace_over').replace('{amount}', money(known)) };
+        const usual = whole(pace.usual_per_day), allowed = whole(known / pace.days_left);
+        // Arrondis égaux : dire les deux rythmes se contredirait
+        if (usual === allowed) return { level: 'warning', text: ends };
+        const text = t('cockpit_track_pace_tight').replace('{usual}', usual).replace('{amount}', endText).replace('{allowed}', allowed);
         return { level: 'warning', text };
     },
 
