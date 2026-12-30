@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [1.23.8] - 2026-12-30
 
 - Purchases from a capture: an order that the bank debits item by item (one debit per seller or per parcel) is now recognised with Auto-Pilot. Each debit takes the name of its items and the category of the purchase, and the planned purchase no longer counts on top of them.
 
