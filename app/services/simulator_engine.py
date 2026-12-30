@@ -59,12 +59,23 @@ PRESET_STANDARD_SEASONALITY = {
 }
 
 
-def _recurrence_amount_for_month(rec, month: int) -> Optional[float]:
-    """Montant d'une récurrence pour un mois calendaire, ou None si elle ne tombe pas ce mois-là."""
+def recurrence_paid_months(db: Session) -> Dict[int, int]:
+    """Par récurrence, le mois de sa dernière opération : c'est de là que partent ses prochaines échéances annuelles,
+    semestrielles ou trimestrielles (routers/recurrences.py les crée d'après la dernière opération, et ne regarde le
+    mois enregistré, souvent vide, que s'il n'y en a aucune)."""
+    rows = db.query(Transaction.recurrence_id, func.max(Transaction.date_operation)).filter(
+        Transaction.recurrence_id.isnot(None)).group_by(Transaction.recurrence_id).all()
+    return {rec_id: last.month for rec_id, last in rows if last}
+
+
+def _recurrence_amount_for_month(rec, month: int, paid_month: Optional[int] = None) -> Optional[float]:
+    """Montant d'une récurrence pour un mois calendaire, ou None si elle ne tombe pas ce mois-là.
+    `paid_month` : le mois de sa dernière opération (recurrence_paid_months). Il passe avant le mois enregistré, comme
+    à la création des échéances ; sans l'un ni l'autre, janvier."""
     raw_freq = (rec.frequency or "monthly").strip().lower()
     if month in (getattr(rec, "excluded_months", None) or []) and raw_freq in ("monthly", "weekly", "bi-weekly", "bi-monthly"):
         return None  # Mois sans prélèvement
-    base_m = rec.month_of_year or 1
+    base_m = paid_month or rec.month_of_year or 1
     amount = abs(float(rec.amount or 0.0))  # Le sens vient du type : une charge saisie en négatif reste une charge
     if raw_freq in ("monthly", "mensuel", "mensuelle"):
         return amount
@@ -1079,6 +1090,7 @@ def run_simulation(
         else:
             db_rec_occurrences[rec.id] = 0
     sim_rec_occurrences = {rec.id: 0 for rec in active_recurrences}
+    paid_months = recurrence_paid_months(db)
 
     month_names_fr = [
         "", "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
@@ -1200,7 +1212,7 @@ def run_simulation(
             if rec.max_occurrences and (db_rec_occurrences.get(rec.id, 0) + sim_rec_occurrences.get(rec.id, 0)) >= rec.max_occurrences:
                 continue
 
-            effective_amt = _recurrence_amount_for_month(rec, m)
+            effective_amt = _recurrence_amount_for_month(rec, m, paid_months.get(rec.id))
             should_apply = effective_amt is not None
 
             if should_apply:

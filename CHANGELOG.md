@@ -8,6 +8,9 @@ All notable changes to this project will be documented in this file.
 - Cockpit: in "Le point", a per-day amount the AI wrote to the euro now follows the tile; the money-left tile also gives its percentage with planned income; and "Next Period Outlook" starts from the end-of-cycle balance, with its closing balance named as such. The money-left window also draws an even pace down to payday as a dotted line, to compare with the real curve.
 - Organisation mode: the runway in months is now computed from the average spending of the last months, no longer from the current month's alone (it looked too long early in the month); the "End of month" window now details its tile's balance line by line, with the same curve
 - Cockpit: the detail-window curves over "3 months", "Quarter" and "Fiscal year", and the bars of the four past months, only went back 60 days; they now cover their whole span. In organisation mode, the "Budget committed" window opens on the fiscal year, and the ceiling is only drawn against the total of the same span
+- Forecasts: a yearly, half-yearly or quarterly charge could be counted twice: on its real due date, and again in January when its month was not recorded (or in the recorded month when it was paid in another one). The "End of cycle" tile, the next-period card, the simulator and the assistant now place it in the month it is paid. The forecast balance of a period touching that month was too low by that amount
+- Organisation mode: the "Compliance & Audit" tile never counted a missing receipt; it now counts the reconciled expenses without attachment over the last 60 days, on the chosen account
+- Cockpit: the tooltip of the "End of cycle" tile announced another balance than the tile; "Le point" now says whether the actual balance is above or below the forecast, from the day after it is recorded
 
 ## [1.23.8] - 2026-12-30
 

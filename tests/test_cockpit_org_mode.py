@@ -134,3 +134,16 @@ def test_cockpit_reads_only_the_averages_the_server_sends():
     for path in Path("frontend/overview").glob("*.ts*"):
         read |= set(re.findall(r"_cachedMonthlyAverages\??\.(\w+)", path.read_text(encoding="utf-8")))
     assert read and read <= sent, f"moyennes lues mais jamais envoyées : {sorted(read - sent)}"
+
+
+def test_cockpit_never_tests_the_sign_of_an_operation_amount():
+    """Le montant d'une opération est toujours positif (app/models.py), le sens vient de son type : un test
+    « montant négatif » ne trouve jamais rien. La tuile « Conformité & Audit » comptait ainsi 0 justificatif manquant."""
+    hits = []
+    for path in sorted(Path("frontend/overview").glob("*.ts*")):
+        if ".stories." in path.name:
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"\btx\.amount\s*<=?\s*0\b", line):
+                hits.append(f"{path.name}:{number}")
+    assert not hits, hits

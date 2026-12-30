@@ -727,3 +727,74 @@ def test_next_period_starts_where_the_current_one_ends(db):
     assert nxt["start_balance"] == cycle["end_of_cycle_balance"]
     assert nxt["projected_end_balance"] == pytest.approx(nxt["start_balance"] + nxt["projected_net"], abs=0.01)
     assert nxt["pessimistic_end_balance"] <= nxt["projected_end_balance"] <= nxt["optimistic_end_balance"]
+
+
+# ── Récurrences annuelles dont le mois n'est pas enregistré : elles tombent le mois où elles sont payées ─────────────
+def _yearly(db, rec_id, paid_on, frequency="Yearly", upcoming=None):
+    """Charge de 120 € sans mois enregistré, payée à `paid_on`, sa prochaine échéance déjà inscrite à `upcoming`."""
+    db.add(RecurrenceTemplate(id=rec_id, description="Assurance annuelle", amount=120.0, type="expense_fixed", frequency=frequency,
+                              day_of_month=10, from_account_id=COURANT, category="Assurance"))
+    if paid_on:
+        _tx(db, paid_on, 120.0, "expense_fixed", from_acc=COURANT, recurrence_id=rec_id, description="Assurance annuelle")
+    if upcoming:
+        db.add(Transaction(date_saisie=paid_on, date_operation=upcoming, description="Assurance annuelle", amount=120.0,
+                           type="expense_fixed", from_account_id=COURANT, recurrence_id=rec_id))
+    db.commit()
+
+
+def test_yearly_charge_paid_in_june_is_not_expected_in_january(db):
+    _yearly(db, 9, date(2026, 6, 10), upcoming=date(2027, 6, 10))
+
+    assert forecast_tracking._planned_recurrences(db, {COURANT}, date(2027, 1, 5), date(2027, 1, 28)) == []
+
+
+def test_yearly_charge_paid_in_january_is_expected_in_january(db):
+    _yearly(db, 9, date(2026, 1, 10))
+
+    assert forecast_tracking._planned_recurrences(db, {COURANT}, date(2027, 1, 5), date(2027, 1, 28)) == [(date(2027, 1, 10), -120.0)]
+
+
+def test_yearly_charge_follows_its_operations_rather_than_its_recorded_month(db):
+    """Mois enregistré : mars. Payée le 2 avril, prochaine échéance inscrite le 2 avril : elle n'est pas attendue en mars
+    en plus (les échéances se créent d'après la dernière opération, pas d'après le mois enregistré)."""
+    _yearly(db, 9, date(2026, 4, 2), upcoming=date(2027, 4, 2))
+    db.query(RecurrenceTemplate).filter(RecurrenceTemplate.id == 9).update({"month_of_year": 3, "day_of_month": 28})
+    db.commit()
+
+    assert forecast_tracking._planned_recurrences(db, {COURANT}, date(2027, 3, 5), date(2027, 3, 31)) == []
+
+
+def test_yearly_charge_never_paid_keeps_january(db):
+    _yearly(db, 9, None)
+
+    assert forecast_tracking._planned_recurrences(db, {COURANT}, date(2027, 1, 5), date(2027, 1, 28)) == [(date(2027, 1, 10), -120.0)]
+
+
+def test_quarterly_charge_follows_the_months_it_is_paid(db):
+    _yearly(db, 9, date(2026, 11, 10), frequency="Quarterly")
+
+    # Payée en novembre : février, mai, août, novembre. Pas janvier
+    assert forecast_tracking._planned_recurrences(db, {COURANT}, date(2027, 1, 5), date(2027, 1, 28)) == []
+    assert forecast_tracking._planned_recurrences(db, {COURANT}, date(2027, 2, 5), date(2027, 2, 28)) == [(date(2027, 2, 10), -120.0)]
+
+
+def test_simulator_does_not_add_a_yearly_charge_to_january(db):
+    from app.services.simulator_engine import run_simulation
+    _life(db)
+    today = date.today()
+    paid_month = 6 if today.month != 6 else 7  # ni janvier ni le mois en cours
+    upcoming = date(today.year + (paid_month < today.month), paid_month, 10)
+    _yearly(db, 9, date(upcoming.year - 1, paid_month, 10), upcoming=upcoming)
+
+    run = run_simulation(db=db, horizon_months=13, account_id=COURANT, income_mode="auto", projection_profile="recommended")
+    january = [m for m in run["monthly_data"] if m["month"].endswith("-01")]
+    assert january
+    assert not [i for m in january for i in m["fixed_items"] if i["description"] == "Assurance annuelle"]
+
+
+def test_assistant_places_a_yearly_charge_in_the_month_it_is_paid(db):
+    from app.services.chat import figures
+    _yearly(db, 9, date(2026, 6, 10), upcoming=date(2027, 6, 10))
+
+    assert figures.commitments(db, month=1)["items"][0]["in_month"] == 0.0
+    assert figures.commitments(db, month=6)["items"][0]["in_month"] == 120.0

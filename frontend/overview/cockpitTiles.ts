@@ -756,7 +756,10 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         for (const tx of (this._transactions || [])) {
             if (tx.is_skipped) continue;
             if (tx.type === 'transfer') continue;
-            if (enableAttach && tx.amount < 0 && tx.reconciliation_date && !tx.attachments) {
+            // Un montant est toujours positif : c'est le type qui dit qu'il s'agit d'une dépense
+            const isExpense = String(tx.type || '').startsWith('expense') && (!accIdStr || String(tx.from_account_id) === accIdStr);
+            const hasAttachment = !!tx.attachments && tx.attachments !== '[]';
+            if (enableAttach && isExpense && tx.reconciliation_date && !hasAttachment) {
                 missingAttachmentsCount++;
             }
             if (enableSlips && tx.check_slip_number && !tx.reconciliation_date) {
@@ -1010,7 +1013,11 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         // Card 3: Operations to reconcile
         const unreconciledCount = this._getCockpitUnreconciledCount();
 
-        const projection:CompactCard={id:'projection',icon:'🔮',title:projTitle,tooltip:proj.tooltipText,
+        // L'infobulle explique le chiffre de la tuile. L'ancien texte annonçait un autre « solde projeté », celui des
+        // opérations prévues seules
+        const projTooltip = orgMonthRows ? t('cockpit_org_projection_detail_text')
+            : (projReady && cycleDetail ? t('cockpit_projection_detail_text') : (projReady ? '' : proj.tooltipText));
+        const projection:CompactCard={id:'projection',icon:'🔮',title:projTitle,tooltip:projTooltip,
             value:projValue,color:projColorClass,subtitle:projSubText,badge:projectionBadge,
             figure:projReady ? {id:'cockpit:projection:'+seenScope,value:projAmount} : undefined,
             open:()=>this.showCockpitTileInfo('projection')};

@@ -1829,7 +1829,7 @@
   "cockpit_org_runway_tooltip": "Autonomie financière estimée : {months} mois de charges de structure couverts ({status}). Charges mensuelles moyennes : {charges}/mois.",
   "cockpit_org_runway_unit": "m",
   "cockpit_org_sheet_audit_click_action": "Cliquer pour filtrer dans l'Historique",
-  "cockpit_org_sheet_audit_missing": "Opérations sans pièce jointe",
+  "cockpit_org_sheet_audit_missing": "Dépenses pointées sans pièce jointe (60 derniers jours)",
   "cockpit_org_sheet_audit_slips": "Bordereaux de chèques non encaissés",
   "cockpit_org_sheet_audit_title": "Audit Comptable & Pièces Justificatives",
   "cockpit_org_sheet_budget_consumed": "Dépenses imputées à date",

@@ -314,6 +314,13 @@ def _account_name(db: Session, account_id: Optional[int]) -> Optional[str]:
     return acc.name if acc else None
 
 
+def _tracking_status(tracking: Optional[dict]) -> Optional[str]:
+    """État du suivi de la prévision (on_track, above, below). Aucun le jour où elle est enregistrée : la comparaison
+    ne commence que le lendemain."""
+    tracking = tracking or {}
+    return tracking.get("status") if tracking.get("available") and not tracking.get("is_first_day") else None
+
+
 def facts(db: Session, today: Optional[date] = None) -> dict:
     """Les faits du point, sans IA. Réutilise le tableau de bord et la prévision du Cockpit (mis en cache)."""
     from app.routers.simulator import get_forecast_summary, get_forecast_tracking_route
@@ -363,7 +370,7 @@ def facts(db: Session, today: Optional[date] = None) -> dict:
         "overdraft": dash.get("overdraft_warning"),
         "forecast": {"end_balance": cycle.get("end_of_cycle_balance"),
                      "account": _account_name(db, account_id), "pay_cycle": bool(cycle.get("next_pay_date")),
-                     "status": (tracking or {}).get("status") if (tracking or {}).get("available") else None,
+                     "status": _tracking_status(tracking),
                      "gap": (tracking or {}).get("gap")} if cycle or tracking else None,
         "pace": _pace(db, start, today),
         "season": _season(db, start, end, today),

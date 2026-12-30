@@ -127,10 +127,11 @@ def borrowing_ceiling(monthly_income: float) -> float:
 EXPENSE_TYPES = ("expense_fixed", "expense_var")
 
 
-def amount_in_month(tpl, month: int) -> float:
-    """Montant qu'une récurrence prélève sur un mois calendaire (0 si elle n'y tombe pas), comme le simulateur."""
+def amount_in_month(tpl, month: int, paid_month: Optional[int] = None) -> float:
+    """Montant qu'une récurrence prélève sur un mois calendaire (0 si elle n'y tombe pas), comme le simulateur.
+    `paid_month` : le mois de sa dernière opération, d'où partent ses échéances annuelles ou trimestrielles."""
     from app.services.simulator_engine import _recurrence_amount_for_month
-    return _recurrence_amount_for_month(tpl, month) or 0.0
+    return _recurrence_amount_for_month(tpl, month, paid_month) or 0.0
 
 
 def monthly_equivalent(tpl) -> float:
@@ -143,12 +144,14 @@ def commitments(db: Session, month: Optional[int] = None) -> dict:
     """Charges récurrentes actives (dépenses fixes et variables) : total en équivalent mensuel, et, si month est
     donné, ce qui tombe vraiment ce mois-là."""
     from app.services.chat.tools.read_tools import get_active_recurrence_templates
+    from app.services.simulator_engine import recurrence_paid_months
+    paid_months = recurrence_paid_months(db) if month else {}
     items = []
     for t in get_active_recurrence_templates(db, template_types=EXPENSE_TYPES):
         item = {"id": t.id, "description": t.description, "category": t.category, "frequency": t.frequency or "Monthly",
                 "amount": abs(t.amount or 0.0), "monthly_equivalent": monthly_equivalent(t)}
         if month:
-            item["in_month"] = round(amount_in_month(t, month), 2)
+            item["in_month"] = round(amount_in_month(t, month, paid_months.get(t.id)), 2)
         items.append(item)
     items.sort(key=lambda i: -i["monthly_equivalent"])
     res = {"count": len(items), "monthly_equivalent_total": round(sum(i["monthly_equivalent"] for i in items), 2),

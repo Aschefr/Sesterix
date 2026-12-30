@@ -1829,7 +1829,7 @@
   "cockpit_org_runway_tooltip": "Estimated runway: {months} months of structural expenses covered ({status}). Monthly fixed expenses: {charges}/mo.",
   "cockpit_org_runway_unit": "mo",
   "cockpit_org_sheet_audit_click_action": "Click to filter in History",
-  "cockpit_org_sheet_audit_missing": "Transactions without attachment",
+  "cockpit_org_sheet_audit_missing": "Reconciled expenses without attachment (last 60 days)",
   "cockpit_org_sheet_audit_slips": "Uncashed check deposit slips",
   "cockpit_org_sheet_audit_title": "Accounting Audit & Receipts",
   "cockpit_org_sheet_budget_consumed": "Expenses imputed to date",

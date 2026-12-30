@@ -343,9 +343,10 @@ def details(f: dict, lang: str = "fr") -> list:
                          (f"le {day(od.get('date'), lang)}" if fr else day(od.get("date"), lang))))
     fc = f.get("forecast") or {}
     if fc.get("end_balance") is not None:
+        # Les états du suivi de la prévision (forecast_tracking), avec les mots de sa carte
         status = {"on_track": ("conforme à la prévision", "in line with the forecast"),
-                  "ahead": ("en avance sur la prévision", "ahead of the forecast"),
-                  "behind": ("en retard sur la prévision", "behind the forecast")}.get(fc.get("status") or "")
+                  "above": ("au-dessus de la prévision", "above the forecast"),
+                  "below": ("en dessous de la prévision", "below the forecast")}.get(fc.get("status") or "")
         sub = (f"réel {status[0]}" if fr else f"actual {status[1]}") if status else ""
         # Le même chiffre que la tuile « Fin de cycle » du Cockpit, sur le compte qu'elle montre : la ligne dit sa portée
         scope = fc.get("account") or ("tous comptes" if fr else "all accounts")

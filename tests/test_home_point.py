@@ -381,3 +381,23 @@ def test_forecast_line_is_the_day_before_pay_on_the_cockpit_account():
     assert line["text"] == "Solde prévu la veille de la paie, Compte courant" and line["tone"] == "danger"
     f = _facts(forecast={"end_balance": 900.0, "account": None, "pay_cycle": False, "status": None, "gap": None})
     assert next(x for x in T.details(f, "fr") if x["kind"] == "forecast")["text"] == "Solde prévu en fin de mois, tous comptes"
+
+
+def test_forecast_line_says_when_the_real_balance_leaves_the_forecast():
+    """Les états sont ceux du suivi de la prévision (forecast_tracking) : on_track, above, below."""
+    def sub(status, lang="fr"):
+        f = _facts(forecast={"end_balance": 900.0, "account": None, "pay_cycle": True, "status": status, "gap": 320.0})
+        return next(x for x in T.details(f, lang) if x["kind"] == "forecast")["sub"]
+
+    assert sub("on_track") == "réel conforme à la prévision"
+    assert sub("above") == "réel au-dessus de la prévision"
+    assert sub("below") == "réel en dessous de la prévision"
+    assert sub("below", "en") == "actual below the forecast"
+    assert sub(None) == ""
+
+
+def test_forecast_status_waits_for_the_day_after_the_forecast_is_recorded():
+    assert H._tracking_status({"available": True, "status": "below", "is_first_day": False}) == "below"
+    assert H._tracking_status({"available": True, "status": "on_track", "is_first_day": True}) is None
+    assert H._tracking_status({"available": False, "status": "on_track"}) is None
+    assert H._tracking_status(None) is None

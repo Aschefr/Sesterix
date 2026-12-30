@@ -23,7 +23,8 @@ from app.models import Account, ForecastSnapshot, RecurrenceTemplate, Transactio
 from app.services.budget_service import budget_period, is_org_mode
 from app.services.finance_engine import calculate_balances, predict_next_paycheck
 from app.services.simulator_engine import (
-    RECENT_HISTORY_MONTHS, _add_months, _recurrence_amount_for_month, cockpit_simulation_settings, run_simulation,
+    RECENT_HISTORY_MONTHS, _add_months, _recurrence_amount_for_month, cockpit_simulation_settings, recurrence_paid_months,
+    run_simulation,
 )
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,7 @@ def _planned_recurrences(db: Session, ids: set, today: date, end: date) -> list:
     placed = {}
     tomorrow = today + timedelta(days=1)
     recurrences = db.query(RecurrenceTemplate).filter(RecurrenceTemplate.is_closed == False).all()
+    paid_months = recurrence_paid_months(db)
     month = date(today.year, today.month, 1)
     while month <= end:
         last_day = date(month.year, month.month, monthrange(month.year, month.month)[1])
@@ -86,7 +88,7 @@ def _planned_recurrences(db: Session, ids: set, today: date, end: date) -> list:
         for rec in recurrences:
             if rec.id in entered:
                 continue
-            amount = _recurrence_amount_for_month(rec, month.month)
+            amount = _recurrence_amount_for_month(rec, month.month, paid_months.get(rec.id))
             if amount is None:
                 continue
             if rec.max_occurrences and db.query(Transaction).filter(
