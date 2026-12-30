@@ -199,6 +199,13 @@ def forecast(db: Session, months: int = 3, today: Optional[date] = None) -> dict
             "fixed_items": m.get("fixed_items") or [],
         }
     nxt = se.next_period_month(db, today, data)
+    if nxt:
+        # Comme la carte du Cockpit : la prochaine période s'ouvre sur le solde de fin de la période en cours
+        from app.services.forecast_tracking import period_forecast
+        shift = se.next_period_shift(nxt, period_forecast(db, None, run=sim if months >= 2 else None, today=today))
+        if shift:
+            nxt = {**nxt, **{k: round(nxt[k] + shift, 2) for k in ("start_balance_baseline", "baseline_end_balance",
+                   "optimistic_end_balance", "pessimistic_end_balance") if nxt.get(k) is not None}}
     # Paie en fin de mois : chaque mois suit le cycle de paie, comme le bloc « mois suivant » du Cockpit (il compte la
     # paie reçue à la fin du mois précédent, et finit avant la sienne) ; la fin de mois calendaire reste à part
     pay_cycle = bool(nxt) and nxt["start"][:7] != nxt.get("month")

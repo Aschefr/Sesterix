@@ -12,6 +12,8 @@ export interface Figure { id: string; value: number }
 interface Gauge { color: string; label: string; tooltip: string; amount: string; detail: string; provisional?: GaugeNote; figure?: Figure }
 interface Ring extends Gauge {
     percent: number; planned: number | null; variant: string; plannedTitle: string; privateDetail: boolean; negative?: boolean;
+    /** « avec rentrées » : dit après le pourcentage que la barre claire atteint, rentrées prévues comprises */
+    withIncome?: string;
     sub?: string; note?: GaugeNote; links?: InstallmentLink[];
     /** Grand Reste à vivre : « jusqu'à la paie du …, soit … par jour » et le jour du cycle */
     until?: string; day?: string;
@@ -60,7 +62,7 @@ function Hero({ model, open }: { model: Ring; open: Props['open'] }) {
         <div className="sx-bar sx-hero-bar" title={model.plannedTitle || undefined}>
             {planned != null && <span className="sx-bar-planned" style={{ width: planned + '%' }} />}
             <span className="sx-bar-fill" style={{ width: percent + '%' }} /></div>
-        <div className="sx-hero-foot"><span className={detailClass(model.privateDetail)}>{model.percent}{percentSign()} {model.until ? model.detail : ''}</span>
+        <div className="sx-hero-foot"><span className={detailClass(model.privateDetail)}>{model.percent}{percentSign()}{planned != null && model.withIncome ? ` (${planned}${percentSign()} ${model.withIncome})` : ''} {model.until ? model.detail : ''}</span>
             {model.day && <span>{model.day}</span>}</div>
         {model.note && <div className="sx-tile-sub privacy-blur" title={model.note.title}>{model.note.text}</div>}
         <Provisional note={model.provisional} />

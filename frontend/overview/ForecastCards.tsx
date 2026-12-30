@@ -6,7 +6,7 @@ import {containerRoot} from '../containerRoot';
 
 interface Card {
     key:'income'|'fixed'|'variable'|'remaining'; icon:string; label:string; hint:string;
-    value:string; tooltip:string; color:string; balance?:{label:string;value:string};
+    value:string; tooltip:string; color:string; balance?:{label:string;short?:string;value:string};
 }
 interface Props {cards:Card[]; select(key:Card['key']):void}
 
@@ -20,7 +20,7 @@ export function ForecastCards({cards,select}:Props) {
             <span className="cockpit-forecast-kpi-label">{card.label}</span></div>
         <div className={'cockpit-forecast-kpi-val ' + card.color + ' privacy-blur'}>{card.value}</div>
         <div className="cockpit-forecast-kpi-sub"><PrivateText text={card.hint}/>
-            {card.balance && <> • <span className="privacy-blur" title={card.balance.label}>{card.balance.value}</span></>}
+            {card.balance && <> • {card.balance.short ? card.balance.short + ' ' : ''}<span className="privacy-blur" title={card.balance.label}>{card.balance.value}</span></>}
         </div>
     </div>)}</>;
 }

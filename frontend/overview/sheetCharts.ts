@@ -18,6 +18,7 @@ interface Host {
     _selectedAccountId: string;
     _stats: ChartStats | null;
     _transactions: LedgerTransaction[];
+    _chartHistory?: LedgerTransaction[];
     _forecastSummary?: {next_month?:ForecastMonth; cycle_forecast?:ForecastMonth; trajectory_3m?:{months:ForecastMonth[]}};
     _forecastAccountKey?: string | null;
     _simAccountKey?(): string;
@@ -129,7 +130,7 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
             const monthVar: Record<string, number> = {};
 
             const accIdStr = this._selectedAccountId ? String(this._selectedAccountId) : null;
-            for (const tx of (this._transactions || [])) {
+            for (const tx of [...(this._chartHistory || []), ...(this._transactions || [])]) {
                 if (tx.is_skipped) continue;
                 if (tx.cross_profile_status === 'pending') continue;
                 if (!tx.date_operation) continue;
@@ -351,7 +352,7 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
         // « Trésorerie disponible », le compte choisi sinon tous les comptes
         const targetAccId = tileKey === 'rav' && !isOrgMode ? (accIdStr || mainAccIdStr) : accIdStr;
 
-        for (const tx of (this._transactions || [])) {
+        for (const tx of [...(this._chartHistory || []), ...(this._transactions || [])]) {
             if (tx.is_skipped) continue;
             if (tx.cross_profile_status === 'pending') continue;
             if (!tx.date_operation) continue;
@@ -461,6 +462,12 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                     ravSeries[i - 1] = Math.round(runningRav * 100) / 100;
                 }
 
+                // Rythme régulier : du reste à vivre du premier jour jusqu'à 0 € à l'arrivée de la paie, en ligne droite.
+                // Le réel au-dessus : les dépenses vont moins vite ; en dessous : plus vite.
+                const startRav = ravSeries[0], lastIdx = dateList.length - 1;
+                const evenPace = period === 'current' && this._stats?.next_pay_date && typeof startRav === 'number' && startRav > 0 && lastIdx > 0
+                    ? dateList.map((_, i) => Math.round(startRav * (1 - i / lastIdx) * 100) / 100) : null;
+
                 datasets = [
                     {
                         type: 'line',
@@ -473,6 +480,16 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                         pointRadius: dateList.length <= 31 ? 2.5 : 0,
                         pointHoverRadius: 5
                     },
+                    ...(evenPace ? [{
+                        type: 'line' as const,
+                        label: t('cockpit_chart_legend_rav_even_pace', 'Rythme régulier jusqu\'à la paie'),
+                        data: evenPace,
+                        borderColor: '#f59e0b',
+                        borderDash: [5, 4],
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        fill: false
+                    }] : []),
                     {
                         type: 'line',
                         label: 'Seuil 0 €',
@@ -550,7 +567,10 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                 }
             ];
 
-            if (totalLimit > 0) {
+            // Le plafond ne se compare qu'au cumul de sa propre durée : la période en cours, ou l'exercice en mode
+            // organisation quand le budget n'a aucune enveloppe mensuelle (sinon il reste tracé partout, comme avant)
+            const yearScope = !!this._cockpitGaugeContext?.orgBudgetYearScope;
+            if (totalLimit > 0 && (isOrgMode ? (!yearScope || period === 'year') : period === 'current')) {
                 datasets.push({
                     type: 'line',
                     label: t('cockpit_chart_legend_budget_ceiling', 'Plafond prévu'),
@@ -568,8 +588,15 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
             let running = projection.baseBalance;
             const serverBalances: Record<string, number> = {};
             for (const point of cycleDetail?.points || []) serverBalances[point.date] = point.balance;
-            const projectedSeries = dateList.map(item => {
+            // Mode organisation : du solde du jour à la fin de mois du simulateur (le chiffre de la tuile), en parts égales
+            const orgCycle = isOrgMode && this._forecastAccountKey === this._simAccountKey?.() ? this._forecastSummary?.cycle_forecast : undefined;
+            const orgStart = orgCycle?.initial_balance, orgEnd = orgCycle?.end_of_cycle_balance;
+            const orgSteps = Math.max(1, dateList.length - 1);
+            const projectedSeries = dateList.map((item, i) => {
                 if (cycleDetail) return serverBalances[item.iso] ?? null;
+                if (typeof orgStart === 'number' && typeof orgEnd === 'number') {
+                    return dateList.length < 2 ? orgEnd : Math.round((orgStart + (orgEnd - orgStart) * i / orgSteps) * 100) / 100;
+                }
                 running += projection.dailyFlows[item.iso] || 0;
                 return Math.round(running * 100) / 100;
             });

@@ -27,7 +27,7 @@ export interface ForecastMonth {
     fixed_expense?: number; income?: number; net_savings?: number;
     optimistic_end_balance?: number; pessimistic_end_balance?: number; projected_end_balance?: number; end_of_cycle_balance?: number | null; detail?: CycleDetail | null;
     projected_income?: number; projected_net?: number; seasonal_pct?: number;
-    start_balance?: number; total_expense?: number; total_expenses?: number;
+    start_balance?: number; initial_balance?: number; total_expense?: number; total_expenses?: number;
     variable_allocated?: number; variable_expense?: number; variable_expenses?: number;
 }
 interface PendingTransaction {
@@ -42,7 +42,7 @@ export interface Tile {
 export interface CockpitTileHost {
     _stats:Stats | null; _selectedAccountId:string; _forecastAccountKey:string | null; _simAccountKey():string;
     _transactions:(LedgerTransaction & {is_coming?:boolean|number|string;csv_id?:string})[];
-    _cachedMonthlyAverages:MonthlyAverages & {var?:number};
+    _cachedMonthlyAverages:MonthlyAverages;
     _accountsMap:Record<string,{balance:number;name:string}>;
     _pendingData?:{matches_by_tx_id?:Record<number,{is_coming?:boolean}>; accounts?:{account_id:number;transactions:PendingTransaction[]}[]};
     _overdueEcheances:Record<string,Installment[]>; _cachedCockpitTileData:Record<string,Tile>;
@@ -510,13 +510,15 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         if (isOrgMode) {
             // Mode Organisation : Réserve Opérationnelle (Runway en Mois)
             const avgFixed = this._cachedMonthlyAverages?.fixed || 0;
-            const avgVar = this._cachedMonthlyAverages?.var || 0;
+            const avgVar = this._cachedMonthlyAverages?.variable || 0;
             monthlyBurn = (avgFixed + avgVar);
             if (monthlyBurn <= 0) {
                 monthlyBurn = totalCycleExpenses > 0 ? totalCycleExpenses : (cycleReconciledExpenses || 1);
             }
             if (monthlyBurn <= 0) monthlyBurn = 1;
 
+            // Le rythme cible de la fiche : les charges moyennes par jour (sans moyenne connue, la fiche garde son repli)
+            dailyRef = (avgFixed + avgVar) / (365.25 / 12);
             runwayMonths = Math.max(0, ravAmount / monthlyBurn);
             if (runwayMonths <= 0) {
                 needleAngle = -90;
@@ -664,6 +666,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         mountGaugeCards(gaugesContainer,{
             rav:{color:ravColorClass,label:ravLabel,tooltip:gaugeTooltip,percent:ravPercent,amount:formatCurrency(ravAmount),
                 negative:ravAmount<0,detail:ravDetailText,privateDetail:ravRef>0,planned:showPlannedArc?plannedPercent:null,
+                withIncome:t('cockpit_rav_with_income', 'avec rentrées'),
                 variant:plannedVariant,plannedTitle:plannedTooltip,note:plannedSub,provisional:ravProvisional,links,
                 until:ravUntil,day:cycleDayLabel,figure:{id:'cockpit:rav:'+seenScope,value:ravAmount}},
             expenses:{color:expensesColorClass,label:expensesLabel,tooltip:expensesTooltip,percent:expensesPercent,
@@ -727,6 +730,23 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
 
         // Cache tile information for mobile / click info sheets
         const netProjAmount = Math.round((proj.projectedEnd - candidateSum) * 100) / 100;
+        // Mode organisation : la fin de mois du simulateur, détaillée par ses propres montants (les dépenses courantes
+        // sont le reste, pour que la somme tombe juste)
+        const orgStart = cycle?.initial_balance;
+        const orgMonthRows = isOrgMode && projReady && typeof orgStart === 'number' ? (() => {
+            const income = cycle?.projected_income || 0, fixed = cycle?.fixed_charges || 0;
+            const current = Math.round((orgStart + income - fixed - projAmount) * 100) / 100;
+            return [
+                { label: t('cockpit_sheet_balance_reconciled', 'Solde actuel pointé'), value: formatCurrency(orgStart) },
+                { label: t('cockpit_sheet_income_upcoming', 'Recettes à venir'), value: `+${formatCurrency(income)}`, valueClass: 'text-green' },
+                ...(fixed >= 0.005 ? [
+                    { label: t('cockpit_org_projection_fixed_row', 'Charges de structure à venir'), value: `-${formatCurrency(fixed)}`, valueClass: 'text-red' }
+                ] : []),
+                { label: t('cockpit_org_projection_current_row', 'Dépenses courantes, prévues et estimées'),
+                  value: `${current < 0 ? '+' : '-'}${formatCurrency(Math.abs(current))}`, valueClass: current < 0 ? 'text-green' : 'text-red' },
+                { label: t('cockpit_org_projection_total_row', 'Solde prévu en fin de mois'), value: projValue, valueClass: projColorClass }
+            ];
+        })() : null;
 
         // Détection conformité & pièces jointes / remises de chèques pour mode organisation
         let missingAttachmentsCount = 0;
@@ -856,7 +876,9 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     badge: stats.overdraft_warning ? (stats.overdraft_warning.covered_by_income ? '⏳ Vigilance' : '⚠️ Risque') : (projAmount < 0 ? '⚠️ Déficit' : (provisionalTip ? t('cockpit_provisional_badge') : '✨ Positif')),
                     badgeClass: stats.overdraft_warning ? (stats.overdraft_warning.covered_by_income ? 'badge-warning' : 'badge-danger') : (projAmount < 0 ? 'badge-danger' : (provisionalTip ? 'badge-warning' : 'badge-success')),
                     subtitle: projSubText,
-                    rows: [
+                    // Du solde du jour au chiffre de la tuile, avec les montants de la projection du serveur : la dernière
+                    // ligne est la somme des autres. Sans elle (pas encore arrivée) : les opérations prévues seules.
+                    rows: orgMonthRows || [
                         { label: t('cockpit_projection_sim_row', 'Prévision, dépenses courantes estimées comprises'), value: projValue, valueClass: projColorClass },
                         { label: t('cockpit_sheet_balance_reconciled', 'Solde actuel pointé'), value: formatCurrency(proj.baseBalance) },
                         { label: t('cockpit_sheet_income_upcoming', 'Recettes à venir'), value: `+${formatCurrency(proj.incomingSum)}`, valueClass: 'text-green' },
@@ -867,7 +889,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                             { label: t('cockpit_sheet_net_after_recurring', 'Net prévisionnel après récurrences'), value: formatCurrency(netProjAmount), valueClass: 'text-main' }
                         ] : [])
                     ],
-                    text: proj.tooltipText + (stats.overdraft_warning && stats.overdraft_warning.covered_by_income ? `\n\n${window.i18n.tp('overview_projection_dip_note', { amount: formatCurrency(stats.overdraft_warning.projected_balance), date: window.formatDate(stats.overdraft_warning.date), income: formatCurrency(stats.overdraft_warning.planned_income_before_risk || stats.overdraft_warning.planned_income_total || 0) })}` : '')
+                    text: (orgMonthRows ? t('cockpit_org_projection_detail_text') : proj.tooltipText) + (stats.overdraft_warning && stats.overdraft_warning.covered_by_income ? `\n\n${window.i18n.tp('overview_projection_dip_note', { amount: formatCurrency(stats.overdraft_warning.projected_balance), date: window.formatDate(stats.overdraft_warning.date), income: formatCurrency(stats.overdraft_warning.planned_income_before_risk || stats.overdraft_warning.planned_income_total || 0) })}` : '')
                         + (provisionalTip ? `\n\n${provisionalTip}` : '')
                 }
             };
@@ -879,7 +901,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     title: t('cockpit_rav_label', 'Reste à vivre'),
                     value: formatCurrency(ravAmount),
                     valueClass: ravAmount < 0 ? 'text-red' : 'text-green',
-                    badge: (orgPlannedIncome > 0) ? `${ravPercent}% (${plannedPercent}% avec rentrées)` : `${ravPercent}%`,
+                    badge: (orgPlannedIncome > 0) ? `${ravPercent}% (${plannedPercent}% ${t('cockpit_rav_with_income', 'avec rentrées')})` : `${ravPercent}%`,
                     badgeClass: ravColorClass,
                     subtitle: ravDetailText,
                     rows: [
@@ -980,6 +1002,8 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             orgGrossBalance: typeof orgGrossBalance !== 'undefined' ? orgGrossBalance : 0,
             orgAvailableTreasury: typeof orgAvailableTreasury !== 'undefined' ? orgAvailableTreasury : 0,
             orgBudgetTarget: typeof orgBudgetTarget !== 'undefined' ? orgBudgetTarget : 0,
+            // Aucune enveloppe mensuelle dans le budget engagé : il se lit sur l'exercice (courbe et plafond de la fiche)
+            orgBudgetYearScope: isOrgMode && orgBudgetTarget > 0 && !((stats.budget_summary?.monthly?.target || 0) > 0) ? 1 : 0,
             orgBudgetSpent: typeof orgBudgetSpent !== 'undefined' ? orgBudgetSpent : 0
         };
 
@@ -1040,6 +1064,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         const monthLabel = nm.month_label || t('cockpit_forecast_next_month_title', 'Mois prochain');
         // Mode personnel : la prochaine période de paie (ses dates en badge) ; mode organisation : le mois prochain
         const byPeriod = !isOrgMode && !!nm.period_start;
+        const endBalLabel = byPeriod ? t('cockpit_forecast_period_end_balance', 'Solde estimé en fin de période') : t('cockpit_forecast_next_month_end_balance', 'Solde fin de mois estimé');
         const shortDay = (iso?:string) => new Date(`${iso}T12:00:00`).toLocaleDateString(window.i18n?.lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'short' });
         const forecastTitleKey = byPeriod ? 'cockpit_forecast_next_period_title' : 'cockpit_forecast_next_month_title';
         const forecastTitle = byPeriod ? t('cockpit_forecast_next_period_title', 'Cap sur la prochaine période') : t('cockpit_forecast_next_month_title', 'Cap sur le mois prochain');
@@ -1116,7 +1141,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 { label: t('cockpit_forecast_sheet_ref_month', 'Mois de projection'), value: monthLabel },
                 { label: isOrgMode ? t('cockpit_org_forecast_income', 'Subventions & cotisations attendues') : t('cockpit_forecast_next_month_income', 'Recettes et salaires prévus'), value: `+${formatCurrency(incomeVal)}`, valueClass: 'text-green' },
                 ...(startBalVal !== null ? [
-                    { label: t('cockpit_forecast_sheet_start_balance', 'Solde estimé début de mois'), value: formatCurrency(startBalVal) }
+                    { label: byPeriod ? t('cockpit_forecast_period_start_balance', 'Solde estimé en début de période') : t('cockpit_forecast_sheet_start_balance', 'Solde estimé début de mois'), value: formatCurrency(startBalVal) }
                 ] : []),
                 { label: t('cockpit_forecast_sheet_coverage_pct', 'Couverture des dépenses du mois'), value: `${coveragePct}%`, valueClass: coveragePct >= 100 ? 'text-green' : 'text-orange' }
             ],
@@ -1191,7 +1216,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 { label: isOrgMode ? t('cockpit_org_forecast_var', 'Dépenses courantes') : t('cockpit_forecast_next_month_variable', 'Dépenses variables'), value: neg(varVal), valueClass: 'text-red' },
                 { label: isOrgMode ? t('cockpit_org_forecast_net_result', 'Résultat net estimé') : t('cockpit_forecast_next_month_remaining', 'Marge nette estimée'), value: `${netVal >= 0 ? '+' : ''}${formatCurrency(netVal)}`, valueClass: netVal >= 0 ? 'text-green' : 'text-red' },
                 ...(endBalVal !== null ? [
-                    { label: t('cockpit_forecast_next_month_end_balance', 'Solde fin de mois estimé'), value: formatCurrency(endBalVal), valueClass: endBalVal >= 0 ? 'text-main' : 'text-red' }
+                    { label: endBalLabel, value: formatCurrency(endBalVal), valueClass: endBalVal >= 0 ? 'text-main' : 'text-red' }
                 ] : []),
                 ...(optimisticEnd !== null && pessimisticEnd !== null ? [
                     { label: t('cockpit_forecast_sheet_confidence_range', 'Fourchette réaliste (min / max)'), value: `${formatCurrency(pessimisticEnd)} → ${formatCurrency(optimisticEnd)}` }
@@ -1215,7 +1240,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             {key:'variable', icon:'🛒', label:varLabel, hint:varHint, tooltip:varTooltip, value:neg(varVal), color:'text-main'},
             {key:'remaining', icon:'💰', label:netLabel, hint:netHint, tooltip:netTooltip, value:(netVal >= 0 ? '+' : '') + formatCurrency(netVal),
                 color:netVal >= 0 ? 'text-green' : 'text-red',
-                balance:endBalVal !== null ? {label:t('cockpit_forecast_next_month_end_balance','Solde fin de mois estimé'), value:formatCurrency(endBalVal)} : undefined},
+                balance:endBalVal !== null ? {label:endBalLabel, short:t('cockpit_forecast_end_balance_short', 'solde final'), value:formatCurrency(endBalVal)} : undefined},
         ], key => this.showCockpitTileInfo('next_month_' + key));
     },
 });

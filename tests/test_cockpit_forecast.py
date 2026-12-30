@@ -294,3 +294,6 @@ def test_org_mode_has_no_pay_cycle_and_always_an_end_balance(monkeypatch):
     db.close()
     assert cycle["cycle_type"] == "calendar" and cycle["next_pay_date"] is None
     assert isinstance(cycle["end_of_cycle_balance"], float)
+    # La fiche « Fin de mois » part du solde du jour et détaille ce chiffre : ses montants s'additionnent
+    assert cycle["end_of_cycle_balance"] == pytest.approx(
+        cycle["initial_balance"] + cycle["projected_income"] - cycle["fixed_charges"] - cycle["variable_allocated"], abs=0.011)

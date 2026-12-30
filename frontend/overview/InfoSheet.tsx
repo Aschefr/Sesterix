@@ -8,18 +8,20 @@ import type {Tile} from './cockpitTiles';
 import type {Chart as ChartInstance} from 'chart.js';
 import type {SheetChart} from './sheetCharts';
 declare const Chart: typeof ChartInstance;
-interface Sheet {tile:Tile; chart(period:string, context:CanvasRenderingContext2D):SheetChart | undefined}
-export const infoSheet=createRef<{show(sheet:Sheet):void;close():void}>();
+interface Sheet {tile:Tile; period?:string; chart(period:string, context:CanvasRenderingContext2D):SheetChart | undefined}
+export const infoSheet=createRef<{show(sheet:Sheet):void;close():void;refresh():void}>();
 
 export function InfoSheet({t}:{t(key:string):string}) {
     const [period,setPeriod]=useState('current');
     const [model,setModel]=useState<SheetChart>();
+    // Redessine la courbe quand des opérations plus anciennes arrivent après l'ouverture
+    const [stamp,setStamp]=useState(0);
     const canvas=useRef<HTMLCanvasElement>(null);
     const [sheet,setSheet]=useState<Sheet>();
     const [shown,setShown]=useState(false);
     const [active,setActive]=useState(false);
     const close=()=>{setShown(false);setActive(false);};
-    useImperativeHandle(infoSheet,()=>({show(next){setPeriod("current");setSheet(next);setShown(true);},close}),[]);
+    useImperativeHandle(infoSheet,()=>({show(next){setPeriod(next.period || 'current');setSheet(next);setShown(true);},close,refresh(){setStamp(n=>n+1);}}),[]);
     useLayoutEffect(()=>{
         if (!sheet || !shown) return;
 
@@ -29,7 +31,7 @@ export function InfoSheet({t}:{t(key:string):string}) {
     useLayoutEffect(() => {
         const context = canvas.current?.getContext('2d');
         setModel(shown && sheet && context ? sheet.chart(period,context) : undefined);
-    },[sheet,shown,period]);
+    },[sheet,shown,period,stamp]);
     useLayoutEffect(() => {
         if (!shown || !model || !canvas.current || typeof Chart === 'undefined') return;
         const chart = new Chart(canvas.current,model.config);

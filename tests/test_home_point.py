@@ -240,6 +240,27 @@ def test_ai_off_without_model(db):
     assert AI.stored(db, _facts(), "fr")["state"] == "off"
 
 
+def test_live_per_day_written_to_the_euro_follows_the_tile():
+    """Sous 100, l'IA arrondit parfois le « par jour » à l'euro : il suit aussi la tuile, sans toucher un autre montant égal."""
+    written = {"rav": 812.30, "per_day": 27.08}
+    now = _facts(rav={**_facts()["rav"], "amount": 902.30, "per_day": 30.08})
+    text = "Le reste à vivre est de 812 € jusqu'à la prochaine paie, soit 27 € par jour. L'abonnement passe de 27 € à 15 €."
+    rav, day = T.money(902.30, "fr"), T.money(30.08, "fr", cents=False)
+    assert AI.live_figures(text, written, now, "fr") == (
+        f"Le reste à vivre est de {rav} jusqu'à la prochaine paie, soit {day} par jour. L'abonnement passe de 27 € à 15 €.")
+    assert AI.live_figures("Money left: €812, €27 a day. A €27 plan.", written, now, "en") == "Money left: €902, €30 a day. A €27 plan."
+    # Même arrondi qu'avant : rien ne bouge
+    close = _facts(rav={**_facts()["rav"], "amount": 812.30, "per_day": 27.4})
+    assert AI.live_figures("Soit 27 € par jour.", written, close, "fr") == "Soit 27 € par jour."
+    # À ,50 pile, l'IA a pu écrire l'un ou l'autre des deux entiers voisins
+    half = {"rav": 812.30, "per_day": 26.50}
+    assert AI.live_figures("Soit 27 € par jour.", half, now, "fr") == f"Soit {day} par jour."
+    assert AI.live_figures("Soit 26 € par jour.", half, now, "fr") == f"Soit {day} par jour."
+    # Rien n'a bougé depuis la rédaction : le texte reste tel quel, quel que soit l'arrondi choisi par l'IA
+    still = _facts(rav={**_facts()["rav"], "amount": 812.30, "per_day": 26.50})
+    assert AI.live_figures("Soit 27 € par jour.", half, still, "fr") == "Soit 27 € par jour."
+
+
 def test_live_figures_follow_the_tile():
     # Paragraphe écrit avec 1 248,34 € (43,05 € par jour) ; depuis, une dépense de 12,80 €
     written = {"rav": 1248.34, "per_day": 43.05}

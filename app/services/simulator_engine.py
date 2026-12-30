@@ -1703,6 +1703,17 @@ def as_pay_period(row: Dict[str, Any], opening_pay: float) -> Dict[str, Any]:
     return out
 
 
+def next_period_shift(next_period: Optional[Dict[str, Any]], cycle_detail: Optional[Dict[str, Any]]) -> float:
+    """Ce qu'il faut ajouter aux soldes de la prochaine période de paie pour qu'elle s'ouvre sur le solde où finit la
+    période en cours (tuile « Fin de cycle », `cycle_detail`), et non sur la fin de mois du simulateur, qui a déjà
+    dépensé les jours entre la paie et la fin du mois. 0 quand elle ne suit pas la période en cours."""
+    if not cycle_detail or not next_period or next_period.get("start_balance_baseline") is None:
+        return 0.0
+    if next_period["start"] != (date.fromisoformat(cycle_detail["end_date"]) + timedelta(days=1)).isoformat():
+        return 0.0
+    return round(cycle_detail["end_balance"] - next_period["start_balance_baseline"], 2)
+
+
 def opens_previous_month(nxt: Optional[Dict[str, Any]], monthly_data: list) -> bool:
     """La prochaine période de paie commence dans le mois calendaire qui précède celui qui la porte (paie en fin de mois)."""
     return bool(nxt) and 0 < nxt["index"] < len(monthly_data) and nxt["start"][:7] != monthly_data[nxt["index"]].get("month")
@@ -1972,6 +1983,11 @@ def get_cockpit_forecast_summary(
         "period_start": next_period["start"] if next_period else None,
         "period_end": next_period["end"] if next_period else None,
     }
+    # La prochaine période s'ouvre sur le solde où finit la période en cours (tuile « Fin de cycle ») : ses soldes suivent
+    shift = next_period_shift(next_period, cycle_detail)
+    for key in ("start_balance", "projected_end_balance", "optimistic_end_balance", "pessimistic_end_balance"):
+        if shift and next_month_summary.get(key) is not None:
+            next_month_summary[key] = round(next_month_summary[key] + shift, 2)
 
     return {
         "next_month": next_month_summary,

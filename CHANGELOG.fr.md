@@ -5,6 +5,9 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 ## [Unreleased]
 
 - Cockpit : la tuile « Fin de cycle », la courbe « Évolution de la période » et le repère de rythme donnent maintenant le même solde de fin de période, arrêté la veille de la paie. Avant, la tuile comptait aussi les jours après la paie jusqu'à la fin du mois, la courbe oubliait certains achats passés payés en plusieurs fois, et le repère pouvait annoncer une fin au-dessus de 0 € sous une courbe négative. La fenêtre de la tuile détaille ce solde ligne par ligne, jusqu'au chiffre annoncé, et la prévision de la courbe suit encore ce qui est saisi le jour de son enregistrement
+- Cockpit : dans « Le point », un montant par jour écrit à l'euro par l'IA suit maintenant la tuile ; la tuile du reste à vivre donne aussi son pourcentage avec les rentrées prévues ; et « Cap sur la prochaine période » part du solde de fin de cycle, avec son solde final nommé comme tel. La fenêtre du reste à vivre trace aussi en pointillés un rythme régulier jusqu'à la paie, à comparer à la courbe réelle.
+- Mode organisation : la réserve en mois se calcule sur la moyenne des dépenses des derniers mois, et non plus sur celles du mois en cours (elle paraissait trop longue en début de mois) ; la fenêtre « Fin de mois » détaille maintenant le solde de sa tuile, ligne par ligne, avec la même courbe
+- Cockpit : les courbes des fenêtres de détail sur « 3 mois », « Trimestre » et « Exercice », et les barres des quatre mois passés, ne remontaient qu'aux 60 derniers jours ; elles couvrent maintenant toute leur durée. En mode organisation, la fenêtre « Budget engagé » s'ouvre sur l'exercice, et le plafond n'est tracé que face au cumul de la même durée
 
 ## [1.23.8] - 2026-12-30
 

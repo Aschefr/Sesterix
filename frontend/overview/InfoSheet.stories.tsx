@@ -36,3 +36,33 @@ export const NavigationAndDismissal:StoryObj<typeof InfoSheet> = {
         } finally { host.Chart=original; }
     },
 };
+
+// Une fiche peut s'ouvrir sur une autre durée que la période en cours, et se redessine quand des opérations plus
+// anciennes arrivent après son ouverture
+export const OpeningPeriodAndRefresh:StoryObj<typeof InfoSheet> = {
+    play:async ({canvasElement})=>{
+        const host = window as Window & {Chart?:unknown};
+        const original = host.Chart;
+        host.Chart = class { destroy(){} };
+        let history = 'sans historique';
+        const chart = (period:string):SheetChart => ({
+            title:`${period} ${history}`, periods:[{key:'current',label:'Ce mois'}, {key:'year',label:'Exercice'}],
+            config:{type:'line',data:{labels:['01'],datasets:[{data:[102.17]}]}},
+        });
+        const tile={icon:'📊',title:'Budget',value:'102,17 €',valueClass:'',rows:[]};
+        const page=within(canvasElement.ownerDocument.body);
+        try {
+            infoSheet.current?.show({tile,period:'year',chart});
+            await waitFor(() => expect(page.getByText('year sans historique')).toBeVisible(), {timeout:5000});
+            await expect(page.getByRole('button',{name:'Exercice'})).toHaveAttribute('aria-pressed','true');
+            history = 'avec historique';
+            infoSheet.current?.refresh();
+            await waitFor(() => expect(page.getByText('year avec historique')).toBeVisible());
+            infoSheet.current?.close();
+            // Sans durée demandée : la période en cours, comme avant
+            infoSheet.current?.show({tile,chart});
+            await waitFor(() => expect(page.getByText('current avec historique')).toBeVisible());
+            infoSheet.current?.close();
+        } finally { host.Chart=original; }
+    },
+};

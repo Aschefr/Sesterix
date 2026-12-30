@@ -114,3 +114,23 @@ def test_cockpit_css_badges():
     assert ".badge-info" in content
     assert ".badge-danger" in content
     assert ".badge-warning" in content
+
+
+def test_cockpit_reads_only_the_averages_the_server_sends():
+    """La réserve en mois lisait une moyenne « var » que le serveur n'envoie pas (elle s'appelle « variable ») : elle
+    retombait sur les dépenses du mois en cours. Chaque moyenne lue par le Cockpit doit exister dans la réponse."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.database import Base
+    from app.services.finance_engine import calculate_rhythm_averages
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(bind=engine)()
+    try:
+        sent = set(calculate_rhythm_averages(db=db)) | {"_serverComputed"}
+    finally:
+        db.close()
+    read = set()
+    for path in Path("frontend/overview").glob("*.ts*"):
+        read |= set(re.findall(r"_cachedMonthlyAverages\??\.(\w+)", path.read_text(encoding="utf-8")))
+    assert read and read <= sent, f"moyennes lues mais jamais envoyées : {sorted(read - sent)}"

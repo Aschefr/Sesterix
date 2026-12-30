@@ -712,3 +712,18 @@ def test_first_day_follows_a_corrected_period_end(db):
     db.commit()
 
     assert get_forecast_tracking(db)["period_end"] == res["period_end"] == real_end.isoformat()
+
+
+def test_next_period_starts_where_the_current_one_ends(db):
+    """« Cap sur la prochaine période » part du solde de la tuile « Fin de cycle », et sa fenêtre s'additionne."""
+    _paid_life(db)
+    summary = get_cockpit_forecast_summary(db)
+    cycle, nxt = summary["cycle_forecast"], summary["next_month"]
+    if not cycle["detail"] or not nxt.get("period_start"):
+        pytest.skip("pas de période de paie connue")
+    if nxt["period_start"] != (date.fromisoformat(cycle["detail"]["end_date"]) + timedelta(days=1)).isoformat():
+        pytest.skip("la prochaine période ne suit pas la période en cours (paie attendue aujourd'hui)")
+
+    assert nxt["start_balance"] == cycle["end_of_cycle_balance"]
+    assert nxt["projected_end_balance"] == pytest.approx(nxt["start_balance"] + nxt["projected_net"], abs=0.01)
+    assert nxt["pessimistic_end_balance"] <= nxt["projected_end_balance"] <= nxt["optimistic_end_balance"]

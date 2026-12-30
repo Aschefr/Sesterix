@@ -174,6 +174,16 @@ def live_figures(text: str, written: dict, f: dict, lang: str) -> str:
         if old is None or new is None or T.money(abs(old), lang, cur) == T.money(abs(new), lang, cur):
             continue
         text = re.sub(_amount_pattern(old, sym, cur.upper()), lambda m: T.money(abs(new), lang, cur), text)
+    # Sous 100, l'IA arrondit parfois le « par jour » à l'euro (« soit 32 € par jour ») : remplacé lui aussi, mais
+    # seulement devant « par jour », pour ne pas toucher un autre montant égal
+    old, new = written.get("per_day"), now["per_day"]
+    if old is not None and new is not None and round(abs(old), 2) != round(abs(new), 2):
+        # Arrondi au demi supérieur, comme la tuile. À ,50 pile, l'IA a pu écrire l'un ou l'autre des deux entiers voisins
+        target = int(abs(new) + 0.5)
+        for whole in sorted({round(abs(old)), int(abs(old) + 0.5)} - {target}):
+            pattern = _amount_pattern(whole, sym, cur.upper())
+            text = re.sub(rf"{pattern}(?=[\s\u00a0\u202f]?(?:par jour|per day|a day|/ ?(?:jour|day|j\b)))",
+                          lambda m: T.money(target, lang, cur, cents=False), text)
     return text
 
 

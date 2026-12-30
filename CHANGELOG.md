@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 - Cockpit: the "End of cycle" tile, the "Period trend" curve and the pace guide now give the same balance for the end of the period, on the day before the pay. Before, the tile also counted the days after the pay up to the end of the month, the curve left out some past instalment purchases, and the guide could announce an end above €0 under a negative curve. The tile's window now details this balance line by line, down to the announced figure, and the curve's forecast still follows what is entered on the day it is recorded
+- Cockpit: in "Le point", a per-day amount the AI wrote to the euro now follows the tile; the money-left tile also gives its percentage with planned income; and "Next Period Outlook" starts from the end-of-cycle balance, with its closing balance named as such. The money-left window also draws an even pace down to payday as a dotted line, to compare with the real curve.
+- Organisation mode: the runway in months is now computed from the average spending of the last months, no longer from the current month's alone (it looked too long early in the month); the "End of month" window now details its tile's balance line by line, with the same curve
+- Cockpit: the detail-window curves over "3 months", "Quarter" and "Fiscal year", and the bars of the four past months, only went back 60 days; they now cover their whole span. In organisation mode, the "Budget committed" window opens on the fiscal year, and the ceiling is only drawn against the total of the same span
 
 ## [1.23.8] - 2026-12-30
 

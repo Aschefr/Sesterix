@@ -39,10 +39,12 @@ export const InspectGauge: StoryObj = {
             planned:50,variant:'planned-purple',plannedTitle:'Prévues',privateDetail:true};
         const cadence = {...ring,label:'Cadence',angle:45,labels:{avg:'6m',zero:'0m',max:'12m'},unit:' €',center:'Jour',status:'OK',
             statusClass:'',cycle:'Décembre',privateCycle:true};
-        return <GaugeCards rav={{...ring,label:'Disponible'}} expenses={ring}
+        return <GaugeCards rav={{...ring,label:'Disponible',withIncome:'avec rentrées'}} expenses={ring}
             cadence={cadence} open={openGauge} installments={openInstallments}/>;
     },
-    play: async ({canvas,userEvent}) => {
+    play: async ({canvas,canvasElement,userEvent}) => {
+        // Le pied de la tuile dit les deux niveaux de la barre : sans, puis avec les rentrées prévues
+        await expect(canvasElement.querySelector('.sx-hero-foot')).toHaveTextContent(/25\s?% \(50\s?% avec rentrées\)/);
         const ring=canvas.getByRole('button',{name:'Dépenses'});
         await userEvent.click(ring);
         ring.focus();

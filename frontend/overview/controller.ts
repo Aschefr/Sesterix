@@ -31,6 +31,9 @@ export const overview = controllerMethods<{}>()({
     _stats: null as Stats | null,
     _accounts: [] as Account[],
     _transactions: [] as LedgerTransaction[],
+    // Opérations plus anciennes que la fenêtre du Cockpit (60 jours), pour les courbes longues des fiches
+    _chartHistory: [] as LedgerTransaction[],
+    _chartHistoryReq: null as Promise<void> | null,
     _accountsMap: {} as Record<number, Account>,
     ...cockpitAutopilot,
     _apIsPopoverOpen: false,
@@ -192,6 +195,12 @@ export const overview = controllerMethods<{}>()({
             this._stats = stats;
             this._accounts = accounts || [];
             this._transactions = transactions || [];
+            // Les données ont changé : l'historique des courbes est à reprendre, tout de suite s'il servait déjà
+            // (une fiche peut être ouverte, ou une demande partie pendant ce chargement)
+            const historyInUse = !!this._chartHistoryReq;
+            this._chartHistory = [];
+            this._chartHistoryReq = null;
+            if (historyInUse) this._loadChartHistory();
             this._accountsMap = {};
             this._accounts.forEach(a => { this._accountsMap[a.id] = a; });
 
@@ -348,10 +357,41 @@ export const overview = controllerMethods<{}>()({
 
     _openInfoSheet(data: Tile, tileKey: string) {
         this._currentSheetTileKey = tileKey;
+        const isOrgMode = window.app?.config?.enable_org_mode === 'true' || window.app?.config?.enable_org_mode === true;
+        const yearScope = (this as {_cockpitGaugeContext?: Record<string,unknown>})._cockpitGaugeContext?.orgBudgetYearScope;
         infoSheet.current?.show({
             tile:data,
+            // « Budget engagé » sans enveloppe mensuelle parle de l'exercice : sa courbe s'ouvre sur l'exercice
+            period: isOrgMode && tileKey === 'expenses' && yearScope ? 'year' : undefined,
             chart:(period, context) => this.sheetChart(tileKey, period, context),
         });
+        this._loadChartHistory();
+    },
+
+    // Le Cockpit ne charge que les 60 derniers jours d'opérations pointées. Les courbes des fiches remontent plus loin
+    // (3 mois, trimestre, exercice, 4 mois de barres) : le reste arrive à la première fiche ouverte, puis elle se redessine.
+    _loadChartHistory() {
+        if (this._chartHistoryReq) return;
+        const isOrgMode = window.app?.config?.enable_org_mode === 'true' || window.app?.config?.enable_org_mode === true;
+        const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const today = new Date();
+        const fourMonths = new Date(today.getFullYear(), today.getMonth() - 4, 1);
+        const yearStart = new Date(today.getFullYear(), 0, 1);
+        const from = isOrgMode && yearStart < fourMonths ? yearStart : fourMonths;
+        // Quelques jours de recouvrement avec la fenêtre du Cockpit : les doublons sont écartés par leur numéro
+        const to = new Date(today.getTime() - 55 * 86400000);
+        const req: Promise<void> = API.get<LedgerTransaction[]>(`/api/transactions/?date_from=${iso(from)}&date_to=${iso(to)}&limit=20000`, { silent: true })
+            .then(rows => {
+                if (this._chartHistoryReq !== req) return;
+                const known = new Set(this._transactions.map(tx => tx.id));
+                this._chartHistory = (rows || []).filter(tx => !known.has(tx.id));
+                infoSheet.current?.refresh();
+            })
+            .catch(err => {
+                console.warn('[OverviewView] Erreur chargement historique des courbes', err);
+                if (this._chartHistoryReq === req) this._chartHistoryReq = null;
+            });
+        this._chartHistoryReq = req;
     },
 
     closeInfoSheet() {

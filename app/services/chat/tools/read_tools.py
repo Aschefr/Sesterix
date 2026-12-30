@@ -944,7 +944,10 @@ def forecast_balances_history_tool(db: Session, days: int = 30) -> dict:
                      "previous month to the day before its own pay, so it counts the previous month's pay and its end "
                      "balance is the one just before its own pay. The first month is the rest of the current pay period. "
                      if fc.get("pay_cycle_months") else "The first month is the rest of the current month. ") +
-                 "Income = expected pay + planned incomes (entered or recurring) + usual other receipts.",
+                 "Income = expected pay + planned incomes (entered or recurring) + usual other receipts." + (
+                     " next_pay_period opens on the Cockpit's end-of-cycle balance (its day-by-day forecast): its "
+                     "balances can differ from the same month in the monthly breakdown; for the next pay period, "
+                     "quote next_pay_period." if nxt and nxt.get("start") else ""),
         "forecast_days": days,
         "horizon_months": months,
         "starting_balance_euros": fc["initial_balance"],
