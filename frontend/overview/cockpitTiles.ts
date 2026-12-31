@@ -3,6 +3,7 @@ import {mountCompactCards,type CompactCard,type CardBadge} from './CompactCards'
 import type {WidgetStatus} from './cockpitAutopilot';
 import {mountForecastCards, mountForecastLoading} from './ForecastCards';
 import {controllerMethods} from '../controllerMethods';
+import {orgBudgetTotals} from './cockpitFinances';
 import type {cockpitFinances, CockpitStats, MonthlyAverages} from './cockpitFinances';
 import {mountGaugeCards,type GaugeNote,type InstallmentLink} from './GaugeCards';
 import type {LedgerTransaction} from '../transactions/TransactionRow';
@@ -374,19 +375,9 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         let expensesDetailText = '';
         let expensesSubText = '';
 
-        let orgBudgetTarget = 0;
-        let orgBudgetSpent = 0;
+        const {target: orgBudgetTarget, spent: orgBudgetSpent} = isOrgMode ? orgBudgetTotals(stats.budget_summary) : {target: 0, spent: 0};
 
         if (isOrgMode) {
-            if (stats.budget_summary) {
-                for (const pData of Object.values(stats.budget_summary)) {
-                    if (pData && pData.target > 0) {
-                        orgBudgetTarget += pData.target;
-                        orgBudgetSpent += (pData.reconciled_expenses || pData.expenses || 0);
-                    }
-                }
-            }
-
             if (orgBudgetTarget > 0) {
                 expensesLabel = t('cockpit_org_budget_exec_label', 'Budget engagé');
                 expensesAmount = orgBudgetSpent;

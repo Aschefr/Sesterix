@@ -1,6 +1,7 @@
 import type {Meta,StoryObj} from '@storybook/react-vite';
 import {expect,fn,waitFor,within} from 'storybook/test';
 import {InfoSheet,infoSheet} from './InfoSheet';
+import {orgBudgetTotals} from './cockpitFinances';
 import {sheetCharts} from './sheetCharts';
 import type {SheetChart} from './sheetCharts';
 import fr from '../../static/i18n/fr.json';
@@ -103,5 +104,18 @@ export const BudgetCurveEndsOnTheTile:StoryObj<typeof InfoSheet> = {
             const paid = draw('current')[0].data.filter((v):v is number => v !== null);
             await expect(paid[paid.length-1]).toBe(999);
         } finally { host.app = original; }
+    },
+};
+
+// La tuile « Budget engagé » additionne le dépensé à date des groupes dotés. Un groupe sans dépense mais avec des
+// opérations prévues compte 0 : le prévu n'est pas engagé, et la courbe (budget_execution) ne le compte pas non plus
+export const BudgetTileCountsWhatIsSpent:StoryObj<typeof InfoSheet> = {
+    play:async ()=>{
+        await expect(orgBudgetTotals({
+            yearly:{target:5000,reconciled_expenses:500,expenses:500},
+            monthly:{target:1000,reconciled_expenses:0,expenses:200},
+            custom:{target:0,reconciled_expenses:40,expenses:40},
+        })).toEqual({target:6000,spent:500});
+        await expect(orgBudgetTotals(undefined)).toEqual({target:0,spent:0});
     },
 };

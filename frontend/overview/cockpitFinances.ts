@@ -2,6 +2,19 @@ import {controllerMethods} from '../controllerMethods';
 import type {LedgerTransaction} from '../transactions/TransactionRow';
 import {lastDayBeforePay} from '../transactions/ledgerPayPeriod';
 
+// Mode organisation : ce que la tuile « Budget engagé » additionne, sur les groupes d'enveloppes dotés d'un montant :
+// le dépensé à date (reconciled_expenses), jamais le prévu (expenses le contient), même quand rien n'est encore dépensé
+export function orgBudgetTotals(summary?: Record<string, {target: number; reconciled_expenses?: number; expenses?: number} | null>) {
+    let target = 0, spent = 0;
+    for (const group of Object.values(summary || {})) {
+        if (group && group.target > 0) {
+            target += group.target;
+            spent += group.reconciled_expenses ?? group.expenses ?? 0;
+        }
+    }
+    return {target, spent};
+}
+
 export interface CockpitStats {
     // Mode organisation : cumul « Budget engagé » jour par jour, celui que la tuile additionne
     budget_execution?: {date: string; total: number}[] | null;

@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 - Cockpit: the tooltip of the "End of cycle" tile announced another balance than the tile; "Le point" now says whether the actual balance is above or below the forecast, from the day after it is recorded
 - Organisation mode: the curve of the "Budget committed" tile added up every reconciled expense of the account and did not end on the tile's figure. It now follows what the tile counts, each envelope over its own period, whatever the span shown
 - Cockpit: in the weeks after the switch to winter time, the "30 days" and "3 months" curves stopped at the day before; they reach today again
+- Organisation mode: when a group of envelopes had spent nothing yet but had planned operations, the "Budget committed" tile counted the planned amount instead. It now only counts what is spent to date, like its curve
 
 ## [1.23.8] - 2026-12-30
 
