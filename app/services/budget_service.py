@@ -723,6 +723,7 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
                 "is_closed": b.is_closed,
                 "is_locked": bool(b.is_locked) if b.is_locked is not None else False,
                 "envelope_type": "savings",
+                "icon": b.icon or None,
                 "budget_amount": budget_amount,
                 "funded": funded,
                 "withdrawn": withdrawn,

@@ -26,11 +26,15 @@ export const SpendingActions:StoryObj<typeof EnvelopeCard> = {
         // Choisie à la main, elle passe devant le nom ; inconnue, elle laisse la main à la déduction
         await expect(envelopeIcon('Voyages et Cadeaux',[],'gift')).toBe('gift');
         await expect(envelopeIcon('Voyages et Cadeaux',[],'inconnue')).toBe('airplane-tilt');
+        // Tirelire : le cochon quand le nom ne dit rien, sinon la même déduction
+        await expect(envelopeIcon('Enveloppe 3',[],null,'piggy-bank')).toBe('piggy-bank');
+        await expect(envelopeIcon('Vacances au ski',[],null,'piggy-bank')).toBe('airplane-tilt');
     },
 };
 export const ManageSavings:StoryObj<typeof EnvelopeCard> = {
-    args:{card:{...card,savings:true,suggestion:undefined},actions},
-    play:async({canvas,args,userEvent})=>{
+    args:{card:{...card,savings:true,suggestion:undefined,icon:'piggy-bank'},actions},
+    play:async({canvas,canvasElement,args,userEvent})=>{
+        await expect(canvasElement.querySelector('.bv-env-head--ico > .bv-row-ico use')?.getAttribute('href')).toBe('#ni-piggy-bank');
         const [allocate,,remove]=canvas.getAllByRole('button');
         await userEvent.click(allocate);
         await expect(args.actions.showAllocationForm).toHaveBeenCalledWith(17);

@@ -158,3 +158,27 @@ def test_budget_icon_migration_adds_the_column_once():
     assert "icon" in [c["name"] for c in inspect(engine).get_columns("budgets")]
     with engine.connect() as conn:
         assert conn.execute(text("SELECT name, icon FROM budgets")).fetchall() == [("Courses", None)]
+
+
+def test_savings_jar_icon_reaches_the_budgets_page(test_db):
+    """L'icône choisie pour une tirelire arrive jusqu'à la page Budgets, comme celle d'une enveloppe."""
+    from app.services.budget_service import get_budget_status_data
+
+    jar = create_new_budget(BudgetCreate(name="Vélo", monthly_amount=600.0, envelope_type="savings", icon="barbell"), test_db)
+    plain = create_new_budget(BudgetCreate(name="Réserve", monthly_amount=300.0, envelope_type="savings"), test_db)
+
+    def find(node, wanted):
+        if isinstance(node, dict):
+            if node.get("id") == wanted and node.get("envelope_type") == "savings":
+                return node
+            node = list(node.values())
+        if isinstance(node, list):
+            for child in node:
+                found = find(child, wanted)
+                if found:
+                    return found
+        return None
+
+    status = get_budget_status_data(db=test_db)
+    assert find(status, jar["id"])["icon"] == "barbell"
+    assert find(status, plain["id"])["icon"] is None

@@ -141,7 +141,8 @@ function SavingsCard({card,actions}:{card:EnvelopeCardModel;actions:EnvelopeActi
         className={'bv-env' + (card.savings?' bv-env--savings':'') + ' bv-tone-' + card.tone + (card.closed?' bv-env--closed':'') + (card.change?' bv-env--changed':'')}
         onAnimationEnd={event=>{if(event.target===event.currentTarget) event.currentTarget.classList.remove('bv-env--flash');}}
         onClick={open} onKeyDown={event=>{if(event.key==='Enter' && event.currentTarget===event.target) open();}}>
-        <div className="bv-env-head">
+        <div className={'bv-env-head' + (card.icon ? ' bv-env-head--ico' : '')}>
+            {card.icon && <span className="bv-row-ico" aria-hidden="true"><LineIcon name={card.icon} size={17}/></span>}
             <div className="bv-env-name"><strong>{card.name}</strong>
                 {card.locked && <span className="bv-env-lock" title={t('bv_locked',"Verrouillée : pas d'ajustement automatique")}><BudgetIcon name="lock" size={13}/></span>}
                 {card.pinned && <span className="bv-env-lock" title={t('bv_pinned','Épinglée dans la barre latérale')}><BudgetIcon name="pin" size={13}/></span>}

@@ -5,7 +5,7 @@ import type {MonthlyPeriodProps} from './BudgetPeriod';
 import {openPreferences} from './BudgetDialogs';
 import {controllerMethods} from '../controllerMethods';
 import {envelopeTotals, savingsAfterOverflow} from './envelopeTotals';
-import {envelopeIcon} from './envelopeIcon';
+import {envelopeIcon, SAVINGS_ICON} from './envelopeIcon';
 
 export interface Envelope {
     monthly_amount?: number;
@@ -307,7 +307,7 @@ export const budgetRender = controllerMethods<Host>()({
         const pct = goal > 0 ? Math.min((effectiveBalance / goal) * 100, 100) : 0;
         const goalReached = balance >= goal && goal > 0;
         const now = new Date();
-        return {id:b.id,name:b.name,savings:true,closed:b.is_closed,tone:goalReached ? 'near' : 'ok',
+        return {id:b.id,name:b.name,savings:true,closed:b.is_closed,tone:goalReached ? 'near' : 'ok',icon:envelopeIcon(b.name,[],b.icon,SAVINGS_ICON),
             year:now.getFullYear(),month:now.getMonth()+1,pct,plannedPct:0,amount:formatCurrency(effectiveBalance),limit:formatCurrency(goal),
             meta:formatCurrency(funded)+' '+t('budget_savings_funded','versés')+(withdrawn>0 ? ' · '+formatCurrency(withdrawn)+' '+t('budget_savings_withdrawn','retirés') : ''),
             status:goalReached ? t('budget_savings_goal_reached','Objectif atteint') :

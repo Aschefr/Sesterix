@@ -1491,3 +1491,11 @@
 .bv-icon-opt:hover { border-color: var(--accent); color: var(--text-main); }
 .bv-icon-opt[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-subtle); }
 .bv-icon-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ─── Tirelires : l'icône devant le nom, comme sur les lignes d'enveloppes. Le montant passe sous le nom,
+   sinon le nom n'a plus la place de s'écrire entre l'icône, le montant et les trois boutons. ─── */
+.bv-env-head--ico { grid-template-columns: auto minmax(0, 1fr) auto; }
+.bv-env-head > .bv-row-ico { grid-area: auto; grid-column: 1; grid-row: 1 / span 2; align-self: center; width: 32px; height: 32px; margin: 0 2px 0 0; border-radius: 9px; font-size: 15px; }
+.bv-env-head--ico > .bv-env-name { grid-column: 2; grid-row: 1; }
+.bv-env-head--ico > .bv-env-figures { grid-column: 2; grid-row: 2; }
+.bv-env-head--ico > .bv-env-actions { grid-column: 3; grid-row: 1 / span 2; align-self: center; }

@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { containerRoot, renderContainer } from '../containerRoot';
 import { BudgetIcon as Icon } from './BudgetIcon';
 import { LineIcon } from '../layout/LineIcon';
-import { ENVELOPE_ICONS, envelopeIcon } from './envelopeIcon';
+import { ENVELOPE_ICONS, SAVINGS_ICON, envelopeIcon } from './envelopeIcon';
 
 export interface BudgetEditorActions {
     showEditSection(): void;
@@ -117,7 +117,7 @@ function BudgetForm({ t, actions, org, draft, detailId, change, cancel, archive,
                 <div className="bv-seg">{envelopeTypes.map(([value,id,label]) => <label key={id} className="bv-seg-opt"><input type="radio" name="budgetType" id={id} value={value} checked={(draft?.type ?? 'category') === value} onChange={() => change({ type: value }, true)} /><span>{t(label)}</span></label>)}</div>
                 <p id="budgetTypeHint" className="bv-field-hint">{t(typeHints[draft?.type ?? 'category'])}</p></div>
             <label className="bv-field"><span className="bv-field-label">{t('budget_label_name')}</span><input id="newBudgetName" value={draft?.name ?? ''} onChange={e => change({ name: e.target.value })} type="text" className="inline-input" maxLength={80} placeholder={t('bv_form_name_ph')} /></label>
-            {draft && !savings && <IconField key={draft.id ?? 'new'} t={t} draft={draft} auto={envelopeIcon(draft.name, draft.type === 'category' ? actions.selectedCategories : [])} change={change} />}
+            {draft && <IconField key={draft.id ?? 'new'} t={t} draft={draft} auto={envelopeIcon(draft.name, draft.type === 'category' ? actions.selectedCategories : [], null, savings ? SAVINGS_ICON : undefined)} change={change} />}
             <div className="bv-field-row"><label className="bv-field"><span className="bv-field-label" id="budgetAmountLabel">{t(savings ? 'bv_form_goal' : 'bv_detail_limit')}</span>
                 <span className="bv-input-suffix"><input type="number" id="newBudgetAmount" value={draft?.amount ?? ''} onChange={e => change({ amount: e.target.value })} className="inline-input" placeholder="0,00" min="0" step="0.01" inputMode="decimal" /><span aria-hidden="true">€</span></span></label>
                 <label className="bv-field" id="budgetPeriodField" style={{ display: savings ? 'none' : undefined }}><span className="bv-field-label">{t('budget_label_period')}</span><select id="newBudgetPeriod" className="inline-input" value={period} onChange={e => change({ period: e.target.value }, true)}>
