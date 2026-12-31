@@ -65,7 +65,9 @@ function Reconciliation({tx,s}: {tx:LedgerTransaction;s:RowServices}) {
             <span className="recon-date-full">{s.date(tx.reconciliation_date)}</span></InlineRowAction>;
         if (!review && !discrepancy) return date;
         return <div className={'recon-cell-stack'+(review ? ' ledger-review-stack' : '')}>{date}{review
-            ? <button className="recon-btn recon-btn-review ledger-review-small" onClick={e => s.review(tx.id,e)} title={t('autopilot_review_reconciled_tip').replace('{conf}',String(confidence))}><LineIcon name="warning" size={14} /> <span>{t('autopilot_review_reconciled_badge')} ({confidence}%)</span></button>
+            ? <button className="recon-btn recon-btn-review ledger-review-small" onClick={e => s.review(tx.id,e)}
+                title={t('autopilot_review_reconciled_tip').replace('{conf}',String(confidence))+'\n'+t('ledger_reconciled_chip')+' : '+s.date(tx.reconciliation_date)}
+                aria-label={t('autopilot_review_reconciled_badge')+' ('+confidence+'%)'}><LineIcon name="warning" size={14} /> <span>{t('autopilot_review_reconciled_badge')}<span className="recon-pct"> ({confidence}%)</span></span></button>
             : <span className="recon-badge recon-discrepancy" title={t('bank_badge_discrepancy_tooltip')}><LineIcon name="clock" size={14} /> <span>{t('bank_badge_discrepancy')}</span></span>}</div>;
     }
     if (state === 'match_coming' || state === 'match_confirmed') {

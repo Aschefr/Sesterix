@@ -643,6 +643,13 @@ tr.highlight-flash td,
 .ledger-review, .ledger-review-small, .ledger-review-label { background:color-mix(in srgb, var(--warning) 15%, transparent); color:var(--warning); border:1px solid color-mix(in srgb, var(--warning) 35%, transparent); font-weight:700; }
 .ledger-review-small, .ledger-review-label { padding:2px 6px; border-radius:4px; font-size:10px; }
 .ledger-review-label { margin-left:6px; cursor:pointer; display:inline-flex; align-items:center; gap:3px; }
+@media (min-width:1025px) {
+    /* Ordinateur : une ligne « à vérifier » garde la hauteur des autres. La pastille du libellé (avec le score) se fait
+       discrète et tient dans la hauteur du texte ; dans la colonne Rapproché, le bouton tient seul sur une ligne
+       (la date du rapprochement passe dans son infobulle, le score est déjà à côté du libellé). */
+    .ledger-review-label { padding:1px 6px; line-height:16px; vertical-align:middle; border-color:transparent; font-weight:600; }
+    .ledger-review-stack > .recon-date-link, .ledger-review-small .recon-pct { display:none; }
+}
 .ledger-original { font-size:10px; font-weight:500; opacity:.8; color:var(--accent); white-space:nowrap; }
 .ledger-cross { font-size:10px; font-weight:700; padding:2px 5px; border-radius:4px; margin-top:2px; display:inline-block; }
 .ledger-pending { color:var(--warning); background:color-mix(in srgb, var(--warning) 12%, transparent); }
