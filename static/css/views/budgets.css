@@ -1453,8 +1453,8 @@
     .bv-row-extra { grid-column: 2 / -1; }
 }
 
-/* Largeur de lecture : au-delà, l'œil perd la ligne entre le nom et son reste */
-.bv-page { max-width: 1360px; }
+/* Largeur de lecture, centrée comme le Cockpit : au-delà, l'œil perd la ligne entre le nom et son reste */
+.bv-page { max-width: 1360px; margin: 0 auto; }
 /* Surveillance sans rien à signaler : une ligne discrète, pas un bandeau */
 .theme-sx .budget-suggestions-strip.budget-strip-active-monitoring {
     background: none !important; border-color: transparent !important; padding: 0 !important; margin-bottom: 14px !important; min-height: 0;
