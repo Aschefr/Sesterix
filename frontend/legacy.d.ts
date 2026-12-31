@@ -112,7 +112,7 @@ declare global {
         isAndroidApp(): boolean;
         fullUrl(path: string): string;
         withSession(url: string): Promise<string>;
-        setSessionToken(value:string, profileId?:string):void; setProfileId(id:string):void; _getCommonHeaders?():Record<string,string>;
+        setSessionToken(value:string, profileId?:string):void; setProfileId(id:string):void; getProfileId():string; _getCommonHeaders?():Record<string,string>;
         openFile(path:string):Promise<unknown>;
         getBaseUrl():string; setBaseUrl(url:string):void;
         getCfAccessCredentials?():{clientId:string;clientSecret:string};

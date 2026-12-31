@@ -214,13 +214,13 @@ def forecast(db: Session, months: int = 3, today: Optional[date] = None) -> dict
     pay_cycle = bool(nxt) and nxt["start"][:7] != nxt.get("month")
     if pay_cycle:
         data = [se.as_pay_period(m, data[i - 1].get("income_pay") if i else 0.0) for i, m in enumerate(data)]
-    rows = [_row(m) for m in data]
+    # Marge reprise sur les lignes affichées, comme la carte du Cockpit : chaque mois, avec ou sans cycle de paie
+    rows = [se.square_lines(_row(m), "income", "fixed", "variable", "expenses", "net") for m in data]
     base_var = (data[1] if len(data) > 1 else data[0]).get("base_variable_projected", 0.0) if data else 0.0
     return {
         "initial_balance": sim.get("initial_balance", 0.0),
         "pay_cycle_months": pay_cycle,
         "months": rows,
-        # Marge reprise sur les lignes affichées, comme la carte du Cockpit
         "next_period": (se.square_lines({"start": nxt["start"], "end": nxt["end"], **_row(nxt)}, "income", "fixed", "variable", "expenses", "net") if nxt else
                         ({"start": None, "end": None, **rows[1]} if len(rows) > 1 else None)),
         "daily_variable": round(base_var / DAYS_PER_MONTH, 2),

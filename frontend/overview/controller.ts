@@ -76,10 +76,11 @@ export const overview = controllerMethods<{}>()({
     _mainScopeIncomeReq: '',
 
     // Sans cycle de paie, la jauge du reste à vivre se mesure aux revenus moyens. Le reste à vivre étant celui du
-    // compte principal, ce sont ses revenus qu'il faut, même quand un autre compte est affiché : demandés une fois
-    _mainAccountIncome(mainId: string) {
+    // compte principal, ce sont ses revenus qu'il faut, même quand un autre compte est affiché : demandés une fois.
+    // null tant qu'aucune réponse n'est arrivée pour ce profil, cette période et ce compte
+    _mainAccountIncome(mainId: string): number | null {
         const lookback = this._statsLookback || '6m';
-        const key = `${lookback}:${mainId}`;
+        const key = `${API.getProfileId()}:${lookback}:${mainId}`;
         if (this._mainScopeIncomeReq !== key) {
             this._mainScopeIncomeReq = key;
             API.get<MonthlyAverages>(`/api/stats/rhythm?lookback=${lookback}&account_id=${mainId}`).then(data => {
@@ -93,7 +94,7 @@ export const overview = controllerMethods<{}>()({
             });
         }
         // En attendant la réponse d'un rechargement, le dernier chiffre connu reste affiché
-        return this._mainScopeIncome?.key === key ? this._mainScopeIncome.income : 0;
+        return this._mainScopeIncome?.key === key ? this._mainScopeIncome.income : null;
     },
 
     // Une réponse arrivée après un autre changement de compte est ignorée ; sans réponse, la moyenne du compte

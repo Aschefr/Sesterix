@@ -1437,3 +1437,26 @@ def test_a_first_month_started_early_still_counts(db):
 
     assert res["historical_real_fixed_avg"] == pytest.approx(350.0)
     assert _rec(db, COURANT)["unplanned_fixed_avg"] == pytest.approx(350.0)
+
+
+def test_a_late_first_month_keeps_accounts_adding_up_to_the_whole(db):
+    """Historique commencé le 20 sur le compte courant, un autre compte sans opération ce mois-là : le premier mois se
+    juge sur toute la trésorerie, pas compte par compte. Sinon la charge de 100 du second compte valait 100 par mois
+    sur ce compte et 50 dans « tous comptes »."""
+    for offset in (-2, -1):
+        _tx(db, offset, 2000.0, "income", to_acc=COURANT, is_salary=True, category="Salaire", day=27)
+        _tx(db, offset, 700.0, "expense_fixed", from_acc=COURANT, category="Logement", day=28)
+        _tx(db, offset, 300.0, "expense_var", from_acc=COURANT, category="Courses", day=25)
+    _tx(db, -2, 10.0, "expense_var", from_acc=COURANT, category="Courses", day=20)
+    _tx(db, -1, 100.0, "expense_fixed", from_acc=VIDE, category="Telephone", day=5)
+    _tx(db, -1, 60.0, "expense_var", from_acc=VIDE, category="Loisirs", day=6)
+    _tx(db, -1, 90.0, "income", to_acc=VIDE, category="Ventes", day=7)
+    db.commit()
+
+    whole = _rec(db)
+    parts = [_rec(db, acc) for acc in (COURANT, LIVRET, VIDE)]
+
+    for key in ("historical_real_fixed_avg", "unplanned_fixed_avg", "avg_variable_expense", "historical_real_income_avg",
+                "simulated_final_balance"):
+        assert sum(p[key] for p in parts) == pytest.approx(whole[key], abs=0.05), key
+    assert parts[2]["historical_real_fixed_avg"] == pytest.approx(50.0)

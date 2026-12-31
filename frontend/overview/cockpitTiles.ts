@@ -41,7 +41,7 @@ export interface Tile {
     actionBtnText?:string; onActionClick?():void;
 }
 export interface CockpitTileHost {
-    _stats:Stats | null; _selectedAccountId:string; _forecastAccountKey:string | null; _forecastFailedKey:string | null; _simAccountKey():string; _mainAccountIncome(mainId:string):number;
+    _stats:Stats | null; _selectedAccountId:string; _forecastAccountKey:string | null; _forecastFailedKey:string | null; _simAccountKey():string; _mainAccountIncome(mainId:string):number | null;
     _transactions:(LedgerTransaction & {is_coming?:boolean|number|string;csv_id?:string})[];
     _cachedMonthlyAverages:MonthlyAverages;
     _accountsMap:Record<string,{balance:number;name:string;type?:string}>;
@@ -213,6 +213,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         let plannedPercent = 0;
         let ravRef = 0;
         let ravDetailText = '';
+        let ravIncomePending = false;
         let gaugeTooltip = '';
         let plannedTooltip = '';
         let plannedSub:GaugeNote|undefined;
@@ -331,11 +332,14 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             } else {
                 // Le reste à vivre est celui du compte principal : ses revenus, pas ceux du compte affiché ni de tous les comptes
                 const mainShown = !stats.main_account_id || accIdStr === String(stats.main_account_id);
-                const avgIncome = mainShown ? (this._cachedMonthlyAverages?.income || 0) : this._mainAccountIncome(String(stats.main_account_id));
+                const mainIncome = mainShown ? (this._cachedMonthlyAverages?.income || 0) : this._mainAccountIncome(String(stats.main_account_id));
+                // Revenus du compte principal pas encore reçus : ni « 0 % » ni « pas de revenus », le chiffre arrive
+                ravIncomePending = mainIncome === null;
+                const avgIncome = mainIncome || 0;
                 ravRef = avgIncome;
                 ravPercent = avgIncome > 0 ? Math.max(0, Math.min(100, Math.round((rav / avgIncome) * 100))) : 0;
                 plannedPercent = avgIncome > 0 ? Math.max(0, Math.min(100, Math.round((ravWithInc / avgIncome) * 100))) : 0;
-                ravDetailText = avgIncome > 0
+                ravDetailText = ravIncomePending ? '…' : avgIncome > 0
                     ? (tp('cockpit_rav_detail', { income: formatCurrency(avgIncome) }, `sur ${formatCurrency(avgIncome)} de revenus`))
                     : (t('cockpit_no_income_data', 'Pas de données de revenus'));
                 if (plannedInc > 0) {
@@ -355,6 +359,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             if (ravPercent < 20) ravColorClass = 'gauge-red';
             else if (ravPercent < 50) ravColorClass = 'gauge-orange';
             else ravColorClass = 'gauge-green';
+            if (ravIncomePending) ravColorClass = 'gauge-provisional';
 
             // Premier relevé : des charges régulières ne sont pas encore connues, le chiffre est sans doute trop haut
             const tip = this._provisionalTip(stats);

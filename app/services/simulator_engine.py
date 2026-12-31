@@ -126,8 +126,8 @@ RECENT_HISTORY_MONTHS = 4
 
 
 def _elapsed_months(first_activity: Optional[date], window_start: date, window_end: date, seen=None) -> int:
-    """Mois écoulés dans la fenêtre depuis la première opération de la trésorerie. `seen` : dates des opérations dont
-    on fait la moyenne. Quand l'historique commence dans la seconde moitié d'un mois et qu'aucune de ces opérations n'y
+    """Mois écoulés dans la fenêtre depuis la première opération de la trésorerie. `seen` : dates des opérations de
+    ce genre sur toute la trésorerie, jamais celles du seul compte affiché (la somme des comptes redonne le global). Quand l'historique commence dans la seconde moitié d'un mois et qu'aucune de ces opérations n'y
     figure, ce mois n'est pas un mois sans dépense mais un mois pas encore observé : il ne compte pas (un loyer vu une
     fois en cinq semaines d'historique était divisé par deux)."""
     if not first_activity:
@@ -138,11 +138,6 @@ def _elapsed_months(first_activity: Optional[date], window_start: date, window_e
             and not any((d.year, d.month) == (start.year, start.month) for d in seen)):
         months -= 1
     return max(0, months)
-
-
-def _month_starts(by_month: dict) -> list:
-    """Premier jour de chaque mois d'un cumul par (année, mois)."""
-    return [date(year, month, 1) for year, month in by_month]
 
 
 def square_lines(row: dict, income="projected_income", fixed="fixed_charges", variable="variable_expenses",
@@ -230,8 +225,9 @@ def _personal_variable_outlier_ids(txs: list, outlier_sens: int) -> set:
 
 def _variable_expenses_in_window(db: Session, window_start: date, window_end: date, treasury_ids: set, target_ids: set,
                                  outlier_sens: int, org_mode: bool, first_activity: Optional[date]) -> tuple:
-    """Dépenses variables du périmètre sur la fenêtre : (retenues, écartées). Les dépenses exceptionnelles se jugent
-    sur toute la trésorerie, pour que la somme des comptes redonne le global."""
+    """Dépenses variables du périmètre sur la fenêtre : (retenues, écartées, dates des retenues de toute la
+    trésorerie). Les dépenses exceptionnelles se jugent sur toute la trésorerie, pour que la somme des comptes redonne
+    le global."""
     query = db.query(Transaction).filter(
         Transaction.type == "expense_var",
         Transaction.date_operation >= window_start,
@@ -249,7 +245,8 @@ def _variable_expenses_in_window(db: Session, window_start: date, window_end: da
         if org_mode else _personal_variable_outlier_ids(treasury_txs, outlier_sens)
     )
     target_txs = [t for t in treasury_txs if not target_ids or t.from_account_id in target_ids]
-    return [t for t in target_txs if t.id not in excluded_ids], [t for t in target_txs if t.id in excluded_ids]
+    return ([t for t in target_txs if t.id not in excluded_ids], [t for t in target_txs if t.id in excluded_ids],
+            [t.date_operation for t in treasury_txs if t.id not in excluded_ids])
 
 
 def _org_year_totals(db: Session, treasury_ids: set, window_start: date, window_end: date, first_activity: Optional[date], outlier_sens: int) -> tuple:
@@ -338,7 +335,7 @@ def _personal_scenario_bounds(db: Session, treasury_ids: set, window_start: date
         bounds["income_favor"] = max(1.0, previous / last)
 
     def yearly_spending(start, end):
-        kept, _ = _variable_expenses_in_window(db, start, end, treasury_ids, treasury_ids, outlier_sens, False, first_activity)
+        kept, _, _ = _variable_expenses_in_window(db, start, end, treasury_ids, treasury_ids, outlier_sens, False, first_activity)
         return sum(abs(t.amount) for t in kept)
 
     usual_start = _add_months(window_end, -RECOMMENDED_VARIABLE_WINDOW_MONTHS)
@@ -393,7 +390,7 @@ def _unplanned_fixed_expense(db: Session, treasury_ids: set, target_ids: set, wi
     """Charges fixes payées sans récurrence configurée, en moyenne mensuelle sur 6 mois : la projection les connaît
     sinon pas."""
     window_start = _add_months(window_end, -6)
-    charges = [
+    treasury_charges = [
         t for t in db.query(Transaction).filter(
             Transaction.type == "expense_fixed",
             Transaction.date_operation >= window_start,
@@ -401,10 +398,10 @@ def _unplanned_fixed_expense(db: Session, treasury_ids: set, target_ids: set, wi
             Transaction.recurrence_id.is_(None),
             (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
         ).all()
-        if t.from_account_id in target_ids and t.to_account_id not in treasury_ids and t.category not in planned_categories
+        if t.from_account_id in treasury_ids and t.to_account_id not in treasury_ids and t.category not in planned_categories
     ]
-    months = _elapsed_months(first_activity, window_start, window_end, [t.date_operation for t in charges])
-    return sum(abs(t.amount) for t in charges) / max(1, months)
+    months = _elapsed_months(first_activity, window_start, window_end, [t.date_operation for t in treasury_charges])
+    return sum(abs(t.amount) for t in treasury_charges if t.from_account_id in target_ids) / max(1, months)
 
 
 def _monthly_envelope_equivalent(budget) -> float:
@@ -684,7 +681,7 @@ def run_simulation(
             current_month_start,
             -(ORG_VARIABLE_WINDOW_MONTHS if org_mode else RECOMMENDED_VARIABLE_WINDOW_MONTHS if recommended else PERSONAL_VARIABLE_WINDOW_MONTHS)
         )
-        filtered_var_txs, excluded_outlier_txs = _variable_expenses_in_window(
+        filtered_var_txs, excluded_outlier_txs, treasury_var_dates = _variable_expenses_in_window(
             db, variable_window_start, current_month_start, treasury_ids, target_acc_ids, outlier_sens, org_mode, first_activity
         )
         for t in excluded_outlier_txs:
@@ -703,7 +700,7 @@ def run_simulation(
         if var_by_month:
             # Un mois écoulé sans dépense compte dans la moyenne
             variable_expense_history_months = max(
-                len(var_by_month), _elapsed_months(first_activity, variable_window_start, current_month_start, _month_starts(var_by_month))
+                len(var_by_month), _elapsed_months(first_activity, variable_window_start, current_month_start, treasury_var_dates)
             )
             monthly_amounts = list(var_by_month.values()) + [0.0] * (variable_expense_history_months - len(var_by_month))
             avg_variable_expense = sum(monthly_amounts) / len(monthly_amounts)
@@ -721,7 +718,7 @@ def run_simulation(
 
         # ── Saisonnalité sur 12 derniers mois (profil par mois calendaire 1-12 avec filtrage outliers) ──
         # Restreint strictement aux dépenses variables (expense_var), les charges fixes ayant leur propre calendrier
-        filtered_seasonal_txs, _ = _variable_expenses_in_window(
+        filtered_seasonal_txs, _, _ = _variable_expenses_in_window(
             db, twelve_months_ago, current_month_start, treasury_ids, target_acc_ids, outlier_sens, org_mode, first_activity
         )
 
@@ -859,7 +856,7 @@ def run_simulation(
     )
     if recent_history and (is_whole_treasury or income_account_id in target_acc_ids):
         window_start = _add_months(current_month_start, -(RECOMMENDED_VARIABLE_WINDOW_MONTHS if recommended else PERSONAL_VARIABLE_WINDOW_MONTHS))
-        treasury_var_txs, _ = _variable_expenses_in_window(
+        treasury_var_txs, _, _ = _variable_expenses_in_window(
             db, window_start, current_month_start, treasury_ids, treasury_ids, outlier_sens, org_mode, first_activity
         )
         treasury_avg = sum(abs(t.amount) for t in treasury_var_txs) / max(1, _elapsed_months(
@@ -944,6 +941,7 @@ def run_simulation(
                     filtered_inc_txs.append(t)
 
         # Les rentrées exceptionnelles se jugent sur toute la trésorerie, le périmètre vient ensuite
+        treasury_inc_dates = [t.date_operation for t in filtered_inc_txs]
         if target_acc_ids:
             filtered_inc_txs = [t for t in filtered_inc_txs if t.to_account_id in target_acc_ids]
             excluded_inc_outliers = [t for t in excluded_inc_outliers if t.to_account_id in target_acc_ids]
@@ -961,7 +959,7 @@ def run_simulation(
             # Une recette ponctuelle se répartit sur la période, et un mois sans recette au cours d'une année complète
             # reste un mois sans recette
             income_history_months = max(len(inc_by_month), _elapsed_months(
-                first_activity, twelve_months_ago, current_month_start, _month_starts(inc_by_month)))
+                first_activity, twelve_months_ago, current_month_start, treasury_inc_dates))
             historical_real_income_avg = sum(inc_by_month.values()) / income_history_months
             seasonal_inc_by_cal = {}
             for (yr, mo), total_m_inc in inc_by_month.items():
@@ -976,12 +974,13 @@ def run_simulation(
             Transaction.date_operation < current_month_start,
             (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
         )
-        if target_acc_ids:
+        if treasury_ids:
             real_fix_query = real_fix_query.filter(
-                Transaction.from_account_id.in_(target_acc_ids),
+                Transaction.from_account_id.in_(treasury_ids),
                 (Transaction.to_account_id.is_(None) | ~Transaction.to_account_id.in_(treasury_ids))
             )
-        real_fix_txs = real_fix_query.all()
+        treasury_fix_txs = real_fix_query.all()
+        real_fix_txs = [t for t in treasury_fix_txs if not target_acc_ids or t.from_account_id in target_acc_ids]
 
         fix_by_month = {}
         for t in real_fix_txs:
@@ -991,7 +990,7 @@ def run_simulation(
 
         if fix_by_month:
             fixed_history_months = max(len(fix_by_month), _elapsed_months(
-                first_activity, twelve_months_ago, current_month_start, _month_starts(fix_by_month)))
+                first_activity, twelve_months_ago, current_month_start, [t.date_operation for t in treasury_fix_txs]))
             historical_real_fixed_avg = sum(fix_by_month.values()) / fixed_history_months
             seasonal_fix_by_cal = {}
             for (yr, mo), total_m_fix in fix_by_month.items():
