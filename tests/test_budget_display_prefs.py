@@ -76,3 +76,28 @@ def test_totals_can_include_fixed_charges(db):
     data = stats.get_dashboard_stats(db=db)
     assert data["budget_summary"]["monthly"]["target"] == 1100.0
     assert data["budget_display"] == {**data["budget_display"], "show_totals": False, "fixed_excluded": {}}
+
+
+def test_dashboard_sends_the_budget_curve_only_in_organisation_mode(db, monkeypatch):
+    """La courbe « Budget engagé » finit sur ce que la tuile additionne : le dépensé à date des groupes dotés."""
+    _envelope(db, "Sorties", "Sorties", 300.0)
+    _envelope(db, "Sans montant", "Divers", 0.0).period = "yearly"  # groupe sans montant : la tuile l'écarte
+    db.add(Budget(name="Tirelire", monthly_amount=500.0, period="indefinite", envelope_type="savings"))
+    db.commit()
+
+    assert stats.get_dashboard_stats(db=db)["budget_execution"] is None
+
+    monkeypatch.setattr(bs, "is_org_mode", lambda db: True)
+    data = stats.get_dashboard_stats(db=db)
+    tile = sum(g["reconciled_expenses"] for g in data["budget_summary"].values() if g["target"] > 0)
+    assert tile == 40.0
+    assert data["budget_execution"] == [{"date": TODAY.isoformat(), "total": 40.0}]
+
+
+def test_budget_curve_keeps_one_starting_point_before_the_drawn_span():
+    """Seuls les jours tracés servent : ce qui précède tient dans un seul point de départ."""
+    days = {date(2020, 1, 5): 10.0, date(2021, 3, 9): 20.0, date(2024, 2, 1): 5.0, date(2024, 2, 3): 1.5}
+    assert bs.execution_curve([{"daily": days}], since=date(2024, 1, 1)) == [
+        {"date": "2021-03-09", "total": 30.0}, {"date": "2024-02-01", "total": 35.0}, {"date": "2024-02-03", "total": 36.5}]
+    assert bs.execution_curve([{"daily": days}], since=date(2019, 1, 1))[0] == {"date": "2020-01-05", "total": 10.0}
+    assert bs.execution_curve([{"daily": {}}], since=date(2024, 1, 1)) == []

@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 - Forecasts: a yearly, half-yearly or quarterly charge could be counted twice: on its real due date, and again in January when its month was not recorded (or in the recorded month when it was paid in another one). The "End of cycle" tile, the next-period card, the simulator and the assistant now place it in the month it is paid. The forecast balance of a period touching that month was too low by that amount
 - Organisation mode: the "Compliance & Audit" tile never counted a missing receipt; it now counts the reconciled expenses without attachment over the last 60 days, on the chosen account
 - Cockpit: the tooltip of the "End of cycle" tile announced another balance than the tile; "Le point" now says whether the actual balance is above or below the forecast, from the day after it is recorded
+- Organisation mode: the curve of the "Budget committed" tile added up every reconciled expense of the account and did not end on the tile's figure. It now follows what the tile counts, each envelope over its own period, whatever the span shown
+- Cockpit: in the weeks after the switch to winter time, the "30 days" and "3 months" curves stopped at the day before; they reach today again
 
 ## [1.23.8] - 2026-12-30
 

@@ -1,6 +1,7 @@
 import type {Meta,StoryObj} from '@storybook/react-vite';
 import {expect,fn,waitFor,within} from 'storybook/test';
 import {InfoSheet,infoSheet} from './InfoSheet';
+import {sheetCharts} from './sheetCharts';
 import type {SheetChart} from './sheetCharts';
 import fr from '../../static/i18n/fr.json';
 export default {title:'Cockpit/Détail des indicateurs',component:InfoSheet,args:{t:key=>(fr as Record<string,string>)[key] ?? key}} satisfies Meta<typeof InfoSheet>;
@@ -64,5 +65,43 @@ export const OpeningPeriodAndRefresh:StoryObj<typeof InfoSheet> = {
             await waitFor(() => expect(page.getByText('current avec historique')).toBeVisible());
             infoSheet.current?.close();
         } finally { host.Chart=original; }
+    },
+};
+
+// Mode organisation : la courbe « Budget engagé » suit le cumul du serveur, celui que la tuile additionne (chaque
+// enveloppe sur sa propre période), et non toutes les dépenses pointées du compte
+export const BudgetCurveEndsOnTheTile:StoryObj<typeof InfoSheet> = {
+    play:async ()=>{
+        const host = window as Window & {app?:{config?:Record<string,unknown>}};
+        const original = host.app;
+        const iso = (d:Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        const now = new Date();
+        const today = iso(now), longAgo = iso(new Date(now.getFullYear()-1, 5, 15));
+        const controller = {
+            _stats:{budget_execution:[{date:longAgo,total:700},{date:today,total:900}]},
+            // Une dépense pointée hors de toute enveloppe : elle ne fait pas partie du budget engagé
+            _transactions:[{id:1,type:'expense_var',amount:999,date_operation:today,reconciliation_date:today,from_account_id:1}],
+            _chartHistory:[], _selectedAccountId:null, _cockpitGaugeContext:{orgBudgetTarget:7300,orgBudgetYearScope:1},
+            _getTodayISO:() => today,
+        };
+        const draw = (period:string) => (sheetCharts.sheetChart as (this:unknown,tile:string,period:string,ctx:unknown)=>SheetChart|undefined)
+            .call(controller,'expenses',period,document.createElement('canvas').getContext('2d'))!.config.data.datasets as {data:(number|null)[]}[];
+        host.app = {...original, config:{...original?.config, enable_org_mode:'true'}};
+        try {
+            for (const period of ['current','quarter','year','3m']) {
+                const [cumul, ceiling] = draw(period);
+                const drawn = cumul.data.filter((v):v is number => v !== null);
+                // Ce qui a été engagé avant le premier jour tracé est déjà dans le premier point
+                await expect(drawn[0]).toBeGreaterThanOrEqual(700);
+                // Le dernier point est aujourd'hui, quelle que soit la durée tracée
+                await expect(`${period} ${drawn[drawn.length-1]}`).toBe(`${period} 900`);
+                await expect(ceiling.data[0]).toBe(7300);
+            }
+            // Sans enveloppe dotée, la tuile est « Dépenses décaissées » : sa courbe reste le cumul des dépenses pointées
+            controller._stats.budget_execution = [];
+            controller._cockpitGaugeContext.orgBudgetTarget = 0;
+            const paid = draw('current')[0].data.filter((v):v is number => v !== null);
+            await expect(paid[paid.length-1]).toBe(999);
+        } finally { host.app = original; }
     },
 };

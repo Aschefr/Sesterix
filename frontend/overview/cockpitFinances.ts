@@ -3,6 +3,8 @@ import type {LedgerTransaction} from '../transactions/TransactionRow';
 import {lastDayBeforePay} from '../transactions/ledgerPayPeriod';
 
 export interface CockpitStats {
+    // Mode organisation : cumul « Budget engagé » jour par jour, celui que la tuile additionne
+    budget_execution?: {date: string; total: number}[] | null;
     recent_history?: boolean; history_months?: number; next_pay_date?: string;
     overdraft_warning?: {covered_by_income?: boolean; planned_income_before_risk?: number;
         planned_income_total?: number; date: string; projected_balance: number};

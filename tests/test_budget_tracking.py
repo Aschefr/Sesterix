@@ -202,3 +202,49 @@ def test_assistant_envelope_remaining_matches_the_budgets_screen(db):
     assert env["remaining_after_planned"] == 120.0
     impact = get_budgets_status_tool(db, purchase_amount=50, budget_id=env["id"])["purchase_impact"]["envelope"]
     assert impact["remaining_before_euros"] == 120.0 and impact["remaining_after_euros"] == 70.0
+
+
+def test_execution_curve_ends_on_what_the_envelopes_count(db):
+    """La courbe « Budget engagé » du Cockpit en mode organisation : le cumul, jour par jour, de ce que chaque
+    enveloppe compte sur sa propre période. Elle finit donc sur le total des « dépensé à date »."""
+    def ago(days):
+        return TODAY - timedelta(days=days)
+
+    _envelope(db, "Sorties", ["Sorties"], amount=5000.0, period="custom", start_date=ago(200), end_date=ago(-30))
+    _envelope(db, "Voyage", ["Voyage"], amount=2000.0, period="custom", start_date=ago(400), end_date=ago(-30))
+    _envelope(db, "Dons", ["Dons"], amount=300.0, period="custom", start_date=ago(200), end_date=ago(-30))
+    _spend(db, "Sorties", 120.0, ago(100))
+    _spend(db, "Sorties", 80.0, TODAY)
+    _spend(db, "Sorties", 60.0, ago(-3))    # prévue : pas encore engagée
+    _spend(db, "Sorties", 500.0, ago(201))  # avant les dates de l'enveloppe
+    _spend(db, "Voyage", 700.0, ago(380))
+    _spend(db, "Voyage", 900.0, ago(401))   # avant les dates de l'enveloppe
+    _spend(db, "Loisirs", 999.0, TODAY)     # dans aucune enveloppe
+    # Un remboursement plus grand que la dépense : l'enveloppe compte 0, jamais un montant négatif
+    _spend(db, "Dons", 40.0, ago(100))
+    db.add(Transaction(date_operation=TODAY, description="Dons", amount=90.0, type="income", category="Dons",
+                       to_account_id=1))
+    db.commit()
+
+    budgets = bs.get_budget_status_data(db=db, period_filter="all", cycle_offset=0, with_daily=True)["budgets"]
+    curve = bs.execution_curve(budgets)
+
+    assert sum(b["spent_to_date"] for b in budgets) == 900.0
+    assert [(p["date"], p["total"]) for p in curve] == [
+        (ago(380).isoformat(), 700.0), (ago(100).isoformat(), 860.0), (TODAY.isoformat(), 900.0)]
+
+
+def test_execution_curve_counts_a_project_like_its_envelope(db):
+    """Un projet compte toutes ses opérations, à venir comprises : la courbe les place au plus tard aujourd'hui."""
+    b = _envelope(db, "Rénovation", [], amount=4000.0, period="indefinite", is_project=True)
+    for amount, when in ((1000.0, TODAY - timedelta(days=20)), (250.0, TODAY + timedelta(days=9))):
+        db.add(Transaction(date_operation=when, description="Travaux", amount=-amount, type="expense_var",
+                           category="Travaux", from_account_id=1, budget_id=b.id))
+    db.commit()
+
+    budgets = bs.get_budget_status_data(db=db, period_filter="all", cycle_offset=0, with_daily=True)["budgets"]
+    curve = bs.execution_curve(budgets)
+
+    assert budgets[0]["spent_to_date"] == 1250.0
+    assert [(p["date"], p["total"]) for p in curve] == [
+        ((TODAY - timedelta(days=20)).isoformat(), 1000.0), (TODAY.isoformat(), 1250.0)]

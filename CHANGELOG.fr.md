@@ -11,6 +11,8 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Prévisions : une charge annuelle, semestrielle ou trimestrielle pouvait être comptée deux fois : à son échéance réelle, et une seconde fois en janvier quand son mois n'était pas enregistré (ou au mois enregistré quand elle était payée un autre mois). La tuile « Fin de cycle », la carte de la période suivante, le simulateur et l'assistant la placent maintenant au mois où elle est payée. Le solde prévu d'une période touchant ce mois était trop bas d'autant
 - Mode organisation : la tuile « Conformité & Audit » ne comptait jamais de justificatif manquant ; elle compte maintenant les dépenses pointées sans pièce jointe des 60 derniers jours, sur le compte choisi
 - Cockpit : l'infobulle de la tuile « Fin de cycle » annonçait un autre solde que la tuile ; « Le point » dit maintenant si le solde réel est au-dessus ou en dessous de la prévision, à partir du lendemain de son enregistrement
+- Mode organisation : la courbe de la tuile « Budget engagé » additionnait toutes les dépenses pointées du compte et ne finissait pas sur le chiffre de la tuile. Elle suit maintenant ce que la tuile compte, chaque enveloppe sur sa propre période, quelle que soit la durée affichée
+- Cockpit : pendant les semaines qui suivent le passage à l'heure d'hiver, les courbes sur « 30 jours » et « 3 mois » s'arrêtaient à la veille ; elles vont de nouveau jusqu'à aujourd'hui
 
 ## [1.23.8] - 2026-12-30
 

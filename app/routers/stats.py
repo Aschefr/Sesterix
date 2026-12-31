@@ -2,7 +2,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from datetime import date
+from datetime import date, timedelta
 import calendar
 
 from app.database import get_db
@@ -178,13 +178,14 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
             warning = None
             
     # Calculate global budget summary grouped by period type for sidebar bars
-    from app.routers.budgets import get_budget_status, _parse_account_ids
-    from app.services.budget_service import budget_display_prefs, is_org_mode
+    from app.services.budget_service import budget_display_prefs, execution_curve, get_budget_status_data, is_org_mode
     from app.models import Account
+    org_mode = is_org_mode(db)
     # Même période que la page Budgets (cycle de paie en mode personnel) et même « dépensé à date »
-    budget_data = get_budget_status(cycle_offset=0, db=db)
+    budget_data = get_budget_status_data(cycle_offset=0, db=db, with_daily=org_mode)
     budget_prefs = budget_display_prefs(db)
-    exclude_fixed = budget_prefs["totals_exclude_fixed"] and not is_org_mode(db)
+    exclude_fixed = budget_prefs["totals_exclude_fixed"] and not org_mode
+    counted = {}
     pinned_ids = budget_prefs["pinned_ids"]
     budget_pinned = []
     fixed_excluded = {}
@@ -226,6 +227,7 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         period_groups[p]["target"] += b["budget_amount"]
         period_groups[p]["expenses"] += spent_total
         period_groups[p]["reconciled_expenses"] += spent_now
+        counted.setdefault(p, []).append(b)
 
         # Improvement_04: Sub-group by account scope
         acc_ids = b.get("account_ids") or []
@@ -298,6 +300,11 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         "main_account_id": main_acc.id if main_acc else None,
         "anticipated_recurrences": get_anticipated_candidate_charges(db, main_acc.id if main_acc else None, today, next_pay_date),
         "budget_summary": period_groups,
+        # Mode organisation : le cumul jour par jour de ce que la tuile « Budget engagé » additionne (les groupes
+        # dotés d'un montant), pour que sa courbe finisse sur son chiffre. La fiche trace au plus l'exercice ou 3 mois
+        "budget_execution": execution_curve(
+            [b for p, group in counted.items() if period_groups[p]["target"] > 0 for b in group],
+            since=min(date(today.year, 1, 1), today - timedelta(days=92))) if org_mode else None,
         "budget_pinned": sorted(budget_pinned, key=lambda x: pinned_ids.index(x["id"])),
         "budget_display": {
             "show_totals": budget_prefs["sidebar_totals"],

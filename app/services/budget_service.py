@@ -39,6 +39,39 @@ def _accumulate_tx(txs, match_fn=None):
     return expenses, income, reconciled_expenses, reconciled_income
 
 
+def _net_by_day(txs, match_fn, today: date, keep_planned: bool = False) -> dict:
+    """Dépenses moins recettes par jour, pour les opérations que _accumulate_tx retient. Une opération à venir
+    n'est pas comptée, sauf keep_planned (projet : toutes ses opérations comptent), où elle est placée aujourd'hui."""
+    days: dict = {}
+    for tx in txs:
+        if match_fn is not None and not match_fn(tx):
+            continue
+        day = tx.date_operation
+        if day is None or day > today:
+            if not keep_planned:
+                continue
+            day = today
+        days[day] = days.get(day, 0.0) + (-abs(tx.amount) if tx.type == "income" else abs(tx.amount))
+    return days
+
+
+def execution_curve(envelopes: list, since: Optional[date] = None) -> list:
+    """Cumul engagé, jour par jour, des enveloppes données (celles de get_budget_status_data(with_daily=True)) :
+    chaque enveloppe compte ce qu'elle a consommé sur sa propre période, jamais moins que zéro, comme son
+    « dépensé à date ». Le dernier point vaut donc la somme des « dépensé à date ».
+    since : premier jour utile à l'affichage ; ce qui le précède tient dans un seul point de départ."""
+    series = [e["daily"] for e in envelopes if e.get("daily")]
+    running = [0.0] * len(series)
+    curve = []
+    for day in sorted({d for days in series for d in days}):
+        for i, days in enumerate(series):
+            running[i] += days.get(day, 0.0)
+        if since and day < since:
+            curve.clear()
+        curve.append({"date": day.isoformat(), "total": round(sum(round(max(r, 0.0), 2) for r in running), 2)})
+    return curve
+
+
 def safe_parse_budget_date(s: str, field_name: str) -> Optional[date]:
     """Parse une date YYYY-MM-DD pour les budgets — HTTPException 400 si invalide."""
     from app.utils.date_utils import require_date
@@ -528,8 +561,10 @@ def bulk_delete_budgets(db: Session, budget_ids: list) -> dict:
     return {"ok": True, "deleted_count": count, "action_id": action_id}
 
 
-def get_budget_status_data(year: int = None, month: int = None, date_start: str = None, date_end: str = None, period_filter: str = None, db: Session = None, cycle_offset: Optional[int] = None):
-    """Consommation des enveloppes. cycle_offset (sans dates explicites) : les enveloppes mensuelles suivent
+def get_budget_status_data(year: int = None, month: int = None, date_start: str = None, date_end: str = None, period_filter: str = None, db: Session = None, cycle_offset: Optional[int] = None,
+                           with_daily: bool = False):
+    """Consommation des enveloppes. with_daily : ajoute à chaque enveloppe de dépense ses montants par jour
+    (clé « daily », pour execution_curve). cycle_offset (sans dates explicites) : les enveloppes mensuelles suivent
     budget_period (cycle de paie en mode personnel, mois calendaire en mode organisation)."""
     today = date.today()
     y = year or today.year
@@ -594,7 +629,8 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
             Transaction.to_account_id,
             Transaction.type,
             Transaction.amount,
-            Transaction.reconciliation_date
+            Transaction.reconciliation_date,
+            Transaction.date_operation
         ).filter(Transaction.budget_id.in_(budget_id_linked_ids)).all()
         for tx in linked_txs:
             txs_by_budget_id.setdefault(tx.budget_id, []).append(tx)
@@ -774,6 +810,9 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
             "end_date": b.end_date.isoformat() if b.end_date else None,
             "account_ids": acc_ids,
         })
+        if with_daily:
+            result[-1]["daily"] = (_net_by_day(period_txs, _match_account, today) if period_txs is not None
+                                   else _net_by_day(txs_by_budget_id.get(b.id, []), _match_account, today, True))
 
     all_acc_ids = set()
     for r in result:

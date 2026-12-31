@@ -276,6 +276,9 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
         const today = new Date();
         const todayISO = this._getTodayISO(today);
         let startDate, endDate;
+        // À minuit, heure locale : un décalage compté en heures perd aujourd'hui quand la durée tracée traverse le
+        // passage à l'heure d'hiver
+        const daysAgo = (days: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - days);
 
         if (projection) {
             startDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -297,8 +300,8 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                 endDate = new Date(today.getFullYear(), today.getMonth() + 1, 0);
             }
         } else if (period === '30d') {
-            startDate = new Date(today.getTime() - 30 * 86400000);
-            endDate = new Date(today);
+            startDate = daysAgo(30);
+            endDate = daysAgo(0);
         } else if (period === 'quarter') {
             const qMonth = Math.floor(today.getMonth() / 3) * 3;
             startDate = new Date(today.getFullYear(), qMonth, 1);
@@ -307,11 +310,11 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
             startDate = new Date(today.getFullYear(), 0, 1);
             endDate = new Date(today.getFullYear(), 11, 31);
         } else if (period === '3m') {
-            startDate = new Date(today.getTime() - 90 * 86400000);
-            endDate = new Date(today);
+            startDate = daysAgo(90);
+            endDate = daysAgo(0);
         } else {
-            startDate = new Date(today.getTime() - 30 * 86400000);
-            endDate = new Date(today);
+            startDate = daysAgo(30);
+            endDate = daysAgo(0);
         }
 
         // Génération du calendrier journalier
@@ -539,11 +542,20 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                 ? `📊 ${t('cockpit_chart_title_budget', 'Exécution budgétaire')}`
                 : `💳 ${t('cockpit_chart_title_expenses', 'Cumul des dépenses')}`;
 
+            // Mode organisation, tuile « Budget engagé » (des enveloppes dotées) : le cumul du serveur, celui de la
+            // tuile (chaque enveloppe sur sa propre période). Ce qui a été engagé avant le premier jour tracé est déjà
+            // dans le premier point. Sans enveloppe dotée, la tuile est « Dépenses décaissées » : les dépenses pointées
+            const execution = isOrgMode && (this._cockpitGaugeContext?.orgBudgetTarget || 0) > 0 ? this._stats?.budget_execution : null;
             let runningSum = 0;
+            let nextPoint = 0;
             const cumSeries = [];
             for (const item of dateList) {
                 if (item.iso <= todayISO) {
-                    runningSum += (dailyReconciled[item.iso] || 0);
+                    if (execution) {
+                        while (nextPoint < execution.length && execution[nextPoint].date <= item.iso) runningSum = execution[nextPoint++].total;
+                    } else {
+                        runningSum += (dailyReconciled[item.iso] || 0);
+                    }
                     cumSeries.push(Math.round(runningSum * 100) / 100);
                 } else {
                     cumSeries.push(null);
@@ -567,10 +579,11 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                 }
             ];
 
-            // Le plafond ne se compare qu'au cumul de sa propre durée : la période en cours, ou l'exercice en mode
-            // organisation quand le budget n'a aucune enveloppe mensuelle (sinon il reste tracé partout, comme avant)
+            // Le plafond ne se compare qu'au cumul de sa propre durée : la période en cours. Mode organisation : la
+            // courbe du serveur porte le total engagé quelle que soit la durée tracée, le plafond vaut donc partout
+            // (sans elle : sur l'exercice seulement quand le budget n'a aucune enveloppe mensuelle)
             const yearScope = !!this._cockpitGaugeContext?.orgBudgetYearScope;
-            if (totalLimit > 0 && (isOrgMode ? (!yearScope || period === 'year') : period === 'current')) {
+            if (totalLimit > 0 && (isOrgMode ? (!!execution || !yearScope || period === 'year') : period === 'current')) {
                 datasets.push({
                     type: 'line',
                     label: t('cockpit_chart_legend_budget_ceiling', 'Plafond prévu'),
