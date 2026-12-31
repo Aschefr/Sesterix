@@ -14,7 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import Account, Transaction, RecurrenceTemplate, Scenario, ScenarioEvent
-from app.services.finance_engine import calculate_balances, expected_pay, get_main_account
+from app.services.finance_engine import calculate_balances, expected_pay, expected_pay_basis, get_main_account
 
 logger = logging.getLogger(__name__)
 import os as _os
@@ -1182,24 +1182,32 @@ def run_simulation(
         recurring_variable_counted = set()
         # Postes des charges fixes du mois (détail lu par l'assistant, sans effet sur les calculs)
         fixed_items = []
+        # Opérations planifiées du mois, datées : la carte « prochaine période » les recompte sur ses vraies dates
+        dated_flows = []
 
         for t in existing_txs:
             # Filtrer par compte cible si applicable (flux externes réels uniquement)
             is_in = (not target_acc_ids or t.to_account_id in target_acc_ids) and (not t.from_account_id or not target_acc_ids or t.from_account_id not in target_acc_ids)
             is_out = (not target_acc_ids or t.from_account_id in target_acc_ids) and (not t.to_account_id or not target_acc_ids or t.to_account_id not in target_acc_ids)
 
+            when = t.date_operation.isoformat() if t.date_operation else None
             if (t.type == "income" or (t.type == "transfer" and is_in)) and is_in:
                 existing_income_total += abs(t.amount)
                 if t.type == "transfer":
                     planned_transfers_in += abs(t.amount)
+                dated_flows.append({"date": when, "kind": "income", "amount": abs(t.amount), "transfer": t.type == "transfer",
+                                    "salary": t.type == "income" and bool(t.is_salary or (predicted_salary > 0 and abs(t.amount) >= 0.6 * predicted_salary))})
             elif (t.type in ("expense_fixed", "transfer") and is_out):
                 existing_fixed_total += abs(t.amount)
-                fixed_items.append({"description": t.description, "amount": round(abs(t.amount), 2),
-                                    "date": t.date_operation.isoformat() if t.date_operation else None, "planned": True})
+                saved = t.type == "transfer" and t.to_account_id in liquid_acc_ids
+                fixed_items.append({"description": t.description, "amount": round(abs(t.amount), 2), "date": when, "planned": True,
+                                    **({"savings": True} if saved else {})})
+                dated_flows.append({"date": when, "kind": "fixed", "amount": abs(t.amount), "transfer": t.type == "transfer", "savings": saved})
                 if t.type == "transfer":
                     planned_transfers_out += abs(t.amount)
             elif t.type == "expense_var" and is_out:
                 existing_var_total += abs(t.amount)
+                dated_flows.append({"date": when, "kind": "variable", "amount": abs(t.amount)})
                 # Au mois 0, une échéance déjà passée n'entre pas dans le prorata des jours restants
                 if t.recurrence_id in recurring_variable_share and t.recurrence_id not in recurring_variable_counted and (m_offset > 0 or t.date_operation > today):
                     recurring_variable_counted.add(t.recurrence_id)
@@ -1247,14 +1255,21 @@ def run_simulation(
 
             if should_apply:
                 sim_rec_occurrences[rec.id] = sim_rec_occurrences.get(rec.id, 0) + 1
+                when = date(y, m, min(max(int(rec.day_of_month or 1), 1), last_day.day)).isoformat()
                 if is_incoming:
                     theoretical_income_for_month += effective_amt
                     if rec.type == "transfer":
                         planned_transfers_in += effective_amt
+                    dated_flows.append({"date": when, "kind": "income", "amount": effective_amt, "transfer": rec.type == "transfer",
+                                        "salary": is_salary_rec})
                 elif is_outgoing:
                     theoretical_fixed_for_month += effective_amt
+                    saved = rec.type == "transfer" and rec.to_account_id in liquid_acc_ids
                     fixed_items.append({"description": rec.description, "amount": round(effective_amt, 2),
-                                        "day": rec.day_of_month, "frequency": (rec.frequency or "monthly").lower()})
+                                        "day": rec.day_of_month, "frequency": (rec.frequency or "monthly").lower(),
+                                        **({"savings": True} if saved else {})})
+                    dated_flows.append({"date": when, "kind": "fixed", "amount": effective_amt, "transfer": rec.type == "transfer",
+                                        "savings": saved})
                     if rec.type == "transfer":
                         planned_transfers_out += effective_amt
                     if rec.id in recurring_variable_share:
@@ -1298,6 +1313,9 @@ def run_simulation(
         # 5. Revenus projetés : interpolation continue entre réel et socle contractuel/salaire
         total_contractual_income = existing_income_total + theoretical_income_for_month + other_income_avg * month_share
         salary_floor = salary_floor_for_month(m, y)
+        # D'où vient cette paie attendue (même mois l'an passé, médiane, montant saisi) : dit par la carte du Cockpit
+        pay_basis = (expected_pay_basis(historical_salary_by_month, pay_overrides, y, m)
+                     if not org_mode and predicted_salary_for_account > 0 else None)
         if org_mode:
             # Les recettes planifiées recoupent celles de l'an dernier : on retient la plus haute des deux références
             if m_offset == 0:
@@ -1511,10 +1529,22 @@ def run_simulation(
             "month_share": month_share,
             "fixed_usual": round(unplanned_fixed_avg * month_share, 2),
             "pay_expected": round(salary_floor, 2),
+            "pay_basis": pay_basis,
             "income_pay": round(baseline_income - existing_income_total - theoretical_income_for_month - other_income_avg * month_share, 2),
             "fixed_items": fixed_items + ([{"description": "usual charges without a recurrence (average)",
                                             "amount": round(unplanned_fixed_avg * month_share, 2), "average": True}]
                                           if unplanned_fixed_avg * month_share >= 0.01 else []),
+            # Opérations planifiées datées, et ce qu'un euro planifié pèse dans les recettes et les charges du mois
+            # (le réglage de prudence mêle le planifié à l'historique ; un virement entre comptes compte en entier)
+            "dated_flows": dated_flows,
+            "planned_weight": {
+                "fixed": 1.0 if m_offset == 0 else conservative_weight,
+                "income": 1.0 if m_offset == 0 else conservative_weight if income_mode in ("historical_n1", "auto")
+                else (0.0 if recommended else conservative_weight) if income_mode in ("average", "historical_avg")
+                else 0.0 if income_mode in ("custom", "none") else 1.0,
+            },
+            # Virements planifiés vers un autre compte à soi (hors prêt) : de l'argent mis de côté, pas une charge
+            "savings_out": round(sum(f["amount"] for f in dated_flows if f.get("savings")), 2),
             "baseline_fixed": round(fixed_expense_actual, 2),
             "baseline_variable": round(var_expense_actual, 2),
             "baseline_inflation_delta": round(inflation_delta_actual, 2),
@@ -1741,7 +1771,7 @@ def as_pay_period(row: Dict[str, Any], opening_pay: float) -> Dict[str, Any]:
     for k in ("baseline_end_balance", "optimistic_end_balance", "pessimistic_end_balance"):
         if out.get(k) is not None:
             out[k] = round(out[k] - own_pay, 2)
-    out["calendar_end_balance"] = row.get("baseline_end_balance")
+    out["calendar_end_balance"] = row.get("calendar_end_balance", row.get("baseline_end_balance"))
     return out
 
 
@@ -1768,10 +1798,66 @@ def next_period_month(db: Session, today: date, monthly_data: list) -> Optional[
     nxt = _next_pay_period(db, today, monthly_data)
     if not nxt:
         return None
-    row = monthly_data[nxt["index"]]
+    row = on_period_dates(monthly_data, nxt)
+    pay_row = monthly_data[nxt["index"]]
     if opens_previous_month(nxt, monthly_data):
-        row = as_pay_period(row, monthly_data[nxt["index"] - 1].get("income_pay") or 0.0)
-    return {**row, "index": nxt["index"], "start": nxt["start"], "end": nxt["end"]}
+        pay_row = monthly_data[nxt["index"] - 1]
+        row = as_pay_period(row, pay_row.get("income_pay") or 0.0)
+    # D'où vient la paie qui ouvre la période, tant que la ligne de paie est bien ce montant attendu (réglage de
+    # prudence au maximum, pas de montant personnalisé)
+    told = pay_row.get("pay_basis") if abs((pay_row.get("income_pay") or 0.0) - (pay_row.get("pay_expected") or 0.0)) < 0.01 else None
+    return {**row, "pay_month": pay_row.get("month"), "pay_basis": told,
+            "index": nxt["index"], "start": nxt["start"], "end": nxt["end"]}
+
+
+def _flow_date(item: Dict[str, Any], month: str) -> Optional[str]:
+    """Date d'un poste de charge fixe : la sienne, ou le jour de sa récurrence dans le mois projeté."""
+    if item.get("date"):
+        return item["date"]
+    if item.get("average") or not month:
+        return None
+    year, mon = map(int, month.split("-"))
+    return date(year, mon, min(max(int(item.get("day") or 1), 1), monthrange(year, mon)[1])).isoformat()
+
+
+def on_period_dates(monthly_data: list, nxt: Dict[str, Any]) -> Dict[str, Any]:
+    """Le mois qui porte la prochaine période de paie, ses opérations planifiées recomptées sur les vraies dates de la
+    période : une charge annuelle datée entre le jour de paie et la fin du mois n'était comptée dans aucune période,
+    ni celle qui finit la veille, ni la suivante lue sur le mois d'après. La paie reste traitée par as_pay_period, et
+    les parts estimées (recettes et charges habituelles, dépenses courantes) restent celles d'un mois. Inchangé pour le
+    mois en cours, proratisé, ou si un mois de la période n'est pas projeté."""
+    row = monthly_data[nxt["index"]]
+    months = {m.get("month") for m in monthly_data}
+    if nxt["index"] == 0 or "dated_flows" not in row or nxt["start"][:7] not in months or nxt["end"][:7] not in months:
+        return row
+
+    def inside(day: Optional[str]) -> bool:
+        return bool(day) and nxt["start"] <= day <= nxt["end"]
+
+    period = [f for m in monthly_data for f in m.get("dated_flows") or [] if not f.get("salary") and inside(f.get("date"))]
+    month = [f for f in row["dated_flows"] if not f.get("salary") and f.get("date")]
+    weight = row.get("planned_weight") or {}
+
+    def delta(kind: str) -> float:
+        def total(flows: list) -> float:
+            return sum(f["amount"] * (1.0 if f.get("transfer") or kind == "variable" else weight.get(kind, 1.0))
+                       for f in flows if f["kind"] == kind)
+        return total(period) - total(month)
+
+    income, fixed, variable = delta("income"), delta("fixed"), delta("variable")
+    net = income - fixed - variable
+    out = dict(row)
+    out["calendar_end_balance"] = row.get("baseline_end_balance")
+    for key, add in (("baseline_income", income), ("income_planned", income), ("baseline_fixed", fixed),
+                     ("baseline_variable", variable), ("baseline_expense", fixed + variable), ("baseline_net", net),
+                     ("baseline_end_balance", net), ("optimistic_end_balance", net), ("pessimistic_end_balance", net)):
+        if out.get(key) is not None:
+            out[key] = round(out[key] + add, 2)
+    out["dated_flows"] = period + [f for f in row["dated_flows"] if f.get("salary")]
+    out["savings_out"] = round(sum(f["amount"] for f in period if f.get("savings")), 2)
+    out["fixed_items"] = [i for m in monthly_data for i in m.get("fixed_items") or []
+                          if (i.get("average") and m is row) or inside(_flow_date(i, m.get("month")))]
+    return out
 
 
 def cockpit_simulation_settings(db: Session) -> Dict[str, Any]:
@@ -2005,14 +2091,25 @@ def get_cockpit_forecast_summary(
     next_period = next_period_month(db, today, monthly_data)
     m1_data = (next_period if next_period else
                monthly_data[1] if len(monthly_data) > 1 else (monthly_data[0] if len(monthly_data) > 0 else {}))
+    savings = round(float(m1_data.get("savings_out") or 0.0), 2)
     next_month_summary = {
         "month": m1_data.get("month"),
         "month_label": m1_data.get("month_label"),
         "projected_income": m1_data.get("baseline_income", 0.0),
-        "fixed_charges": m1_data.get("baseline_fixed", 0.0),
+        # Un virement planifié vers un autre compte à soi est de l'argent mis de côté : il quitte les charges fixes et
+        # la marge (recettes - charges - dépenses) se lit avant lui ; le solde final, lui, en tient compte
+        "fixed_charges": round(m1_data.get("baseline_fixed", 0.0) - savings, 2),
         "variable_expenses": m1_data.get("baseline_variable", 0.0),
-        "total_expenses": m1_data.get("baseline_expense", 0.0),
-        "projected_net": m1_data.get("baseline_net", 0.0),
+        "total_expenses": round(m1_data.get("baseline_expense", 0.0) - savings, 2),
+        "projected_net": round(m1_data.get("baseline_net", 0.0) + savings, 2),
+        "savings_transfers": savings,
+        # Détail des recettes : la paie attendue et son origine, le planifié, les autres rentrées habituelles
+        "income_pay": m1_data.get("income_pay"),
+        "income_planned": m1_data.get("income_planned"),
+        "income_usual": m1_data.get("income_usual"),
+        "pay_month": m1_data.get("pay_month", m1_data.get("month")),
+        "pay_basis": m1_data.get("pay_basis"),
+        "seasonality_mode": sim_result.get("seasonality_mode"),
         "start_balance": m1_data.get("start_balance_baseline", 0.0),
         "base_variable": m1_data.get("base_variable_projected", 0.0),
         "projected_end_balance": m1_data.get("baseline_end_balance", 0.0),

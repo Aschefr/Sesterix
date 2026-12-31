@@ -229,8 +229,11 @@ def test_cockpit_forecast_anchoring_and_outgoing_transfers():
     # Le revenu prévu pour le mois prochain doit être ancré sur le salaire (2500) + la récurrence (150) = 2650€
     assert nm["projected_income"] == 2650.0
 
-    # Les charges fixes prévues doivent intégrer le loyer (600€) + le virement sortant d'épargne (250€)
-    assert nm["fixed_charges"] >= 850.0
+    # Le virement sortant d'épargne (250€) est compté, mais à part des charges fixes (loyer de 600€) : la marge se lit
+    # avant lui, le solde final en tient compte
+    assert nm["savings_transfers"] == 250.0
+    assert 600.0 <= nm["fixed_charges"] < 850.0
+    assert nm["start_balance"] + nm["projected_net"] - 250.0 == pytest.approx(nm["projected_end_balance"], abs=0.02)
     db.close()
 
 

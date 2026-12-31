@@ -551,14 +551,26 @@ def expected_pay(pays_by_month: Dict[Tuple[int, int], float], overrides: Dict[Tu
     la barre latérale, le Journal et l'assistant. Un montant saisi à la main pour la période l'emporte ; dès qu'une
     année de paies est connue, celle du même mois l'an passé (demi-13e mois et primes reviennent aux mêmes mois) ;
     sinon la médiane des paies connues, que les primes ne tirent pas vers le haut ; à défaut, fallback."""
+    return _expected_pay(pays_by_month, overrides, year, month, fallback)[0]
+
+
+def expected_pay_basis(pays_by_month: Dict[Tuple[int, int], float], overrides: Dict[Tuple[int, int], float],
+                       year: int, month: int) -> Dict[str, Any]:
+    """D'où vient expected_pay pour cette période : kind « override » (montant saisi), « same_month » (la paie du même
+    mois, avec son année), « median » (médiane des paies connues) ou « fallback » (aucune paie connue)."""
+    _, kind, ref_year = _expected_pay(pays_by_month, overrides, year, month, 0.0)
+    return {"kind": kind, "year": ref_year}
+
+
+def _expected_pay(pays_by_month, overrides, year: int, month: int, fallback: float) -> Tuple[float, str, Optional[int]]:
     if (year, month) in overrides:
-        return overrides[(year, month)]
+        return overrides[(year, month)], "override", None
     known = {k: a for k, a in pays_by_month.items() if a > 0}
     if len({m for (_, m) in known}) >= 12:
-        same_month = [known[k] for k in sorted(known) if k[1] == month]
+        same_month = [k for k in sorted(known) if k[1] == month]
         if same_month:
-            return same_month[-1]
-    return statistics.median(known.values()) if known else fallback
+            return known[same_month[-1]], "same_month", same_month[-1][0]
+    return (statistics.median(known.values()), "median", None) if known else (fallback, "fallback", None)
 
 
 def pays_from_history(history: list) -> Tuple[Dict[Tuple[int, int], float], Dict[Tuple[int, int], float]]:

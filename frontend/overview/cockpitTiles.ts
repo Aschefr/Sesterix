@@ -30,6 +30,8 @@ export interface ForecastMonth {
     projected_income?: number; projected_net?: number; seasonal_pct?: number;
     start_balance?: number; initial_balance?: number; total_expense?: number; total_expenses?: number;
     variable_allocated?: number; variable_expense?: number; variable_expenses?: number;
+    savings_transfers?:number; income_pay?:number|null; income_planned?:number|null; income_usual?:number|null;
+    pay_month?:string; pay_basis?:{kind:string; year?:number|null}|null; seasonality_mode?:string;
 }
 interface PendingTransaction {
     date_operation?:string; is_coming?:boolean; _excluded?:boolean; is_dismissed?:boolean; is_auto_dismissed?:boolean;
@@ -1133,6 +1135,13 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         const optimisticEnd = nm.optimistic_end_balance !== undefined ? Number(nm.optimistic_end_balance) : null;
         const pessimisticEnd = nm.pessimistic_end_balance !== undefined ? Number(nm.pessimistic_end_balance) : null;
         const seasonalPct = Number(nm.seasonal_pct || 0);
+        const seasonOff = nm.seasonality_mode === 'disabled';
+        // Argent mis de côté sur la période (virements planifiés vers un autre compte à soi) : hors charges fixes,
+        // la marge se lit avant lui
+        const savingsVal = Number(nm.savings_transfers || 0);
+        // Fiches de détail : la période quand la carte parle de période, sinon le mois projeté
+        const refLabel = byPeriod ? t('cockpit_forecast_sheet_ref_period', 'Période') : t('cockpit_forecast_sheet_ref_month', 'Mois de projection');
+        const refValue = byPeriod ? forecastBadge : monthLabel;
         // Nombre de jours de la période ou du mois projeté, pour la cadence journalière équivalente
         const monthMatch = /^(\d{4})-(\d{2})/.exec(String(nm.month || ''));
         const forecastDays = byPeriod && nm.period_end
@@ -1140,8 +1149,12 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             : (monthMatch ? new Date(Number(monthMatch[1]), Number(monthMatch[2]), 0).getDate() : 365.25 / 12);
 
         let seasonBadge: {kind:string; text:string};
-        const seasonTooltip = t('cockpit_forecast_seasonality_tooltip', 'Modèle de saisonnalité calculé à partir de vos historiques mensuels et des tendances réelles.');
-        if (seasonalPct > 0) {
+        const seasonTooltip = seasonOff
+            ? t('cockpit_forecast_seasonality_off_tooltip', 'Les dépenses variables sont une moyenne mensuelle. La saisonnalité s\'active dans le Simulateur.')
+            : t('cockpit_forecast_seasonality_tooltip', 'Modèle de saisonnalité calculé à partir de vos historiques mensuels et des tendances réelles.');
+        if (seasonOff) {
+            seasonBadge = {kind:'neutral', text:t('cockpit_forecast_seasonality_off', 'Saisonnalité désactivée')};
+        } else if (seasonalPct > 0) {
             const tagStr = t('cockpit_forecast_seasonality_tag_high', 'Saisonnalité : +{pct}%').replace('{pct}', String(seasonalPct));
             seasonBadge = {kind:'high', text:'🍂 ' + tagStr};
         } else if (seasonalPct < 0) {
@@ -1167,11 +1180,16 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         const fixedTooltip = isOrgMode ? t('cockpit_org_forecast_fixed_tooltip', 'Charges fixes de structure récurrentes (loyer, contrats, assurances, prestations).') : t('cockpit_forecast_next_month_fixed_tooltip', 'Total des charges récurrentes engagées (loyer, abonnements, mensualités, factures).');
 
         const varLabel = isOrgMode ? t('cockpit_org_forecast_var', 'Dépenses courantes') : t('cockpit_forecast_next_month_variable', 'Dépenses variables estimées');
-        const varHint = isOrgMode ? t('cockpit_org_forecast_var_hint', 'Activités & fonctionnement courant') : t('cockpit_forecast_next_month_variable_hint', 'Vie courante (saisonnalité incluse)');
-        const varTooltip = isOrgMode ? t('cockpit_org_forecast_variable_tooltip', 'Estimation des dépenses courantes de fonctionnement et projets selon le rythme moyen et la saisonnalité.') : t('cockpit_forecast_next_month_variable_tooltip', 'Estimation des dépenses courantes variables basée sur votre rythme moyen et la saisonnalité du mois.');
+        const varHint = isOrgMode ? t('cockpit_org_forecast_var_hint', 'Activités & fonctionnement courant')
+            : seasonOff ? t('cockpit_forecast_next_month_variable_hint_flat', 'Vie courante (moyenne mensuelle)') : t('cockpit_forecast_next_month_variable_hint', 'Vie courante (saisonnalité incluse)');
+        const varTooltip = isOrgMode ? t('cockpit_org_forecast_variable_tooltip', 'Estimation des dépenses courantes de fonctionnement et projets selon le rythme moyen et la saisonnalité.')
+            : seasonOff ? t('cockpit_forecast_next_month_variable_tooltip_flat', 'Estimation des dépenses courantes variables : la moyenne mensuelle de votre historique, hors achats exceptionnels.')
+            : t('cockpit_forecast_next_month_variable_tooltip', 'Estimation des dépenses courantes variables basée sur votre rythme moyen et la saisonnalité du mois.');
 
         const netLabel = isOrgMode ? t('cockpit_org_forecast_net_result', 'Résultat net estimé') : t('cockpit_forecast_next_month_remaining', 'Marge nette estimée');
-        const netHint = isOrgMode ? t('cockpit_org_forecast_net_hint', 'Excédent ou besoin prévisionnel') : t('cockpit_forecast_next_month_remaining_hint', 'Marge nette prévisionnelle');
+        const netHint = isOrgMode ? t('cockpit_org_forecast_net_hint', 'Excédent ou besoin prévisionnel')
+            : savingsVal > 0 ? tp('cockpit_forecast_remaining_hint_savings', {amount: formatCurrency(savingsVal)}, `Avant ${formatCurrency(savingsVal)} mis de côté`)
+            : t('cockpit_forecast_next_month_remaining_hint', 'Marge nette prévisionnelle');
         const netTooltip = isOrgMode ? t('cockpit_org_forecast_net_tooltip', 'Résultat net estimé (Recettes - Charges de structure - Dépenses courantes) pour le mois prochain.') : t('cockpit_forecast_next_month_remaining_tooltip', 'Capacité d\'épargne ou marge disponible nette en fin de mois (Recettes - Fixes - Variables).');
 
         // Mémorisation des données des fiches de détail (Modale Info Sheet)
@@ -1182,18 +1200,35 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         const remainingAfterFixed = incomeVal - fixedVal;
         const seasonDiff = Math.round((varVal - baseVarVal) * 100) / 100;
 
+        // Détail des recettes (mode personnel) : la paie attendue et d'où elle vient, le planifié, les rentrées habituelles
+        const payBasis = nm.pay_basis;
+        const payRef = payBasis?.kind === 'same_month' && payBasis.year && /^\d{4}-\d{2}$/.test(String(nm.pay_month || ''))
+            ? new Date(payBasis.year, Number(String(nm.pay_month).slice(5)) - 1, 15).toLocaleDateString(window.i18n?.lang === 'en' ? 'en-GB' : 'fr-FR', { month: 'long', year: 'numeric' })
+            : '';
+        const payLabel = payRef ? tp('cockpit_forecast_sheet_pay_same_month', {month: payRef}, `Paie attendue (comme en ${payRef})`)
+            : payBasis?.kind === 'median' ? t('cockpit_forecast_sheet_pay_median', 'Paie attendue (médiane des paies connues)')
+            : payBasis?.kind === 'override' ? t('cockpit_forecast_sheet_pay_override', 'Paie attendue (montant saisi)')
+            : t('cockpit_forecast_sheet_pay', 'Paie attendue');
+        const incomeParts = isOrgMode ? [] : ([
+            [payLabel, nm.income_pay],
+            [t('cockpit_forecast_sheet_income_planned', 'Recettes planifiées'), nm.income_planned],
+            [t('cockpit_forecast_sheet_income_usual', 'Autres rentrées habituelles'), nm.income_usual],
+        ] as [string, number | null | undefined][]).filter(([, v]) => Math.abs(Number(v || 0)) >= 0.01)
+            .map(([label, v]) => ({ label, value: `+${formatCurrency(Number(v))}` }));
+
         // 1. Recettes prévues
         this._cachedCockpitTileData['next_month_income'] = {
             icon: '📥',
             title: isOrgMode ? t('cockpit_org_forecast_income', 'Recettes & Subventions') : t('cockpit_forecast_sheet_income_title', 'Recettes prévues'),
             value: `+${formatCurrency(incomeVal)}`,
             valueClass: 'text-green',
-            badge: `${monthLabel}`,
+            badge: refValue,
             badgeClass: 'badge-success',
-            subtitle: `${incomeHint} • ${monthLabel}`,
+            subtitle: `${incomeHint} • ${refValue}`,
             rows: [
-                { label: t('cockpit_forecast_sheet_ref_month', 'Mois de projection'), value: monthLabel },
+                { label: refLabel, value: refValue },
                 { label: isOrgMode ? t('cockpit_org_forecast_income', 'Subventions & cotisations attendues') : t('cockpit_forecast_next_month_income', 'Recettes et salaires prévus'), value: `+${formatCurrency(incomeVal)}`, valueClass: 'text-green' },
+                ...incomeParts,
                 ...(startBalVal !== null ? [
                     { label: byPeriod ? t('cockpit_forecast_period_start_balance', 'Solde estimé en début de période') : t('cockpit_forecast_sheet_start_balance', 'Solde estimé début de mois'), value: formatCurrency(startBalVal) }
                 ] : []),
@@ -1214,9 +1249,9 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             valueClass: 'text-main',
             badge: tp('cockpit_sheet_fixed_share', { pct: fixedPct }, `${fixedPct}% des recettes`),
             badgeClass: fixedPct > 70 ? 'badge-warning' : 'badge-secondary',
-            subtitle: `${fixedHint} • ${monthLabel}`,
+            subtitle: `${fixedHint} • ${refValue}`,
             rows: [
-                { label: t('cockpit_forecast_sheet_ref_month', 'Mois de projection'), value: monthLabel },
+                { label: refLabel, value: refValue },
                 { label: isOrgMode ? t('cockpit_org_forecast_fixed', 'Charges de structure prévues') : t('cockpit_forecast_next_month_fixed', 'Charges fixes engagées'), value: neg(fixedVal), valueClass: 'text-red' },
                 { label: byPeriod ? t('cockpit_forecast_sheet_fixed_share_period', 'Poids sur les recettes de la période') : t('cockpit_forecast_sheet_fixed_share', 'Poids sur les recettes du mois'), value: `${fixedPct}%` },
                 { label: t('cockpit_forecast_sheet_rem_after_fixed', 'Marge après charges fixes'), value: `${remainingAfterFixed >= 0 ? '+' : ''}${formatCurrency(remainingAfterFixed)}`, valueClass: remainingAfterFixed >= 0 ? 'text-green' : 'text-red' }
@@ -1236,9 +1271,9 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             valueClass: 'text-main',
             badge: seasonalPct !== 0 ? (seasonalPct > 0 ? `🍂 +${seasonalPct}%` : `🌱 ${seasonalPct}%`) : `⚖️ Neutre`,
             badgeClass: seasonalPct > 0 ? 'badge-warning' : (seasonalPct < 0 ? 'badge-success' : 'badge-secondary'),
-            subtitle: `${varHint} • ${monthLabel}`,
+            subtitle: `${varHint} • ${refValue}`,
             rows: [
-                { label: t('cockpit_forecast_sheet_ref_month', 'Mois de projection'), value: monthLabel },
+                { label: refLabel, value: refValue },
                 { label: varLabel, value: neg(varVal), valueClass: 'text-main' },
                 ...(baseVarVal && Math.abs(baseVarVal - varVal) > 0.01 ? [
                     { label: t('cockpit_forecast_sheet_base_var', 'Base moyenne (hors saisonnalité)'), value: formatCurrency(baseVarVal) },
@@ -1261,14 +1296,18 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             valueClass: netVal >= 0 ? 'text-green' : 'text-red',
             badge: netVal >= 0 ? '✨ ' + (isOrgMode ? t('cockpit_sheet_badge_surplus', 'Excédent') : t('cockpit_sheet_badge_saving', 'Épargne')) : '⚠️ ' + (isOrgMode ? t('cockpit_sheet_badge_need', 'Besoin') : t('cockpit_sheet_badge_deficit', 'Déficit')),
             badgeClass: netVal >= 0 ? 'badge-success' : 'badge-danger',
-            subtitle: `${netHint} • ${monthLabel}`,
+            subtitle: `${netHint} • ${refValue}`,
             rows: [
-                { label: t('cockpit_forecast_sheet_ref_month', 'Mois de projection'), value: monthLabel },
+                { label: refLabel, value: refValue },
                 { label: isOrgMode ? t('cockpit_org_forecast_income', 'Recettes prévues') : t('cockpit_forecast_next_month_income', 'Recettes prévues'), value: `+${formatCurrency(incomeVal)}`, valueClass: 'text-green' },
                 { label: isOrgMode ? t('cockpit_org_forecast_fixed', 'Charges de structure') : t('cockpit_forecast_next_month_fixed', 'Charges fixes'), value: neg(fixedVal), valueClass: 'text-red' },
                 { label: t('cockpit_forecast_sheet_rem_after_fixed', 'Marge après charges fixes (disponible)'), value: `${formatCurrency(remainingAfterFixed)}`, valueClass: remainingAfterFixed >= 0 ? 'text-main' : 'text-red' },
                 { label: isOrgMode ? t('cockpit_org_forecast_var', 'Dépenses courantes') : t('cockpit_forecast_next_month_variable', 'Dépenses variables'), value: neg(varVal), valueClass: 'text-red' },
                 { label: isOrgMode ? t('cockpit_org_forecast_net_result', 'Résultat net estimé') : t('cockpit_forecast_next_month_remaining', 'Marge nette estimée'), value: `${netVal >= 0 ? '+' : ''}${formatCurrency(netVal)}`, valueClass: netVal >= 0 ? 'text-green' : 'text-red' },
+                ...(savingsVal > 0 ? [
+                    { label: t('cockpit_forecast_sheet_savings', 'Épargne planifiée (virements vers vos autres comptes)'), value: neg(savingsVal) },
+                    { label: t('cockpit_forecast_sheet_account_change', 'Variation du compte'), value: `${netVal - savingsVal >= 0 ? '+' : ''}${formatCurrency(netVal - savingsVal)}`, valueClass: netVal - savingsVal >= 0 ? 'text-main' : 'text-red' }
+                ] : []),
                 ...(endBalVal !== null ? [
                     { label: endBalLabel, value: formatCurrency(endBalVal), valueClass: endBalVal >= 0 ? 'text-main' : 'text-red' }
                 ] : []),
@@ -1285,7 +1324,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
 
         mountForecastCards(container, {
             titleKey:forecastTitleKey, title:forecastTitle, byPeriod, badge:forecastBadge,
-            monthHint:byPeriod ? t('cockpit_forecast_period_month_tip', 'Projeté sur {month}, le mois qui couvre le plus de jours de cette période').replace('{month}',monthLabel) : '',
+            monthHint:byPeriod ? t('cockpit_forecast_period_month_tip', 'Opérations planifiées comptées sur ces dates ; rentrées et dépenses habituelles estimées pour un mois') : '',
             seasonBadge, seasonTooltip, simulatorLabel:simBtnText, simulatorEnabled:isSimEnabled,
             openSimulator:isSimEnabled ? openForecastSimulator : () => this.enableAndOpenSimulator(),
         }, [
