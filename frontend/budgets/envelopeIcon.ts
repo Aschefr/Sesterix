@@ -1,4 +1,4 @@
-// Icône d'une enveloppe, déduite de son nom puis de ses catégories : rien à régler.
+// Icône d'une enveloppe : celle choisie à la main, sinon déduite de son nom puis de ses catégories.
 // Dans le nom, le mot reconnu le plus à gauche l'emporte (« Voyages et cadeaux » prend l'avion).
 const RULES: [RegExp, string][] = [
     [/course|aliment|supermarche|epicerie|grocer|food/, 'shopping-cart'],
@@ -45,6 +45,11 @@ function earliest(text: string) {
     return found;
 }
 
-export function envelopeIcon(name: string, categories: readonly string[] = []) {
+// Les icônes proposées au choix : celles des règles, puis le portefeuille par défaut
+export const ENVELOPE_ICONS: readonly string[] = [...new Set(RULES.map(rule => rule[1])), 'wallet'];
+
+export function envelopeIcon(name: string, categories: readonly string[] = [], chosen?: string | null) {
+    // Une icône inconnue (planche plus ancienne ou plus récente) laisse la main à la déduction
+    if (chosen && ENVELOPE_ICONS.includes(chosen)) return chosen;
     return earliest(plain(name)) ?? earliest(plain(categories.join(' · '))) ?? 'wallet';
 }

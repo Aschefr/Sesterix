@@ -119,3 +119,42 @@ def test_ollama_safe_when_disabled():
     cfg = {"enabled": False, "url": "http://localhost:11434", "model": "mistral"}
     res = call_ollama_safe("Hello", cfg)
     assert res is None
+
+
+def test_budget_icon_is_kept_and_cleared(test_db):
+    """L'icône choisie à la main suit l'enveloppe ; vide, elle redevient automatique."""
+    from pydantic import ValidationError
+    from app.routers.budgets import BudgetUpdate
+    from app.services.budget_service import update_existing_budget, get_all_budgets
+
+    created = create_new_budget(BudgetCreate(name="Sorties", monthly_amount=80.0, categories=["Cinéma"], icon="confetti"), test_db)
+    assert created["icon"] == "confetti"
+    assert create_new_budget(BudgetCreate(name="Divers", monthly_amount=20.0, categories=["Divers"]), test_db)["icon"] is None
+
+    # Une autre modification ne touche pas à l'icône
+    assert update_existing_budget(created["id"], BudgetUpdate(monthly_amount=90.0), test_db)["icon"] == "confetti"
+    assert update_existing_budget(created["id"], BudgetUpdate(icon="gift"), test_db)["icon"] == "gift"
+    assert {b["name"]: b["icon"] for b in get_all_budgets(test_db)}["Sorties"] == "gift"
+
+    # Vide = retour à l'icône déduite du nom
+    assert update_existing_budget(created["id"], BudgetUpdate(icon=""), test_db)["icon"] is None
+    assert test_db.query(Budget).filter(Budget.id == created["id"]).first().icon is None
+
+    for bad in ("<svg>", "a b", "x" * 41):
+        with pytest.raises(ValidationError):
+            BudgetUpdate(icon=bad)
+
+
+def test_budget_icon_migration_adds_the_column_once():
+    from sqlalchemy import inspect, text
+    from app.migrations.versions.v43_budget_icon import upgrade
+
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE budgets (id INTEGER PRIMARY KEY, name TEXT NOT NULL, monthly_amount FLOAT NOT NULL)"))
+        conn.execute(text("INSERT INTO budgets (name, monthly_amount) VALUES ('Courses', 300)"))
+        upgrade(conn)
+        upgrade(conn)
+    assert "icon" in [c["name"] for c in inspect(engine).get_columns("budgets")]
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT name, icon FROM budgets")).fetchall() == [("Courses", None)]

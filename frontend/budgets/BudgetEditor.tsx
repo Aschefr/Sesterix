@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { flushSync } from 'react-dom';
 import { containerRoot, renderContainer } from '../containerRoot';
 import { BudgetIcon as Icon } from './BudgetIcon';
+import { LineIcon } from '../layout/LineIcon';
+import { ENVELOPE_ICONS, envelopeIcon } from './envelopeIcon';
 
 export interface BudgetEditorActions {
     showEditSection(): void;
@@ -24,6 +26,8 @@ export interface EnvelopeDraft {
     endDate: string;
     locked: boolean;
     closed: boolean;
+    /** Icône choisie à la main ; vide = déduite du nom et des catégories */
+    icon: string;
 }
 
 export function envelopeDraftPeriod(draft: EnvelopeDraft | null | undefined) {
@@ -81,6 +85,22 @@ const typeHints = {
     savings: 'bv_form_type_savings_hint',
 };
 
+const iconLabel = (name: string) => 'bv_icon_' + name.replace(/-/g, '_');
+
+// L'icône se déduit seule du nom : le choix à la main reste replié tant qu'on ne le demande pas
+function IconField({ t, draft, auto, change }: { t(key: string): string; draft: EnvelopeDraft; auto: string; change(changes: Partial<EnvelopeDraft>): void }) {
+    const [open, setOpen] = useState(false);
+    const chosen = ENVELOPE_ICONS.includes(draft.icon) ? draft.icon : '';
+    return <div id="budgetIconField" className="bv-field"><span className="bv-field-label">{t('bv_form_icon')}</span>
+        <div className="bv-icon-row"><span className="bv-row-ico" aria-hidden="true"><LineIcon name={chosen || auto} size={18} /></span>
+            <span className="bv-icon-state">{chosen ? t(iconLabel(chosen)) : t('bv_form_icon_auto')}</span>
+            <button type="button" className="btn btn-secondary bv-btn-compact" aria-expanded={open} aria-controls="budgetIconChoices" onClick={() => setOpen(!open)}>{t(open ? 'bv_form_icon_hide' : 'bv_form_icon_change')}</button></div>
+        {open && <div id="budgetIconChoices" role="group" aria-label={t('bv_form_icon')} className="bv-icon-grid">
+            <button type="button" className="bv-icon-opt bv-icon-opt--auto" aria-pressed={!chosen} title={t('bv_form_icon_auto_hint')} onClick={() => change({ icon: '' })}><LineIcon name={auto} size={18} /><span>{t('bv_form_icon_auto')}</span></button>
+            {ENVELOPE_ICONS.map(name => <button key={name} type="button" className="bv-icon-opt" data-icon={name} aria-pressed={chosen === name} aria-label={t(iconLabel(name))} title={t(iconLabel(name))} onClick={() => change({ icon: name })}><LineIcon name={name} size={18} /></button>)}
+        </div>}</div>;
+}
+
 function BudgetForm({ t, actions, org, draft, detailId, change, cancel, archive, preview, loading }: FormProps) {
     const [saving,setSaving]=useState(false);
     async function save() {
@@ -97,6 +117,7 @@ function BudgetForm({ t, actions, org, draft, detailId, change, cancel, archive,
                 <div className="bv-seg">{envelopeTypes.map(([value,id,label]) => <label key={id} className="bv-seg-opt"><input type="radio" name="budgetType" id={id} value={value} checked={(draft?.type ?? 'category') === value} onChange={() => change({ type: value }, true)} /><span>{t(label)}</span></label>)}</div>
                 <p id="budgetTypeHint" className="bv-field-hint">{t(typeHints[draft?.type ?? 'category'])}</p></div>
             <label className="bv-field"><span className="bv-field-label">{t('budget_label_name')}</span><input id="newBudgetName" value={draft?.name ?? ''} onChange={e => change({ name: e.target.value })} type="text" className="inline-input" maxLength={80} placeholder={t('bv_form_name_ph')} /></label>
+            {draft && !savings && <IconField key={draft.id ?? 'new'} t={t} draft={draft} auto={envelopeIcon(draft.name, draft.type === 'category' ? actions.selectedCategories : [])} change={change} />}
             <div className="bv-field-row"><label className="bv-field"><span className="bv-field-label" id="budgetAmountLabel">{t(savings ? 'bv_form_goal' : 'bv_detail_limit')}</span>
                 <span className="bv-input-suffix"><input type="number" id="newBudgetAmount" value={draft?.amount ?? ''} onChange={e => change({ amount: e.target.value })} className="inline-input" placeholder="0,00" min="0" step="0.01" inputMode="decimal" /><span aria-hidden="true">€</span></span></label>
                 <label className="bv-field" id="budgetPeriodField" style={{ display: savings ? 'none' : undefined }}><span className="bv-field-label">{t('budget_label_period')}</span><select id="newBudgetPeriod" className="inline-input" value={period} onChange={e => change({ period: e.target.value }, true)}>

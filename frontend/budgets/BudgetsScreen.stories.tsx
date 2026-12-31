@@ -15,7 +15,7 @@ import { mountedBudgetEditors, type EnvelopeDraft, type EditorView } from './Bud
 
 const newDraft: EnvelopeDraft = {
     id: null, name: '', amount: '', type: 'category', period: 'monthly',
-    startDate: '', endDate: '', locked: false, closed: false,
+    startDate: '', endDate: '', locked: false, closed: false, icon: '',
 };
 const sample = { ...newDraft, id: 42, name: 'Transport', amount: '125.75' };
 
@@ -264,11 +264,20 @@ export const EditorPersistence: StoryObj<typeof BudgetsScreen> = {
             await userEvent.selectOptions(canvas.getByRole('combobox', { name: fr.budget_label_period }), 'custom');
             await fireEvent.change(canvas.getByLabelText(fr.bv_custom_start), { target: { value: '2028-02-01' } });
             await fireEvent.change(canvas.getByLabelText(fr.bv_custom_end), { target: { value: '2028-02-29' } });
+            // Icône : déduite du nom tant qu'on ne choisit rien, puis celle qu'on choisit, enregistrée avec l'enveloppe
+            const iconField = canvasElement.querySelector<HTMLElement>('#budgetIconField')!;
+            await expect(iconField.querySelector('.bv-row-ico use')?.getAttribute('href')).toBe('#ni-airplane-tilt');
+            await expect(canvas.queryByRole('button', { name: fr.bv_icon_gift })).toBeNull();
+            await userEvent.click(canvas.getByRole('button', { name: fr.bv_form_icon_change }));
+            await expect(canvas.getByRole('button', { name: fr.bv_form_icon_auto })).toHaveAttribute('aria-pressed', 'true');
+            await userEvent.click(canvas.getByRole('button', { name: fr.bv_icon_gift }));
+            await expect(canvas.getByRole('button', { name: fr.bv_icon_gift })).toHaveAttribute('aria-pressed', 'true');
+            await expect(iconField.querySelector('.bv-row-ico use')?.getAttribute('href')).toBe('#ni-gift');
             await userEvent.click(canvas.getByRole('button', { name: fr.budget_btn_save }));
             await expect(post).toHaveBeenCalledWith('/api/budgets/', {
                 name: 'Voyage', monthly_amount: 125.75, is_project: true, period: 'custom',
                 categories: [], start_date: '2028-02-01', end_date: '2028-02-29', account_ids: [7],
-                envelope_type: 'spending', is_locked: true,
+                envelope_type: 'spending', is_locked: true, icon: 'gift',
             });
             await expect(canvas.queryByRole('dialog')).toBeNull();
             await expect(refreshSidebar).toHaveBeenCalledOnce();

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Body, Query
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, List
 from app.database import get_db
 
@@ -19,6 +19,10 @@ router = APIRouter(prefix="/api/budgets", tags=["budgets"])
 
 # ─── Schemas ──────────────────────────────────────────────────────────────────
 
+# Nom d'un symbole de la planche d'icônes ; vide = icône déduite du nom de l'enveloppe
+ICON_NAME = r"^[a-z0-9-]*$"
+
+
 class BudgetCreate(BaseModel):
     name: str
     monthly_amount: float
@@ -31,6 +35,7 @@ class BudgetCreate(BaseModel):
     envelope_type: Optional[str] = "spending"  # "spending" or "savings"
     is_locked: Optional[bool] = False
     base_annual_amount: Optional[float] = None
+    icon: Optional[str] = Field(None, max_length=40, pattern=ICON_NAME)
 
 
 class BudgetUpdate(BaseModel):
@@ -46,6 +51,7 @@ class BudgetUpdate(BaseModel):
     envelope_type: Optional[str] = None
     is_locked: Optional[bool] = None
     base_annual_amount: Optional[float] = None
+    icon: Optional[str] = Field(None, max_length=40, pattern=ICON_NAME)
 
 
 class AllocationCreate(BaseModel):

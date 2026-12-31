@@ -408,6 +408,7 @@ def budget_to_dict(b: Budget, db: Session) -> dict:
         "envelope_type": b.envelope_type or "spending",
         "is_locked": bool(b.is_locked) if b.is_locked is not None else False,
         "base_annual_amount": b.base_annual_amount,
+        "icon": b.icon or None,
     }
 
 def get_all_budgets(db: Session) -> List[dict]:
@@ -436,6 +437,7 @@ def get_all_budgets(db: Session) -> List[dict]:
             "envelope_type": b.envelope_type or "spending",
             "is_locked": bool(b.is_locked) if b.is_locked is not None else False,
             "base_annual_amount": b.base_annual_amount,
+            "icon": b.icon or None,
         }
         for b in budgets
     ]
@@ -463,6 +465,7 @@ def create_new_budget(data, db: Session) -> dict:
         account_ids=serialize_account_ids(data.account_ids),
         envelope_type=data.envelope_type or "spending",
         is_locked=bool(getattr(data, "is_locked", False) or False),
+        icon=getattr(data, "icon", None) or None,
         base_annual_amount=getattr(data, "base_annual_amount", None) or (data.monthly_amount * 12 if period != "yearly" else data.monthly_amount),
     )
     db.add(b)
@@ -500,6 +503,9 @@ def update_existing_budget(budget_id: int, data, db: Session) -> dict:
             continue
         if k == "account_ids":
             setattr(b, k, serialize_account_ids(v))
+            continue
+        if k == "icon":
+            setattr(b, k, v or None)
             continue
         setattr(b, k, v)
 
@@ -792,6 +798,7 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
             "is_closed": b.is_closed,
             "is_locked": bool(b.is_locked) if b.is_locked is not None else False,
             "envelope_type": b.envelope_type or "spending",
+            "icon": b.icon or None,
             "budget_amount": budget_amount,
             "expenses": expenses,
             "reconciled_expenses": reconciled_expenses,

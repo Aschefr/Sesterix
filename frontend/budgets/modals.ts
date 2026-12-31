@@ -396,7 +396,7 @@ export const budgetModals = controllerMethods<Host & Pick<typeof budgetRender,'_
     showAddForm() {
         this._openForm({
             id: null, name: '', amount: '', type: 'category', period: 'monthly',
-            startDate: '', endDate: '', locked: false, closed: false,
+            startDate: '', endDate: '', locked: false, closed: false, icon: '',
         });
     },
 
@@ -416,7 +416,7 @@ export const budgetModals = controllerMethods<Host & Pick<typeof budgetRender,'_
             id, name: budget.name, amount: Number(budget.monthly_amount || 0).toFixed(2),
             type: budget.is_project ? 'project' : budget.envelope_type === 'savings' ? 'savings' : 'category',
             period: budget.period || 'monthly', startDate: budget.start_date || '', endDate: budget.end_date || '',
-            locked: !!budget.is_locked, closed: !!budget.is_closed,
+            locked: !!budget.is_locked, closed: !!budget.is_closed, icon: budget.icon || '',
         }, budget, returnTo);
     },
 
@@ -447,7 +447,7 @@ export const budgetModals = controllerMethods<Host & Pick<typeof budgetRender,'_
         const envelope_type = isSavings ? 'savings' : 'spending';
         const account_ids = window.app?.config?.enable_org_mode === 'true' ? this.getSelectedAccounts() : null;
         const isLocked = draft.locked;
-        const payload = { name, monthly_amount: amount, period, is_project: isProject, categories, start_date: startDate, end_date: endDate, account_ids, envelope_type, is_locked: isLocked };
+        const payload = { name, monthly_amount: amount, period, is_project: isProject, categories, start_date: startDate, end_date: endDate, account_ids, envelope_type, is_locked: isLocked, icon: draft.icon };
 
         try {
             let savedId = id;

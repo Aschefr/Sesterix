@@ -23,6 +23,9 @@ export const SpendingActions:StoryObj<typeof EnvelopeCard> = {
         await expect(envelopeIcon('Électronique et Loisirs Tech')).toBe('laptop');
         await expect(envelopeIcon('Enveloppe 3',['Tram','Essence'])).toBe('car');
         await expect(envelopeIcon('Enveloppe 3')).toBe('wallet');
+        // Choisie à la main, elle passe devant le nom ; inconnue, elle laisse la main à la déduction
+        await expect(envelopeIcon('Voyages et Cadeaux',[],'gift')).toBe('gift');
+        await expect(envelopeIcon('Voyages et Cadeaux',[],'inconnue')).toBe('airplane-tilt');
     },
 };
 export const ManageSavings:StoryObj<typeof EnvelopeCard> = {

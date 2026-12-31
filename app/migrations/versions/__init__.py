@@ -46,6 +46,7 @@ from app.migrations.versions import (
     v40_refused_transfers_from_bank,
     v41_transfer_second_bank_line,
     v42_automatic_scores,
+    v43_budget_icon,
 )
 
 ALL_MIGRATIONS: List[Migration] = [
@@ -90,4 +91,5 @@ ALL_MIGRATIONS: List[Migration] = [
     Migration(v40_refused_transfers_from_bank.VERSION, v40_refused_transfers_from_bank.DESCRIPTION, v40_refused_transfers_from_bank.upgrade),
     Migration(v41_transfer_second_bank_line.VERSION, v41_transfer_second_bank_line.DESCRIPTION, v41_transfer_second_bank_line.upgrade),
     Migration(v42_automatic_scores.VERSION, v42_automatic_scores.DESCRIPTION, v42_automatic_scores.upgrade),
+    Migration(v43_budget_icon.VERSION, v43_budget_icon.DESCRIPTION, v43_budget_icon.upgrade),
 ]

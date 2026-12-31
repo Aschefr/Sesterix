@@ -11,7 +11,7 @@ export interface Envelope {
     monthly_amount?: number;
     id:number; name:string; budget_amount?:number; spent_to_date?:number; spent?:number; planned?:number;
     expected_percent?:number; status?:string; is_fixed_charges?:boolean; period?:string; start_date?:string; end_date?:string;
-    is_locked?:boolean; is_closed?:boolean; is_project?:boolean; envelope_type?:string; categories?:string[]; account_ids?:number[];
+    is_locked?:boolean; icon?:string|null; is_closed?:boolean; is_project?:boolean; envelope_type?:string; categories?:string[]; account_ids?:number[];
     percent_to_date?:number; percent?:number; account_names?:string[]; balance?:number; funded?:number; withdrawn?:number;
 }
 interface Host extends EnvelopeActions {
@@ -244,7 +244,7 @@ export const budgetRender = controllerMethods<Host>()({
                 amount:formatCurrency(gauge.spent),limit:formatCurrency(gauge.limit),status:gauge.statusText,
                 meta:b.period==='custom' ? tp('bv_dated_range',{start:fmtDate(b.start_date),end:fmtDate(b.end_date)},'Du {start} au {end}') : undefined,
                 figure:{id:`budget:env:${b.id}:${seenPeriod(b.period)}`,value:gauge.spent},
-                limitValue:gauge.limit,leftWord:gauge.leftWord,note:gauge.note,short:gauge.short,idle:gauge.idle,icon:envelopeIcon(b.name,b.categories),
+                limitValue:gauge.limit,leftWord:gauge.leftWord,note:gauge.note,short:gauge.short,idle:gauge.idle,icon:envelopeIcon(b.name,b.categories,b.icon),
                 categories:b.categories,added:change?.added,pct:gauge.pct,plannedPct:gauge.plannedPct,pace:gauge.showPace ? gauge.expected : undefined,
                 change:!change ? undefined : change.kind==='created' ? t('bv_change_created','Nouvelle enveloppe') :
                     change.kind==='adjusted' ? tp('bv_change_adjusted',{from:formatCurrency(change.from),to:formatCurrency(change.to)},'Plafond ajusté : {from} → {to}') :
