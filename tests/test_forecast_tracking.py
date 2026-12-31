@@ -798,3 +798,39 @@ def test_assistant_places_a_yearly_charge_in_the_month_it_is_paid(db):
 
     assert figures.commitments(db, month=1)["items"][0]["in_month"] == 0.0
     assert figures.commitments(db, month=6)["items"][0]["in_month"] == 120.0
+
+
+# ── Échéance sautée : ni le simulateur ni le plan du Cockpit ne la prévoient une seconde fois ───────────────────────
+def _fixed_in(run, month):
+    data = next(m for m in run["monthly_data"] if m["month"] == month.strftime("%Y-%m"))
+    return [i for i in data["fixed_items"] if i["description"] == "Assurance annuelle"]
+
+
+def test_simulator_does_not_plan_a_skipped_monthly_occurrence_again(db):
+    from app.services.simulator_engine import run_simulation
+    _life(db)
+    _yearly(db, 9, _month(-1), frequency="Monthly")
+    skipped, following = _month(1), _month(2)
+    db.add(Transaction(date_saisie=_month(-1), date_operation=skipped, description="Assurance annuelle", amount=120.0,
+                       type="expense_fixed", from_account_id=COURANT, recurrence_id=9, is_skipped=True))
+    db.commit()
+
+    run = run_simulation(db=db, horizon_months=4, account_id=COURANT, income_mode="auto", projection_profile="recommended")
+
+    assert _fixed_in(run, skipped) == []
+    assert [i["amount"] for i in _fixed_in(run, following)] == [120.0]
+    assert forecast_tracking._planned_recurrences(db, {COURANT}, skipped.replace(day=1), skipped.replace(day=28)) == []
+
+
+def test_simulator_does_not_plan_a_skipped_yearly_occurrence_again(db):
+    from app.services.simulator_engine import run_simulation
+    _life(db)
+    skipped = _month(3)
+    _yearly(db, 9, _add_months(skipped, -12))
+    db.add(Transaction(date_saisie=_month(-1), date_operation=skipped, description="Assurance annuelle", amount=120.0,
+                       type="expense_fixed", from_account_id=COURANT, recurrence_id=9, is_skipped=True))
+    db.commit()
+
+    run = run_simulation(db=db, horizon_months=13, account_id=COURANT, income_mode="auto", projection_profile="recommended")
+
+    assert [m["month"] for m in run["monthly_data"] if any(i["description"] == "Assurance annuelle" for i in m["fixed_items"])] == []

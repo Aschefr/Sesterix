@@ -41,6 +41,7 @@ export const overview = controllerMethods<{}>()({
     _forecastSummary: null as Forecast | null,
     // Compte de la prévision reçue ('' = tous) : la tuile « Fin de cycle » n'affiche pas celle d'un autre compte
     _forecastAccountKey: null as string | null,
+    _forecastFailedKey: null as string | null,
     _pendingData: null as Pending | null,
     _currentSheetTileKey: '',
     _cachedCockpitTileData: {} as Record<string,Tile>,
@@ -69,32 +70,52 @@ export const overview = controllerMethods<{}>()({
     _queuedInit: false,
 
 
+    _rhythmRequest: 0,
+    _forecastRequest: 0,
+
+    // Une réponse arrivée après un autre changement de compte est ignorée ; sans réponse, la moyenne du compte
+    // précédent ne reste pas en place : elle est recalculée sur les opérations chargées du compte choisi
     async _fetchRhythmAverages() {
+        const request = ++this._rhythmRequest;
+        let data: MonthlyAverages | null = null;
         try {
             const accParam = this._selectedAccountId ? `&account_id=${this._selectedAccountId}` : '';
             const lookback = this._statsLookback || '6m';
-            const data = await API.get<MonthlyAverages>(`/api/stats/rhythm?lookback=${lookback}${accParam}`);
-            if (data) {
-                this._cachedMonthlyAverages = { ...data, _serverComputed: true };
-                this._renderCockpit();
-            }
+            data = await API.get<MonthlyAverages>(`/api/stats/rhythm?lookback=${lookback}${accParam}`);
         } catch (e) {
             console.warn('[OverviewView] Erreur actualisation rhythm averages:', e);
         }
+        if (request !== this._rhythmRequest) return;
+        if (data) {
+            this._cachedMonthlyAverages = { ...data, _serverComputed: true };
+        } else {
+            this._cachedMonthlyAverages = { income: 0, fixed: 0, variable: 0 };
+            this._calculateAverages();
+        }
+        this._renderCockpit();
     },
 
     async _fetchForecastSummary(simAccParam = '', pending: Promise<Forecast> | null = null) {
+        const request = ++this._forecastRequest;
         try {
             const fs = await (pending || API.get<Forecast>('/api/simulator/forecast-summary' + simAccParam));
+            // Deux changements de compte rapprochés : seule la dernière demande compte
+            if (request !== this._forecastRequest) return;
+            this._forecastFailedKey = null;
             if (fs) {
                 this._forecastSummary = fs;
                 this._forecastAccountKey = simAccParam.replace('?account_id=', '');
                 this._renderCockpitForecast();
+                // Une fiche ouverte pendant l'attente (barres « Prévu ») suit l'arrivée de la prévision
+                infoSheet.current?.refresh();
                 // La tuile « Fin de cycle » lit la prévision : redessinée à son arrivée
                 if (this._stats) this._renderCockpit();
             }
         } catch (err) {
             console.warn('[OverviewView] Erreur chargement forecast summary:', err);
+            if (request !== this._forecastRequest) return;
+            this._forecastFailedKey = simAccParam.replace('?account_id=', '');
+            this._renderCockpitForecast();
         }
     },
 
@@ -155,6 +176,7 @@ export const overview = controllerMethods<{}>()({
             const lookback = this._statsLookback || '6m';
             const accParam = this._selectedAccountId ? `&account_id=${this._selectedAccountId}` : '';
             const simAccParam = this._selectedAccountId ? `?account_id=${this._selectedAccountId}` : '';
+            const accountAtStart = this._selectedAccountId;
 
             // Non attendu : le widget met à jour sa tuile lui-même dès que le statut arrive
             this._renderAutopilotWidget().catch(e => console.warn('[OverviewView] Erreur widget autopilot:', e));
@@ -188,7 +210,10 @@ export const overview = controllerMethods<{}>()({
                 window.BankSyncView.pendingDiscrepancies = pendingData.discrepancies_by_tx_id;
             }
 
-            if (rhythmAverages) {
+            // Compte changé pendant ce chargement : moyenne et prévision demandées ici sont celles de l'ancien compte,
+            // le changement de compte a lancé les siennes
+            const sameAccount = this._selectedAccountId === accountAtStart;
+            if (rhythmAverages && sameAccount) {
                 this._cachedMonthlyAverages = { ...rhythmAverages, _serverComputed: true };
             }
 
@@ -203,6 +228,15 @@ export const overview = controllerMethods<{}>()({
             if (historyInUse) this._loadChartHistory();
             this._accountsMap = {};
             this._accounts.forEach(a => { this._accountsMap[a.id] = a; });
+            // Compte choisi clôturé ou supprimé depuis : retour à « Tous les comptes », comme l'annonce le sélecteur
+            // (sinon les tuiles restaient filtrées sur un compte qui n'est plus proposé)
+            const chosen = this._selectedAccountId ? this._accounts.find(a => String(a.id) === String(this._selectedAccountId)) : null;
+            if (this._selectedAccountId && (!chosen || chosen.is_closed)) {
+                this._populateAccountSelect();
+                this._checkBankConnections().catch(e => console.warn('[OverviewView] Erreur check connections:', e));
+                await this.onAccountChange('');
+                return;
+            }
 
             this._populateAccountSelect();
             this._renderHealthBadge(stats);
@@ -214,8 +248,10 @@ export const overview = controllerMethods<{}>()({
 
             // ── CHARGEMENT EN ARRIÈRE-PLAN (Non-bloquant) ──────────────────────
             // Prévision et suivi, déjà demandés : dessinés dès leur arrivée (le suivi a besoin des stats ci-dessus)
-            this._fetchForecastSummary(simAccParam, forecastSummaryReq).catch(e => console.warn('[OverviewView] Erreur forecast summary:', e));
-            this._fetchForecastTracking(simAccParam, forecastTrackingReq);
+            if (sameAccount) {
+                this._fetchForecastSummary(simAccParam, forecastSummaryReq).catch(e => console.warn('[OverviewView] Erreur forecast summary:', e));
+                this._fetchForecastTracking(simAccParam, forecastTrackingReq);
+            }
             this._checkBankConnections().catch(e => console.warn('[OverviewView] Erreur check connections:', e));
         } finally {
             this._initInFlight = false;
@@ -248,7 +284,8 @@ export const overview = controllerMethods<{}>()({
 
     async onAccountChange(accId: string) {
         this._selectedAccountId = accId || '';
-        this.saveConfig({ overview_account_id: this._selectedAccountId });
+        // Le point lit le compte enregistré sur le serveur : rechargé une fois le choix enregistré
+        void this.saveConfig({ overview_account_id: this._selectedAccountId }).then(() => overviewPoint.load());
         if (window.ProfileStorage) {
             window.ProfileStorage.set('overview_account_id', this._selectedAccountId);
         }

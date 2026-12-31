@@ -1,7 +1,7 @@
 import type {CockpitStats} from './cockpitFinances';
 import {LineIcon} from '../layout/LineIcon';
 
-export interface HealthSnapshot {stats:CockpitStats; provisionalTip:string; organization:boolean}
+export interface HealthSnapshot {stats:CockpitStats; provisionalTip:string; organization:boolean; forecastDeficit?:boolean}
 
 export function HealthBadge({model,t,money}:{model?:HealthSnapshot; t(key:string):string; money(value:number):string}) {
     if (!model) return <div id="ovHealthBadge" className="overview-health-badge">—</div>;
@@ -22,6 +22,10 @@ export function HealthBadge({model,t,money}:{model?:HealthSnapshot; t(key:string
     } else if (stats.rest_to_live < 0) {
         tone='warning'; icon='warning-circle';
         label=t('overview_health_warning') || '⚡ Reste à vivre négatif';
+    } else if (model.forecastDeficit) {
+        // Pas d'alerte de découvert, mais la prévision de fin de période (dépenses courantes estimées comprises) est négative
+        tone='warning'; icon='warning-circle';
+        label=t('overview_health_forecast_deficit') || 'Solde prévu négatif';
     } else if (provisionalTip) {
         tone='warning'; icon='hourglass';
         label=t('overview_health_provisional');

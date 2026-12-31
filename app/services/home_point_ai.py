@@ -106,9 +106,14 @@ def ai_config(db: Session) -> Optional[dict]:
 
 def fingerprint(f: dict, lang: str) -> str:
     """Ce qui justifie de réécrire le paragraphe. Le reste à vivre compte par paliers : quelques euros dépensés ne
-    changent pas le point."""
+    changent pas le point, et son montant est remis à jour dans le texte (live_figures). Les autres chiffres donnés à
+    l'IA et qui bougent en cours de période (solde prévu, dépenses courantes, total des charges fixes) comptent par
+    paliers de 100 eux aussi (comme la marge de la période suivante) : un écart net réécrit le paragraphe, pas chaque
+    euro dépensé."""
     rav = f["rav"]["amount"]
     step = max(50.0, abs(rav) * 0.15)
+    shown = [None if v is None else round(v / 100) for v in (
+        (f.get("forecast") or {}).get("end_balance"), (f.get("pace") or {}).get("spent"), (f.get("fixed") or {}).get("total"))]
     parts = [
         PROMPT_VERSION, lang, f["period"]["start"], f["health"], f.get("provisional"), round(rav / step), rav < 0,
         sorted((c["recurrence_id"], c["status"], c["new"]) for c in f.get("price_changes") or []),
@@ -117,7 +122,7 @@ def fingerprint(f: dict, lang: str) -> str:
         sorted((r["recurrence_id"], r["date"]) for r in f.get("rare_upcoming") or []),
         sorted(x["id"] for x in f.get("late") or []),
         (f.get("overdraft") or {}).get("date"), (f.get("pace") or {}).get("status"), (f.get("season") or {}).get("pct"),
-        bool(f.get("next")), round(((f.get("next") or {}).get("net") or 0) / 100),
+        bool(f.get("next")), round(((f.get("next") or {}).get("net") or 0) / 100), shown,
     ]
     return hashlib.sha1(json.dumps(parts, default=str).encode()).hexdigest()[:16]
 
@@ -162,29 +167,65 @@ def _amount_pattern(value: float, sym: str, code: str) -> str:
     return rf"(?:{re.escape(sym)}[\s  ]?{num}|{num}{after})"
 
 
+# Ce qui désigne le reste à vivre et le « par jour » dans une phrase
+RAV_WORDS = r"(?i:reste à vivre|trésorerie disponible|left to spend|money left|available cash)"
+PER_DAY = r"(?=[\s\u00a0\u202f]?(?:par jour|per day|a day|/ ?(?:jour|day|j\b)))"
+
+
+def _also_another_figure(value: float, f: dict, lang: str, sym: str, code: str) -> bool:
+    """Ce montant est aussi celui d'une autre ligne donnée à l'IA (une échéance, une charge…) : dans le texte, on ne
+    peut pas le prendre pour le reste à vivre sans regarder les mots autour."""
+    others = "\n".join(" · ".join((d["text"], d["value"], d["sub"])) for d in T.details(f, lang) if d["kind"] != "rav")
+    return bool(re.search(_amount_pattern(value, sym, code), others))
+
+
 def live_figures(text: str, written: dict, f: dict, lang: str) -> str:
     """Le paragraphe garde ses mots jusqu'à la prochaine réécriture, mais pas ses chiffres : le reste à vivre et le
     « par jour » cités sont remplacés par ceux du moment, comme dans la tuile juste au-dessus. Un montant que l'IA a
-    écrit autrement reste tel quel."""
+    écrit autrement reste tel quel.
+
+    Seuls ces deux chiffres bougent. Un ancien montant qui est aussi celui d'une autre ligne (une échéance du même
+    prix) n'est remplacé que là où les mots le désignent : près de « reste à vivre », devant « par jour ». Tout se
+    fait en un seul passage : un chiffre déjà remplacé n'est pas relu (le nouveau reste à vivre peut valoir l'ancien
+    « par jour »)."""
     cur = f.get("currency") or "EUR"
-    sym = T.SYMBOLS.get(cur.upper(), cur.upper())
+    sym, code = T.SYMBOLS.get(cur.upper(), cur.upper()), cur.upper()
     now = _figures(f)
-    for name in ("rav", "per_day"):
-        old, new = written.get(name), now[name]
-        if old is None or new is None or T.money(abs(old), lang, cur) == T.money(abs(new), lang, cur):
-            continue
-        text = re.sub(_amount_pattern(old, sym, cur.upper()), lambda m: T.money(abs(new), lang, cur), text)
-    # Sous 100, l'IA arrondit parfois le « par jour » à l'euro (« soit 32 € par jour ») : remplacé lui aussi, mais
-    # seulement devant « par jour », pour ne pas toucher un autre montant égal
+    rules = []  # (motif, nouveau montant), du plus précis au plus large : le premier qui convient l'emporte
     old, new = written.get("per_day"), now["per_day"]
-    if old is not None and new is not None and round(abs(old), 2) != round(abs(new), 2):
-        # Arrondi au demi supérieur, comme la tuile. À ,50 pile, l'IA a pu écrire l'un ou l'autre des deux entiers voisins
-        target = int(abs(new) + 0.5)
-        for whole in sorted({round(abs(old)), int(abs(old) + 0.5)} - {target}):
-            pattern = _amount_pattern(whole, sym, cur.upper())
-            text = re.sub(rf"{pattern}(?=[\s\u00a0\u202f]?(?:par jour|per day|a day|/ ?(?:jour|day|j\b)))",
-                          lambda m: T.money(target, lang, cur, cents=False), text)
-    return text
+    day_anywhere = None
+    if old is not None and new is not None:
+        if T.money(abs(old), lang, cur) != T.money(abs(new), lang, cur):
+            pattern = _amount_pattern(old, sym, code)
+            rules.append((pattern + PER_DAY, T.money(abs(new), lang, cur)))
+            if not _also_another_figure(old, f, lang, sym, code):
+                day_anywhere = (pattern, T.money(abs(new), lang, cur))
+        # Sous 100, l'IA arrondit parfois le « par jour » à l'euro (« soit 32 € par jour ») : remplacé lui aussi, mais
+        # seulement devant « par jour », pour ne pas toucher un autre montant égal
+        if round(abs(old), 2) != round(abs(new), 2):
+            # Arrondi au demi supérieur, comme la tuile. À ,50 pile, l'IA a pu écrire l'un ou l'autre des deux entiers voisins
+            target = int(abs(new) + 0.5)
+            for whole in sorted({round(abs(old)), int(abs(old) + 0.5)} - {target}):
+                rules.append((_amount_pattern(whole, sym, code) + PER_DAY, T.money(target, lang, cur, cents=False)))
+    old, new = written.get("rav"), now["rav"]
+    if old is not None and new is not None and T.money(abs(old), lang, cur) != T.money(abs(new), lang, cur):
+        pattern, amount = _amount_pattern(old, sym, code), T.money(abs(new), lang, cur)
+        if _also_another_figure(old, f, lang, sym, code):
+            # « reste à vivre … 800 € » sans autre chiffre entre les deux, ou « 800 € de reste à vivre »
+            rules.append((rf"(?P<lead>{RAV_WORDS}[^.;!?\d]*?){pattern}", amount))
+            rules.append((rf"{pattern}(?=[\s\u00a0\u202f](?:de )?{RAV_WORDS})", amount))
+        else:
+            rules.append((pattern, amount))
+    if day_anywhere:
+        rules.append(day_anywhere)
+    if not rules:
+        return text
+
+    def swap(m):
+        # Le groupe refermé en dernier est la règle (r0, r1…) ; les mots qui désignent le reste à vivre sont gardés
+        return (m.groupdict().get("lead") or "") + rules[int(m.lastgroup[1:])][1]
+
+    return re.sub("|".join(f"(?P<r{i}>{pattern})" for i, (pattern, _) in enumerate(rules)), swap, text)
 
 
 def _profile() -> Optional[str]:

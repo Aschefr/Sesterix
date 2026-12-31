@@ -31,9 +31,12 @@ interface Header {
     simulatorEnabled:boolean; openSimulator():void;
 }
 
-export function mountForecastLoading(host:HTMLElement) {
+export function mountForecastLoading(host:HTMLElement, failed = false) {
+    const t = (key:string, fallback:string) => window.i18n?.t?.(key) || fallback;
     flushSync(() => containerRoot(host).render(<div className="cockpit-forecast-loading"
-        style={{textAlign:'center',padding:16,color:'var(--text-muted)'}}><LineIcon name="hourglass"/> Chargement des prévisions...</div>));
+        style={{textAlign:'center',padding:16,color:'var(--text-muted)'}}>{failed
+            ? t('cockpit_forecast_unavailable', 'Prévision indisponible pour le moment.')
+            : <><LineIcon name="hourglass"/> {t('cockpit_forecast_loading', 'Chargement des prévisions...')}</>}</div>));
 }
 
 export function ForecastPanel({header,cards,select}: Props & {header:Header}) {

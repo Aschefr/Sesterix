@@ -1110,13 +1110,13 @@ def run_simulation(
         first_day = date(y, m, 1)
         last_day = date(y, m, monthrange(y, m)[1])
 
-        # 1. Recensement de toutes les récurrences déjà honorées pour ce mois (rapprochées OU non)
-        # pour éviter d'ajouter des récurrences théoriques en double
+        # 1. Recensement de toutes les récurrences déjà inscrites pour ce mois (rapprochées OU non)
+        # pour éviter d'ajouter des récurrences théoriques en double. Une échéance sautée est inscrite elle aussi :
+        # elle ne compte pas, et n'est pas prévue une seconde fois (comme forecast_tracking._planned_recurrences)
         month_all_rec_query = db.query(Transaction.recurrence_id).filter(
             Transaction.date_operation >= first_day,
             Transaction.date_operation <= last_day,
             Transaction.recurrence_id.isnot(None),
-            (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
         )
         if target_acc_ids:
             month_all_rec_query = month_all_rec_query.filter(

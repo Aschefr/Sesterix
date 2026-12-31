@@ -496,3 +496,57 @@ def test_get_upcoming_expenses_tool(db_session):
     res_date = get_upcoming_expenses_tool(db_session, days=30, sort_by="date")
     dates = [x["date"] for x in res_date["all_upcoming_expenses"]]
     assert dates == sorted(dates)
+
+
+def test_recurrence_schedule_follows_the_last_operation_like_the_simulator(db_session):
+    """Une trimestrielle créée depuis une opération pas encore pointée de novembre tombe en février, mai, août et
+    novembre pour tous les outils, comme pour le simulateur (figures.commitments), et non en janvier, avril, juillet
+    et octobre. Une annuelle suit sa dernière opération avant son mois enregistré."""
+    from app.services.chat import figures
+    from app.services.chat.tools.read_tools import get_recurrence_templates_tool, get_upcoming_expenses_tool
+
+    db_session.add_all([
+        RecurrenceTemplate(id=971, description="Assurance trimestrielle", amount=120.0, type="expense_fixed",
+                           frequency="Quarterly", day_of_month=10, from_account_id=1, category="Assurance"),
+        RecurrenceTemplate(id=972, description="Cotisation annuelle", amount=90.0, type="expense_fixed",
+                           frequency="Yearly", day_of_month=28, month_of_year=3, from_account_id=1, category="Loisirs"),
+        Transaction(date_operation=date(2025, 11, 10), description="Assurance trimestrielle", amount=120.0,
+                    type="expense_fixed", from_account_id=1, recurrence_id=971, reconciliation_date=None),
+        Transaction(date_operation=date(2025, 3, 28), description="Cotisation annuelle", amount=90.0,
+                    type="expense_fixed", from_account_id=1, recurrence_id=972, reconciliation_date=date(2025, 3, 28)),
+        Transaction(date_operation=date(2026, 4, 2), description="Cotisation annuelle", amount=90.0,
+                    type="expense_fixed", from_account_id=1, recurrence_id=972, reconciliation_date=None),
+    ])
+    db_session.commit()
+
+    templates = {t["id"]: t for t in get_recurrence_templates_tool(db_session)["templates"]}
+    assert templates[971]["applicable_months"] == [2, 5, 8, 11]
+    assert int(templates[971]["next_expected_date"][5:7]) in (2, 5, 8, 11)
+    assert templates[972]["applicable_months"] == [4]
+    assert templates[972]["last_payment_date"] == "2025-03-28"  # la dernière opération pointée reste le dernier paiement
+
+    in_month = {m: {i["id"]: i["in_month"] for i in figures.commitments(db_session, month=m)["items"]} for m in range(1, 13)}
+    assert [m for m in range(1, 13) if in_month[m][971]] == templates[971]["applicable_months"]
+    assert [m for m in range(1, 13) if in_month[m][972]] == templates[972]["applicable_months"]
+
+    upcoming = get_upcoming_expenses_tool(db_session, days=180)["all_upcoming_expenses"]
+    quarterly = [u for u in upcoming if u.get("recurrence_id") == 971]
+    assert len(quarterly) == 1 and int(quarterly[0]["date"][5:7]) in (2, 5, 8, 11)
+
+
+def test_upcoming_expenses_do_not_propose_a_skipped_occurrence_again(db_session):
+    """Une échéance sautée reste inscrite pour son mois : l'assistant ne la reprogramme pas comme dépense à venir."""
+    from datetime import timedelta
+    from app.services.chat.tools.read_tools import get_upcoming_expenses_tool
+
+    due = date.today() + timedelta(days=12)
+    db_session.add_all([
+        RecurrenceTemplate(id=981, description="Salle de sport", amount=35.0, type="expense_fixed",
+                           frequency="Monthly", day_of_month=due.day, from_account_id=1, category="Loisirs"),
+        Transaction(date_operation=due, description="Salle de sport", amount=35.0, type="expense_fixed",
+                    from_account_id=1, recurrence_id=981, reconciliation_date=None, is_skipped=True),
+    ])
+    db_session.commit()
+
+    upcoming = get_upcoming_expenses_tool(db_session, days=20)["all_upcoming_expenses"]
+    assert [u for u in upcoming if u.get("recurrence_id") == 981] == []

@@ -401,3 +401,178 @@ def test_forecast_status_waits_for_the_day_after_the_forecast_is_recorded():
     assert H._tracking_status({"available": True, "status": "on_track", "is_first_day": True}) is None
     assert H._tracking_status({"available": False, "status": "on_track"}) is None
     assert H._tracking_status(None) is None
+
+
+# ── Contrôle du Cockpit : Le point et la carte « Cap sur la prochaine période » disent la même chose ──────────────
+
+def _forecast_next(raw_net=490.0, **next_month):
+    """La prévision du Cockpit, réduite à ce que lit Le point : le mois calendaire brut (2 000 de paie) et la période
+    de paie de la carte, qui s'ouvre sur la paie de décembre et sa prime (4 000)."""
+    month = {"month": "2027-01", "income": 2000.0, "total_expense": 2000.0 - raw_net, "net_savings": raw_net,
+             "seasonal_pct": 0}
+    card = {"month": "2027-01", "projected_income": 4000.0, "fixed_charges": 1000.0, "total_expenses": 1510.0,
+            "projected_net": 2490.0, "seasonal_pct": 0, "period_start": "2026-12-29", "period_end": "2027-01-28"}
+    return {"trajectory_3m": {"months": [month]}, "next_month": {**card, **next_month}}
+
+
+def test_next_period_reads_the_pay_period_of_the_cockpit_card(db):
+    """Paie le 29 avec une prime en décembre : la période du 29 déc. au 28 janv. reçoit la paie de décembre. Le point
+    lisait le mois de janvier brut et annonçait une autre marge que la carte."""
+    nxt = (date(2026, 12, 29), date(2027, 1, 28))
+    out = H._next_period(db, {}, nxt, _forecast_next())
+    assert (out["income"], out["expenses"], out["net"]) == (4000.0, 1510.0, 2490.0)
+    assert (out["start"], out["end"]) == ("2026-12-29", "2027-01-28")
+    f = _facts(period={**_facts()["period"], "days_elapsed": 27, "days_left": 4}, next=out)
+    assert f"Période suivante : {T.money(2490.0, 'fr')} de marge prévue." in T.summary(f, "fr")
+    line = next(x for x in T.details(f, "fr") if x["kind"] == "next")
+    assert line["value"] == T.money(2490.0, "fr", signed=True)
+    assert line["sub"].startswith(f"revenus {T.money(4000.0, 'fr')}, dépenses {T.money(1510.0, 'fr')}")
+
+
+def test_health_follows_the_margin_of_the_cockpit_card(db):
+    """Mois brut dans le rouge, période de paie dans le vert : la couleur du point suit la carte."""
+    nxt = (date(2026, 12, 29), date(2027, 1, 28))
+    out = H._next_period(db, {}, nxt, _forecast_next(raw_net=-300.0, projected_net=200.0))
+    assert H._health(_facts(next=out)) == "ok"
+    out = H._next_period(db, {}, nxt, _forecast_next(raw_net=300.0, projected_net=-200.0))
+    assert H._health(_facts(next=out)) == "watch"
+
+
+def test_next_period_without_pay_cycle_reads_the_next_calendar_month(db):
+    """Sans cycle de paie, la carte montre le mois suivant : Le point le lit s'il est bien celui qu'il annonce."""
+    january = (date(2027, 1, 1), date(2027, 1, 31))
+    card = _forecast_next(period_start=None, period_end=None)
+    assert H._next_period(db, {}, january, card)["net"] == 2490.0
+    assert "net" not in H._next_period(db, {}, january, _forecast_next(period_start=None, period_end=None, month="2027-02"))
+    assert "net" not in H._next_period(db, {}, january, None)
+
+
+def test_next_period_fixed_costs_are_those_of_the_simulator(db):
+    """« dont … de charges fixes » : le chiffre de la carte (mensualité de prêt comprise), pas un autre calcul."""
+    _tpl(db, 1, "Loyer Test", 700.0)
+    _op(db, 1, date(2027, 1, 5), 700.0, real=False)
+    db.commit()
+    out = H._next_period(db, H._templates(db), (date(2026, 12, 29), date(2027, 1, 28)), _forecast_next())
+    assert out["fixed"] == 1000.0
+
+
+def test_fixed_costs_count_loan_instalments_entered_as_transfers(db):
+    """Une mensualité de prêt saisie comme virement vers le compte du prêt est une charge fixe, comme pour le
+    simulateur ; un virement vers un livret n'en est pas une."""
+    db.add(Account(id=2, name="Prêt Test", type="Prêt / Emprunt", initial_balance=0.0))
+    db.add(Account(id=3, name="Livret Test", type="Livret", initial_balance=0.0))
+    _tpl(db, 1, "Loyer Test", 700.0)
+    for month in (11, 12):
+        _op(db, 1, date(2026, month, 5), 700.0, real=month == 11)
+        for to, amount in ((2, 300.0), (3, 150.0)):
+            db.add(Transaction(date_operation=date(2026, month, 8), description="Virement Test", amount=amount,
+                               type="transfer", from_account_id=1, to_account_id=to,
+                               reconciliation_date=date(2026, 11, 8) if month == 11 else None))
+    db.add(Transaction(date_operation=date(2026, 10, 1), description="Ancienne Test", amount=1.0, type="expense_var",
+                       from_account_id=1, reconciliation_date=date(2026, 10, 1)))
+    db.commit()
+    fixed = H._fixed(db, START, END, PREV)
+    assert (fixed["total"], fixed["upcoming"], fixed["upcoming_count"]) == (1000.0, 1000.0, 2)
+    assert (fixed["previous_total"], fixed["delta"]) == (1000.0, 0.0)
+
+
+def test_facts_carry_the_card_period_and_the_day_the_forecast_stops(db, monkeypatch):
+    """Les faits reprennent la prochaine période de la carte et la date où s'arrête le solde prévu."""
+    from app.routers import simulator, stats
+    from app.services import cockpit_warmup
+    forecast = {**_forecast_next(),
+                "cycle_forecast": {"end_of_cycle_balance": 640.0, "next_pay_date": None,
+                                   "detail": {"end_date": "2026-12-31"}}}
+    monkeypatch.setattr(stats, "get_dashboard_stats", lambda db: {"rest_to_live": 500.0})
+    monkeypatch.setattr(simulator, "get_forecast_summary", lambda account_id=None, db=None: forecast)
+    monkeypatch.setattr(simulator, "get_forecast_tracking_route", lambda account_id=None, db=None: None)
+    monkeypatch.setattr(cockpit_warmup, "_selected_account", lambda db: None)
+    f = H.facts(db, date(2026, 12, 26))
+    assert (f["next"]["start"], f["next"]["end"]) == ("2026-12-29", "2027-01-28")
+    assert (f["next"]["income"], f["next"]["net"], f["next"]["fixed"]) == (4000.0, 2490.0, 1000.0)
+    assert f["forecast"]["end_date"] == "2026-12-31"
+
+
+# ── Paie en retard ───────────────────────────────────────────────────────────
+
+def _late_pay(**over):
+    """Le 30 déc., la paie attendue le 29 n'est pas arrivée : la période dure jusqu'à aujourd'hui."""
+    late = {"today": "2026-12-30",
+            "period": {"kind": "cycle", "start": "2026-11-29", "end": "2026-12-30", "days_total": 32,
+                       "days_elapsed": 32, "days_left": 0},
+            "rav": {"amount": 432.0, "with_income": 432.0, "pay_date": "2026-12-29", "days": 1, "per_day": 432.0},
+            "forecast": {"end_balance": 951.0, "account": None, "pay_cycle": True, "end_date": "2026-12-30",
+                         "status": None, "gap": None}}
+    return _facts(**{**late, **over})
+
+
+def test_late_pay_is_not_announced_as_a_day_to_come():
+    f = _late_pay()
+    assert T.summary(f, "fr").startswith(f"Reste à vivre : {T.money(432.0, 'fr')} au 30 déc.")
+    assert T.summary(f, "en").startswith(f"Left to spend: {T.money(432.0, 'en')} as of Dec 30")
+    lines = {x["kind"]: x["text"] for x in T.details(f, "fr")}
+    assert lines["rav"] == "Reste à vivre au 30 déc."
+    assert lines["forecast"] == "Solde prévu au 30 déc., tous comptes"
+    assert {x["kind"]: x["text"] for x in T.details(f, "en")}["forecast"] == "Projected balance as of Dec 30, all accounts"
+    # Paie attendue aujourd'hui et pas encore vue : le calcul s'arrête aujourd'hui, pas la veille
+    today = _late_pay(rav={**f["rav"], "pay_date": "2026-12-30"})
+    assert "paie" not in T.summary(today, "fr").split(".")[0]
+    assert {x["kind"]: x["text"] for x in T.details(today, "fr")}["forecast"] == "Solde prévu au 30 déc., tous comptes"
+
+
+def test_pay_to_come_keeps_its_labels():
+    f = _facts(forecast={"end_balance": 951.0, "account": None, "pay_cycle": True, "end_date": "2026-12-31",
+                         "status": None, "gap": None})
+    lines = {x["kind"]: x["text"] for x in T.details(f, "fr")}
+    assert lines["rav"] == "Reste à vivre jusqu'à la paie du 1 janv."
+    assert lines["forecast"] == "Solde prévu la veille de la paie, tous comptes"
+
+
+# ── Paragraphe de l'IA : chiffres du moment ──────────────────────────────────
+
+def test_live_figures_leave_another_amount_equal_to_the_old_rest_to_live():
+    """Une échéance du même montant que l'ancien reste à vivre garde son montant."""
+    late = [{"id": 9, "label": "Assurance Test", "amount": 800.0, "date": "2026-12-02", "skip_pending": False,
+             "recurrence_id": 1}]
+    written = {"rav": 800.0, "per_day": 27.59}
+    now = _facts(late=late, rav={**_facts()["rav"], "amount": 650.0, "per_day": 22.41})
+    rav, day = T.money(650.0, "fr"), T.money(22.41, "fr")
+    text = "« Assurance Test » (800 €) n'est pas encore passée. Le reste à vivre est de 800 €, soit 27,59 € par jour."
+    assert AI.live_figures(text, written, now, "fr") == (
+        f"« Assurance Test » (800 €) n'est pas encore passée. Le reste à vivre est de {rav}, soit {day} par jour.")
+    assert AI.live_figures("“Assurance Test” (€800) is not through yet. €800 left to spend, €27.59 a day.", written, now, "en") == (
+        "“Assurance Test” (€800) is not through yet. €650 left to spend, €22.41 a day.")
+    # Même montant par jour qu'une autre ligne : seul celui suivi de « par jour » bouge
+    sub = [{"id": 9, "label": "Journal Test", "amount": 27.59, "date": "2026-12-02", "skip_pending": False,
+            "recurrence_id": 1}]
+    now = _facts(late=sub, rav={**_facts()["rav"], "amount": 650.0, "per_day": 22.41})
+    assert AI.live_figures("« Journal Test » (27,59 €) attend. Reste à vivre : 800 €, soit 27,59 € par jour.", written, now, "fr") == (
+        f"« Journal Test » (27,59 €) attend. Reste à vivre : {rav}, soit {day} par jour.")
+
+
+def test_live_figures_do_not_chain_replacements():
+    """Le nouveau reste à vivre égal à l'ancien « par jour » n'est pas remplacé une seconde fois."""
+    written = {"rav": 800.0, "per_day": 40.0}
+    now = _facts(rav={**_facts()["rav"], "amount": 40.0, "per_day": 2.0})
+    rav, day = T.money(40.0, "fr"), T.money(2.0, "fr")
+    assert AI.live_figures("Reste à vivre : 800 €, soit 40,00 € par jour.", written, now, "fr") == (
+        f"Reste à vivre : {rav}, soit {day} par jour.")
+    # Paie en retard : reste à vivre et « par jour » égaux à la rédaction, chacun suit le sien
+    written = {"rav": 40.0, "per_day": 40.0}
+    now = _facts(rav={**_facts()["rav"], "amount": 2040.0, "per_day": 68.0})
+    assert AI.live_figures("Reste à vivre : 40 €, soit 40 € par jour.", written, now, "fr") == (
+        f"Reste à vivre : {T.money(2040.0, 'fr')}, soit {T.money(68.0, 'fr')} par jour.")
+
+
+def test_fingerprint_follows_the_other_figures_given_to_the_ai():
+    """Solde prévu, dépenses courantes et total des charges fixes sont donnés à l'IA : s'ils changent nettement,
+    le paragraphe est réécrit ; quelques euros de plus ne le réécrivent pas."""
+    forecast = {"end_balance": 900.0, "account": None, "pay_cycle": True, "status": None, "gap": None}
+    pace = {"spent": 180.0, "usual": 170.0, "days": 3, "status": "usual"}
+    base = _facts(forecast=forecast, pace=pace)
+    key = AI.fingerprint(base, "fr")
+    assert key != AI.fingerprint(_facts(forecast={**forecast, "end_balance": 640.0}, pace=pace), "fr")
+    assert key != AI.fingerprint(_facts(forecast=forecast, pace={**pace, "spent": 260.0}), "fr")
+    assert key != AI.fingerprint(_facts(forecast=forecast, pace=pace, fixed={**base["fixed"], "total": 1300.0}), "fr")
+    # Quelques euros d'écart : pas de réécriture
+    assert key == AI.fingerprint(_facts(forecast={**forecast, "end_balance": 912.0}, pace={**pace, "spent": 188.0}), "fr")

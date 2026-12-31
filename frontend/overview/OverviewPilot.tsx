@@ -185,7 +185,10 @@ export function OverviewPilot({t,money,toggle,expire,refresh,navigate}:Props) {
         return ()=>{window.clearInterval(timer);window.clearTimeout(refreshTimer);};
     },[model]);
     const status=model?.status, enabled=!!status?.is_enabled;
-    const badge=status?.unseen_review_count ?? status?.review_queue_count ?? 0;
+    // La pastille compte les opérations à vérifier pas encore vues : son infobulle le dit (la carte « À faire » les compte toutes)
+    const unseen=status?.unseen_review_count;
+    const badge=unseen ?? status?.review_queue_count ?? 0;
+    const badgeTitle=t(unseen!=null?'nav_pilot_new_reviews':'nav_pilot_reviews').replace('{count}',String(badge));
     const hrs=Math.floor(remaining/3600), mins=Math.floor((remaining%3600)/60);
     const chipIcon=!enabled?'pause-circle':model?.end==null?'lightning':'hourglass';
     const chipText=!enabled?t('overview_autopilot_timer_chip_paused'):model?.end==null?t('overview_autopilot_timer_chip_ondemand')
@@ -202,7 +205,7 @@ export function OverviewPilot({t,money,toggle,expire,refresh,navigate}:Props) {
             <span className="overview-autopilot-label" id="ovAutopilotLabel">{t('overview_autopilot_btn')}</span>
             <span className="overview-autopilot-dot" id="ovAutopilotDot"/>
             <span className="overview-autopilot-timer-chip" id="ovAutopilotTimerChip" style={{display:model?'inline-flex':'none'}}>{model && chip}</span>
-            <span className="overview-autopilot-badge" id="ovAutopilotBadge" style={{display:badge>0?'inline-flex':'none'}} title={badge>0?badge+' '+t('autopilot_to_review_count'):undefined}>{badge>99?'99+':badge}</span>
+            <span className="overview-autopilot-badge" id="ovAutopilotBadge" style={{display:badge>0?'inline-flex':'none'}} title={badge>0?badgeTitle:undefined}>{badge>99?'99+':badge}</span>
         </button>
         <div id="ovAutopilotBackdrop" className={'ov-autopilot-backdrop'+(open && window.innerWidth<=768?' active':'')}
             style={{display:open && window.innerWidth<=768?'block':'none'}} onClick={close}/>

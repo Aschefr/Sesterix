@@ -248,3 +248,56 @@ def test_execution_curve_counts_a_project_like_its_envelope(db):
     assert budgets[0]["spent_to_date"] == 1250.0
     assert [(p["date"], p["total"]) for p in curve] == [
         ((TODAY - timedelta(days=20)).isoformat(), 1000.0), (TODAY.isoformat(), 1250.0)]
+
+
+# ── Opération sans date : elle ne fait planter aucune enveloppe ─────────────────────────────────────────────────────
+def _undated(db, cat, amount, **kw):
+    db.add(Transaction(date_operation=None, description=cat, amount=amount, type="expense_var", category=cat,
+                       from_account_id=1, **kw))
+    db.commit()
+
+
+@pytest.mark.parametrize("period", ["indefinite", "monthly", "yearly", "custom"])
+def test_operation_without_date_does_not_break_the_envelopes(db, period):
+    """Une enveloppe « sans fin » compte toutes les opérations de ses catégories : celle qui n'a pas de date entre dans
+    son total, comme une opération prévue, jamais dans le « dépensé à date ». Une enveloppe bornée par des dates ne
+    peut pas la placer : elle ne la compte pas."""
+    _envelope(db, "Réserve", ["Divers"], amount=500.0, period="indefinite")
+    _spend(db, "Divers", 70.0, TODAY - timedelta(days=3))
+    _undated(db, "Divers", 25.0)
+    if period != "indefinite":
+        dates = {"start_date": TODAY - timedelta(days=40), "end_date": TODAY + timedelta(days=40)} if period == "custom" else {}
+        _envelope(db, "Sorties", ["Sorties"], amount=300.0, period=period, **dates)
+        _spend(db, "Sorties", 45.0, TODAY)
+        _undated(db, "Sorties", 15.0)
+
+    budgets = bs.get_budget_status_data(db=db, period_filter="all", cycle_offset=0, with_daily=True)["budgets"]
+    by_name = {b["name"]: b for b in budgets}
+
+    reserve = by_name["Réserve"]
+    assert reserve["spent"] == 95.0 and reserve["spent_to_date"] == 70.0 and reserve["planned"] == 25.0
+    assert reserve["daily"] == {TODAY - timedelta(days=3): 70.0}
+    if period != "indefinite":
+        other = by_name["Sorties"]
+        assert other["spent"] == 45.0 and other["spent_to_date"] == 45.0 and other["planned"] == 0.0
+        assert other["daily"] == {TODAY: 45.0}
+    assert bs.execution_curve(budgets)[-1]["total"] == sum(b["spent_to_date"] for b in budgets)
+
+
+def test_operation_without_date_in_a_project_and_in_the_envelope_list(db):
+    """Un projet compte toutes ses opérations : celle sans date aussi, placée aujourd'hui sur la courbe. La liste des
+    opérations d'une enveloppe « sans fin » la montre, sans date."""
+    project = _envelope(db, "Rénovation", [], amount=4000.0, period="indefinite", is_project=True)
+    db.add(Transaction(date_operation=TODAY - timedelta(days=20), description="Travaux", amount=1000.0,
+                       type="expense_var", category="Travaux", from_account_id=1, budget_id=project.id))
+    _undated(db, "Travaux", 250.0, budget_id=project.id)
+    reserve = _envelope(db, "Réserve", ["Divers"], amount=500.0, period="indefinite")
+    _undated(db, "Divers", 25.0)
+
+    budgets = bs.get_budget_status_data(db=db, period_filter="all", cycle_offset=0, with_daily=True)["budgets"]
+    env = next(b for b in budgets if b["name"] == "Rénovation")
+    assert env["spent"] == 1250.0 and env["spent_to_date"] == 1250.0
+    assert env["daily"] == {TODAY - timedelta(days=20): 1000.0, TODAY: 250.0}
+
+    rows = bs.get_budget_transactions_data(reserve.id, db=db)
+    assert [(r["date"], r["amount"]) for r in rows] == [(None, 25.0)]

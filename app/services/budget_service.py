@@ -748,16 +748,17 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
             for c in cats:
                 target_txs.extend(txs_by_cat.get(c, []))
 
+            # Une opération sans date ne se place dans aucune période bornée : seule l'enveloppe « sans fin » la compte
             if b.period == "indefinite":
                 period_txs = target_txs
             elif b.period == "custom" and b.start_date and b.end_date:
-                period_txs = [tx for tx in target_txs if b.start_date <= tx.date_operation <= b.end_date]
+                period_txs = [tx for tx in target_txs if tx.date_operation and b.start_date <= tx.date_operation <= b.end_date]
             elif b.period == "yearly":
-                period_txs = [tx for tx in target_txs if tx.date_operation.year == y]
+                period_txs = [tx for tx in target_txs if tx.date_operation and tx.date_operation.year == y]
                 window = (date(y, 1, 1), date(y, 12, 31))
             else:
                 window = month_window
-                period_txs = [tx for tx in target_txs if window[0] <= tx.date_operation <= window[1]]
+                period_txs = [tx for tx in target_txs if tx.date_operation and window[0] <= tx.date_operation <= window[1]]
             expenses, income, reconciled_expenses, reconciled_income = _accumulate_tx(period_txs, _match_account)
 
         expenses = round(expenses, 2)
@@ -772,9 +773,11 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
         pct = round((max(spent, 0) / budget_amount * 100) if budget_amount > 0 else 0, 1)
         reconciled_pct = round((max(reconciled_spent, 0) / budget_amount * 100) if budget_amount > 0 else 0, 1)
 
-        # Dépensé à ce jour (opérations datées jusqu'à aujourd'hui) et prévu d'ici la fin de la période
+        # Dépensé à ce jour (opérations datées jusqu'à aujourd'hui) et prévu d'ici la fin de la période ; une opération
+        # sans date n'est pas encore dépensée
         if period_txs is not None:
-            e_now, i_now, _, _ = _accumulate_tx((tx for tx in period_txs if tx.date_operation <= today), _match_account)
+            e_now, i_now, _, _ = _accumulate_tx(
+                (tx for tx in period_txs if tx.date_operation and tx.date_operation <= today), _match_account)
             spent_to_date = round(max(e_now - i_now, 0), 2)
         else:
             spent_to_date = max(spent, 0)
@@ -837,7 +840,7 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
 def _tx_rows(txs) -> list:
     return [{
         "id": tx.id,
-        "date": tx.date_operation.isoformat(),
+        "date": tx.date_operation.isoformat() if tx.date_operation else None,
         "description": tx.description,
         "amount": tx.amount,
         "type": tx.type,

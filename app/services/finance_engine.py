@@ -1034,6 +1034,8 @@ def calculate_rhythm_averages(
     Permet une lecture instantanée côté serveur (<100ms et <1ms avec cache) sans forcer le client à rapatrier l'historique complet.
     account_ids / date_start / date_end (Synthèse) : plusieurs comptes et une période explicite, à la place de
     account_id / lookback. Ce qui circule entre deux comptes suivis ne compte ni en entrée ni en sortie.
+    Ce qui part d'un compte suivi vers un autre compte du profil se lit comme dans le simulateur : charge fixe si
+    c'est un compte de prêt (l'échéance), sinon simple virement entre ses comptes, qui n'est pas une dépense.
     """
     today = date.today()
     ids = set(account_ids) if account_ids else ({account_id} if account_id else None)
@@ -1083,6 +1085,7 @@ def calculate_rhythm_averages(
         )
 
     rows = query.order_by(Transaction.date_operation.asc()).all()
+    loan_ids = {a.id for a in db.query(Account.id).filter(Account.type == "Prêt / Emprunt").all()}
 
     total_income = 0.0
     total_fixed = 0.0
@@ -1102,8 +1105,10 @@ def calculate_rhythm_averages(
         if ids and not from_match and not to_match:
             continue
 
-        # Exclusion des virements internes entre comptes si vue globale
-        if not ids and (from_id and to_id):
+        # Vue globale : un virement entre deux comptes n'est ni une recette ni une dépense, sauf l'échéance versée au
+        # compte du prêt, charge fixe comme pour le simulateur et pour un compte choisi
+        loan_instalment = bool(to_id in loan_ids and from_id and from_id not in loan_ids)
+        if not ids and (from_id and to_id) and not loan_instalment:
             continue
 
         if not earliest_date or tx_date < earliest_date:
@@ -1115,9 +1120,13 @@ def calculate_rhythm_averages(
             if from_match and to_match:
                 continue
             elif to_match:
+                if from_id:
+                    continue  # Virement venu d'un autre compte du profil : pas une recette
                 total_income += amt
             elif from_match:
-                if tx_type == "expense_fixed":
+                if to_id and to_id not in loan_ids:
+                    continue  # Virement vers un autre compte du profil : pas une dépense
+                if tx_type == "expense_fixed" or (to_id and tx_type != "expense_var"):
                     total_fixed += amt
                 else:
                     total_var += amt
@@ -1125,7 +1134,7 @@ def calculate_rhythm_averages(
         else:
             if tx_type == "income":
                 total_income += amt
-            elif tx_type == "expense_fixed":
+            elif tx_type == "expense_fixed" or (loan_instalment and tx_type != "expense_var"):
                 total_fixed += amt
             elif tx_type == "expense_var":
                 total_var += amt

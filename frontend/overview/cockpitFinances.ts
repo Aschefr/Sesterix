@@ -15,6 +15,92 @@ export function orgBudgetTotals(summary?: Record<string, {target: number; reconc
     return {target, spent};
 }
 
+type FlowTx = {id?: number|string; type?: string; amount?: number|string; date_operation?: string|null;
+    from_account_id?: number|string|null; to_account_id?: number|string|null; reconciliation_date?: string|null;
+    is_skipped?: boolean|number; cross_profile_status?: string|null; recurrence_id?: number|null;
+    is_monthly?: boolean|number; is_yearly?: boolean|number; attachments?: string|null; check_slip_number?: string|null};
+const flowAmount = (tx: FlowTx) => Math.abs(parseFloat(String(tx.amount)) || 0);
+const flowCounted = (tx: FlowTx, skipIds?: Set<string>) =>
+    !tx.is_skipped && !skipIds?.has(String(tx.id)) && tx.cross_profile_status !== 'pending' && !!tx.date_operation;
+
+/** Sens d'une opération pour le périmètre affiché : sortie, entrée, ou hors périmètre (un virement entre deux comptes
+ *  ne compte pas en vue « tous comptes »). Un montant est toujours positif : c'est le type qui dit le sens. */
+export function flowInScope(tx: FlowTx, accountId: string | null): 'out' | 'in' | null {
+    if (accountId) {
+        const from = String(tx.from_account_id) === accountId, to = String(tx.to_account_id) === accountId;
+        return from === to ? null : (from ? 'out' : 'in');
+    }
+    if (tx.from_account_id && tx.to_account_id) return null;
+    // Un virement reçu sans compte d'origine est une entrée
+    return tx.type === 'income' || (tx.type === 'transfer' && !tx.from_account_id) ? 'in' : 'out';
+}
+
+/** Dépenses courantes pointées d'un compte sur une période, hors charges prévues (récurrences) : ce que le reste à
+ *  vivre de ce compte a déjà consommé. */
+export function reconciledEverydaySpend(txs: FlowTx[], accountId: string, startISO: string, endISO: string, skipIds?: Set<string>) {
+    let total = 0;
+    for (const tx of txs) {
+        if (!flowCounted(tx, skipIds) || !tx.reconciliation_date) continue;
+        const day = String(tx.date_operation);
+        if (day < startISO || day > endISO || flowInScope(tx, accountId) !== 'out') continue;
+        if (tx.type === 'expense_fixed' || tx.is_monthly || tx.is_yearly || tx.recurrence_id) continue;
+        total += flowAmount(tx);
+    }
+    return Math.round(total * 100) / 100;
+}
+
+/** Jauge du reste à vivre : la part restante de l'enveloppe initiale (reste à vivre + dépenses courantes déjà
+ *  consommées). Une rentrée prévue ne grossit pas l'enveloppe : elle ne fait jamais baisser le pourcentage. */
+export function ravEnvelope(rav: number, ravWithIncome: number, consumed: number) {
+    const initial = Math.round((rav + consumed) * 100) / 100;
+    const part = (value: number) => initial > 0 ? Math.max(0, Math.min(100, Math.round((value / initial) * 100))) : 0;
+    return {initial, percent: part(rav), plannedPercent: part(ravWithIncome)};
+}
+
+/** Mode organisation, opérations non pointées du périmètre : les dépenses datées d'avant le mois (toujours à
+ *  décaisser) et les recettes attendues jusqu'à la fin du mois. */
+export function orgPendingFlows(txs: FlowTx[], accountId: string | null, monthStartISO: string, monthEndISO: string, skipIds?: Set<string>) {
+    let overdueExpenses = 0, expectedIncome = 0;
+    for (const tx of txs) {
+        if (!flowCounted(tx, skipIds) || tx.reconciliation_date) continue;
+        const day = String(tx.date_operation), flow = flowInScope(tx, accountId);
+        if (flow === 'out' && day < monthStartISO) overdueExpenses += flowAmount(tx);
+        if (flow === 'in' && day <= monthEndISO) expectedIncome += flowAmount(tx);
+    }
+    return {overdueExpenses: Math.round(overdueExpenses * 100) / 100, expectedIncome: Math.round(expectedIncome * 100) / 100};
+}
+
+/** Mode organisation : consommation du budget voté. La jauge s'arrête à 100, le pourcentage annoncé non : un
+ *  dépassement se voit. */
+export function budgetGauge(spent: number, target: number) {
+    const percent = target > 0 ? Math.round((spent / target) * 100) : 0;
+    const over = Math.max(0, Math.round((spent - target) * 100) / 100);
+    return {percent, gaugePercent: Math.min(100, percent), over, remaining: Math.max(0, Math.round((target - spent) * 100) / 100),
+        color: over > 0 ? 'gauge-red' : (percent >= 85 ? 'gauge-orange' : 'gauge-indigo')};
+}
+
+/** Mode organisation : mois de charges couverts par la trésorerie disponible. Sans aucune charge connue, pas de
+ *  chiffre (jamais une charge inventée). */
+export function runwayFigures(available: number, monthlyAverage: number, plannedThisMonth: number, paidThisMonth: number) {
+    const burn = monthlyAverage > 0 ? monthlyAverage : (plannedThisMonth > 0 ? plannedThisMonth : paidThisMonth);
+    return burn > 0 ? {burn, months: Math.max(0, available / burn)} : {burn: 0, months: null};
+}
+
+/** Mode organisation : dépenses pointées sans pièce jointe et bordereaux de remise de chèques non encaissés (un
+ *  bordereau compte une fois, quel que soit son nombre de chèques). */
+export function auditCounts(txs: FlowTx[], accountId: string | null, enabled: {attachments: boolean; slips: boolean}) {
+    let missing = 0;
+    const slips = new Set<string>();
+    for (const tx of txs) {
+        if (tx.is_skipped || tx.type === 'transfer') continue;
+        const isExpense = String(tx.type || '').startsWith('expense') && (!accountId || String(tx.from_account_id) === accountId);
+        const hasAttachment = !!tx.attachments && tx.attachments !== '[]';
+        if (enabled.attachments && isExpense && tx.reconciliation_date && !hasAttachment) missing++;
+        if (enabled.slips && tx.check_slip_number && !tx.reconciliation_date) slips.add(String(tx.check_slip_number));
+    }
+    return {missing, slips: slips.size};
+}
+
 export interface CockpitStats {
     // Mode organisation : cumul « Budget engagé » jour par jour, celui que la tuile additionne
     budget_execution?: {date: string; total: number}[] | null;
@@ -37,6 +123,9 @@ interface CockpitHost {
     _selectedAccountId: string; _statsLookback: string; _cachedMonthlyAverages: MonthlyAverages;
     _overdueEcheances?: Record<string, {id: number; template_id: number; date: string}[]>;
 }
+
+// Fenêtre des opérations pointées chargées par le Cockpit (overview_window du serveur)
+const LOADED_DAYS = 60;
 
 export const cockpitFinances = controllerMethods<CockpitHost>()({
     _getTodayISO(d = new Date()) {
@@ -62,35 +151,22 @@ export const cockpitFinances = controllerMethods<CockpitHost>()({
         return t('cockpit_rav_provisional_tip').replace('{months}', months);
     },
 
-    _renderHealthBadge(stats: CockpitStats) {
+    // forecastDeficit : la prévision de fin de période du compte affiché est négative (connue à l'arrivée de la prévision)
+    _renderHealthBadge(stats: CockpitStats, forecastDeficit = false) {
         window.app.mountedScreen?.updateHealth?.({
-            stats, provisionalTip:this._provisionalTip(stats),
+            stats, forecastDeficit, provisionalTip:this._provisionalTip(stats),
             organization:window.app.config.enable_org_mode === 'true',
         });
     },
 
+    // Le reste à vivre et ses rentrées prévues sont ceux du compte principal, quel que soit le compte affiché : y
+    // ajouter les rentrées d'un autre compte comptait deux fois un virement entre les deux
     _getRestToLiveInfo(stats: CockpitStats) {
         if (!stats) return { rav: 0, plannedInc: 0, ravWithInc: 0 };
-        let currentRav = stats.rest_to_live || 0;
-        let plannedInc = stats.unreconciled_income || 0;
-        let ravWithInc = (stats.rest_to_live_with_income !== undefined) ? stats.rest_to_live_with_income : (currentRav + plannedInc);
-
-        const isMainAccount = !this._selectedAccountId || (stats.main_account_id && String(this._selectedAccountId) === String(stats.main_account_id));
-        if (!isMainAccount && this._selectedAccountId && this._accountsMap[this._selectedAccountId]) {
-            const horizonISO = stats.next_pay_date || this._getEndOfMonthISO();
-            const accTxs = (this._transactions || []).filter(tx => {
-                if (tx.reconciliation_date || tx.is_skipped) return false;
-                if (stats.next_pay_date ? tx.date_operation >= horizonISO : tx.date_operation > horizonISO) return false;
-                return String(tx.to_account_id) === String(this._selectedAccountId);
-            });
-            plannedInc = accTxs.reduce((sum, tx) => sum + (tx.amount > 0 ? tx.amount : 0), 0);
-            ravWithInc = currentRav + plannedInc;
-        } else if (this._selectedAccountId && this._accountsMap[this._selectedAccountId]) {
-            plannedInc = stats.unreconciled_income || 0;
-            ravWithInc = (stats.rest_to_live_with_income !== undefined) ? stats.rest_to_live_with_income : (currentRav + plannedInc);
-        }
-
-        return { rav: currentRav, plannedInc, ravWithInc };
+        const rav = stats.rest_to_live || 0;
+        const plannedInc = stats.unreconciled_income || 0;
+        const ravWithInc = (stats.rest_to_live_with_income !== undefined) ? stats.rest_to_live_with_income : (rav + plannedInc);
+        return { rav, plannedInc, ravWithInc };
     },
 
     // Lignes « en retard » / « en attente de saut » : la page Récurrences, sur l'année de la plus ancienne,
@@ -355,6 +431,13 @@ export const cockpitFinances = controllerMethods<CockpitHost>()({
         } else if (lookback === 'all') {
             startDateISO = '1900-01-01';
         }
+        // Ce repli ne dispose que des opérations pointées des 60 derniers jours (les non pointées, elles, peuvent être
+        // bien plus anciennes) : la moyenne se calcule sur cette fenêtre, pas sur 6 mois dont 4 seraient vides
+        const loaded = new Date(today);
+        loaded.setDate(loaded.getDate() - LOADED_DAYS);
+        const loadedISO = this._getTodayISO(loaded);
+        if (!startDateISO || startDateISO < loadedISO) startDateISO = loadedISO;
+        nbDays = Math.min(nbDays, LOADED_DAYS);
 
         // Filtrer les transactions
         let totalIncome = 0;
@@ -368,7 +451,6 @@ export const cockpitFinances = controllerMethods<CockpitHost>()({
             const txDate = (tx.date_operation || '').substring(0, 10);
             if (!txDate) continue;
             if (txDate > todayISO) continue; // Uniquement le passé / réalisé jusqu'à aujourd'hui
-            if (startDateISO && txDate < startDateISO) continue;
 
             const fromMatch = accIdStr ? String(tx.from_account_id) === accIdStr : false;
             const toMatch = accIdStr ? String(tx.to_account_id) === accIdStr : false;
@@ -377,9 +459,11 @@ export const cockpitFinances = controllerMethods<CockpitHost>()({
             const isInternalTransfer = tx.from_account_id && tx.to_account_id;
             if (!accIdStr && isInternalTransfer) continue;
 
+            // Ancienneté du compte : lue sur tout ce qui est chargé, avant le tri par période
             if (!earliestDate || txDate < earliestDate) {
                 earliestDate = txDate;
             }
+            if (startDateISO && txDate < startDateISO) continue;
 
             const amt = Math.abs(tx.amount || 0);
 
@@ -411,27 +495,10 @@ export const cockpitFinances = controllerMethods<CockpitHost>()({
             }
         }
 
-        if (lookback === 'all') {
-            if (earliestDate) {
-                const earliest = new Date(earliestDate);
-                const diffTime = Math.abs(today.getTime() - earliest.getTime());
-                nbDays = Math.max(Math.ceil(diffTime / (1000 * 60 * 60 * 24)), 1);
-            } else {
-                nbDays = 30;
-            }
-        } else {
-            // Historique plus court que la période : diviser par les jours réellement couverts (même règle que le serveur)
-            let firstDate = null;
-            for (const tx of transactions) {
-                const txDate = (tx.date_operation || '').substring(0, 10);
-                if (tx.is_skipped || !txDate || txDate > todayISO) continue;
-                if (accIdStr && String(tx.from_account_id) !== accIdStr && String(tx.to_account_id) !== accIdStr) continue;
-                if (!firstDate || txDate < firstDate) firstDate = txDate;
-            }
-            if (firstDate) {
-                const covered = Math.floor((Date.parse(todayISO) - Date.parse(firstDate)) / (1000 * 60 * 60 * 24)) + 1;
-                nbDays = Math.max(1, Math.min(nbDays, covered));
-            }
+        // Historique plus court que la fenêtre : diviser par les jours réellement couverts (même règle que le serveur)
+        if (earliestDate) {
+            const covered = Math.floor((Date.parse(todayISO) - Date.parse(earliestDate)) / (1000 * 60 * 60 * 24)) + 1;
+            nbDays = Math.max(1, Math.min(nbDays, covered));
         }
 
         const dailyIncome = totalIncome / nbDays;

@@ -14,6 +14,12 @@ Traduction française de [CHANGELOG.md](CHANGELOG.md). La version anglaise fait 
 - Mode organisation : la courbe de la tuile « Budget engagé » additionnait toutes les dépenses pointées du compte et ne finissait pas sur le chiffre de la tuile. Elle suit maintenant ce que la tuile compte, chaque enveloppe sur sa propre période, quelle que soit la durée affichée
 - Cockpit : pendant les semaines qui suivent le passage à l'heure d'hiver, les courbes sur « 30 jours » et « 3 mois » s'arrêtaient à la veille ; elles vont de nouveau jusqu'à aujourd'hui
 - Mode organisation : quand un groupe d'enveloppes n'avait encore rien dépensé mais avait des opérations prévues, la tuile « Budget engagé » comptait le prévu à la place. Elle ne compte plus que le dépensé à date, comme sa courbe
+- Budgets : une opération sans date (laissée par un ancien import) ne bloque plus l'écran des enveloppes ; elle est listée comme prévue, sans date
+- Prévisions : une échéance sautée d'une charge récurrente n'est plus prévue une seconde fois dans son mois, dans les prévisions comme dans les dépenses à venir de l'assistant. L'assistant de récurrences crée maintenant les premières échéances aux mois où la charge est réellement payée
+- Cockpit : avec un compte choisi, un virement vers ou depuis un autre compte du profil ne compte plus comme dépense ni comme recette dans les moyennes, et une mensualité de prêt compte comme charge fixe dans toutes les vues. La tuile du reste à vivre précise quand elle parle du compte principal, sa jauge ne baisse plus quand des rentrées sont prévues, et la tuile Cadence et ses barres comptent les mêmes dépenses
+- Cockpit : plus de chiffre inventé quand il n'y a rien à calculer : la tuile Cadence n'affiche pas de moyenne, la réserve affiche « — » tant qu'aucune charge n'est enregistrée, et les cartes de prévision n'affichent jamais les chiffres d'un autre compte pendant le chargement des leurs
+- Mode organisation : la tuile de trésorerie compte les dépenses en retard non pointées et les recettes réellement attendues ; un dépassement de budget se voit maintenant sur la tuile « Budget engagé » ; la tuile « Conformité & Audit » compte chaque bordereau de chèques une seule fois et dit quand l'option est désactivée
+- « Le point » : la prochaine période suit les mêmes dates et les mêmes charges fixes que la carte de prévision, une paie en retard est nommée comme telle, et le paragraphe de l'IA est rafraîchi quand le solde de fin de cycle ou les dépenses changent nettement
 
 ## [1.23.8] - 2026-12-30
 

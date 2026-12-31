@@ -10,8 +10,7 @@ import { perDay } from '../locale/punctuation';
 export interface SheetChart { title: string; periods: ChartPeriodProps['periods'] | null; config: ChartConfiguration }
 interface CurvePoint {date: string; with_income: number; without_income: number}
 export interface ChartStats extends CockpitStats {
-    next_pay_amount?:number; daily_ref?:number; budget_target?:number;
-    next_month?:ForecastMonth; total_cycle_expenses?:number;
+    next_pay_amount?:number;
     overdraft_warning?: NonNullable<CockpitStats['overdraft_warning']> & {curve?: CurvePoint[]};
 }
 interface Host {
@@ -23,7 +22,7 @@ interface Host {
     _forecastAccountKey?: string | null;
     _simAccountKey?(): string;
     _cockpitGaugeContext?: Record<string,number>;
-    _accountsMap?: Record<string, {balance?: number}>;
+    _accountsMap?: Record<string, {balance?: number; type?: string}>;
 }
 
 const monthNames = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -104,9 +103,13 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
             const curY = today.getFullYear();
             const curM = today.getMonth(); // 0-11
 
+            // La prévision n'est lue que si elle porte sur le compte affiché (comme la tuile « Fin de cycle ») : pendant
+            // un changement de compte, celle de l'ancien compte ne se dessine pas
+            const forecast = (this._forecastAccountKey === this._simAccountKey?.() && this._forecastSummary) || null;
+
             // 6 barres : 4 mois passés + mois en cours + le mois projeté (le mois prochain, ou en mode personnel celui
             // qui couvre le plus de jours de la prochaine période de paie)
-            const fcNext = (this._forecastSummary && this._forecastSummary.next_month) || {};
+            const fcNext = forecast?.next_month || {};
             const projKey = /^\d{4}-\d{2}$/.test(fcNext.month || '') ? fcNext.month : null;
             const projOffset = projKey ? (parseInt(projKey.slice(0, 4), 10) - curY) * 12 + parseInt(projKey.slice(5, 7), 10) - 1 - curM : 1;
             const monthList = [];
@@ -130,6 +133,12 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
             const monthVar: Record<string, number> = {};
 
             const accIdStr = this._selectedAccountId ? String(this._selectedAccountId) : null;
+            const curMonthKey = `${curY}-${String(curM + 1).padStart(2, '0')}`;
+            const todayISO = `${curMonthKey}-${String(today.getDate()).padStart(2, '0')}`;
+            const nextPayDate = this._stats?.next_pay_date;
+            const nextPayAmount = Number(this._stats?.next_pay_amount || 0);
+            let payPlanned = false;
+            const isLoan = (id?: number) => !!id && this._accountsMap?.[String(id)]?.type === 'Prêt / Emprunt';
             for (const tx of [...(this._chartHistory || []), ...(this._transactions || [])]) {
                 if (tx.is_skipped) continue;
                 if (tx.cross_profile_status === 'pending') continue;
@@ -145,11 +154,16 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                     isIncome = isTo && !isFrom;
                     isExpense = isFrom && !isTo;
                 } else {
-                    if (tx.from_account_id && tx.to_account_id) continue;
+                    // Tous comptes : le périmètre de la prévision du serveur, comptes et livrets sans les prêts. Un
+                    // virement entre deux comptes du périmètre n'est ni une recette ni une dépense ; vers un compte de
+                    // prêt il en sort (la mensualité)
+                    const fromIn = !!tx.from_account_id && !isLoan(tx.from_account_id);
+                    const toIn = !!tx.to_account_id && !isLoan(tx.to_account_id);
+                    if ((tx.from_account_id || tx.to_account_id) && fromIn === toIn) continue;
                     const typeStr = String(tx.type || '');
-                    if (typeStr === 'income' || (tx.to_account_id && !tx.from_account_id)) {
+                    if (typeStr === 'income' || (toIn && !fromIn)) {
                         isIncome = true;
-                    } else if (typeStr.startsWith('expense') || (tx.from_account_id && !tx.to_account_id)) {
+                    } else if (typeStr.startsWith('expense') || (fromIn && !toIn)) {
                         isExpense = true;
                     }
                 }
@@ -160,79 +174,82 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                     else if (typeStr.startsWith('expense')) isExpense = true;
                 }
 
-                const mKey = String(tx.date_operation).substring(0, 7);
+                const txDate = String(tx.date_operation).substring(0, 10);
+                const mKey = txDate.substring(0, 7);
                 const amt = Math.abs(parseFloat(String(tx.amount)) || 0);
+                // Même classement que la prévision du serveur : le type décide. Charge fixe = « expense_fixed » ou
+                // virement qui sort du périmètre ; toute autre sortie est une dépense variable, récurrente ou non
                 const typeStr = String(tx.type || '');
-                const isFixed = typeStr === 'expense_fixed' || tx.is_monthly || tx.is_yearly || !!tx.recurrence_id;
-                const isVar = isExpense && (typeStr === 'expense_var' || !isFixed);
+                const isFixed = typeStr === 'expense_fixed' || typeStr === 'transfer';
 
                 if (isIncome) {
                     monthIncome[mKey] = (monthIncome[mKey] || 0) + amt;
+                    // La paie attendue est déjà là comme opération prévue : une recette non pointée du mois, en retard
+                    // comprise, d'au moins 60 % de son montant (le seuil du serveur pour une récurrence de salaire)
+                    if (!tx.reconciliation_date && mKey === curMonthKey && amt >= 0.6 * nextPayAmount) payPlanned = true;
                 } else if (isExpense) {
                     if (isFixed) monthFixed[mKey] = (monthFixed[mKey] || 0) + amt;
-                    if (isVar) monthVar[mKey] = (monthVar[mKey] || 0) + amt;
+                    else monthVar[mKey] = (monthVar[mKey] || 0) + amt;
                 }
             }
 
-            // Si un salaire ou revenu récurrent est attendu d'ici la fin du mois en cours et n'est pas encore versé,
-            // l'intégrer au revenu du mois en cours pour éviter un déficit artificiel (le salaire n'étant pas une transaction passée).
-            const curMonthKey = `${curY}-${String(curM + 1).padStart(2, '0')}`;
-            const todayISO = `${curY}-${String(curM + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-            const forecast = this._forecastSummary || {};
-            const nextPayDate = this._stats?.next_pay_date || forecast.cycle_forecast?.next_pay_date;
-            const nextPayAmount = Number(this._stats?.next_pay_amount || forecast.cycle_forecast?.projected_income || 0);
+            // Mode personnel : la paie attendue d'ici la fin du mois compte dans le mois en cours, pour éviter un déficit
+            // artificiel, sauf si elle y est déjà comme opération prévue. Le mode organisation n'a pas de paie
             const mainAccIdStr = String(this._stats?.main_account_id || '1');
 
-            if (!accIdStr || accIdStr === mainAccIdStr) {
+            if (!isOrgMode && !payPlanned && (!accIdStr || accIdStr === mainAccIdStr)) {
                 if (nextPayDate && nextPayAmount > 0 && nextPayDate.startsWith(curMonthKey) && nextPayDate >= todayISO) {
                     monthIncome[curMonthKey] = (monthIncome[curMonthKey] || 0) + nextPayAmount;
                 }
             }
 
-            // Données prévisionnelles du mois prochain (extraites de _forecastSummary ou fallback _stats)
-            const nm = forecast.next_month || forecast.trajectory_3m?.months?.[1] || forecast.cycle_forecast || this._stats?.next_month || {};
+            // Données prévisionnelles du mois projeté (la même lecture que les cartes) ; sans prévision, pas de barre
+            const nm = forecast?.next_month || forecast?.trajectory_3m?.months?.[1] || forecast?.cycle_forecast || {};
             const nmIncome = Number(nm.projected_income ?? nm.income ?? 0);
             const nmFixed = Number(nm.fixed_charges ?? nm.fixed_expense ?? 0);
             const nmVar = Number(nm.variable_expenses ?? nm.variable_expense ?? nm.variable_allocated ?? 0);
             const nmNet = Number(nm.projected_net ?? nm.net_savings ?? (nmIncome - nmFixed - nmVar));
 
-            let chartTitle = '';
-            let metricData = [];
+            let icon = '';
+            let metricData: (number | null)[] = [];
             let bgColors = [];
             let borderColors = [];
+            // Le nom de la carte ouverte, dans le mode affiché
             let datasetLabel = '';
+            const projected = (value: number) => forecast ? value : null;
 
             if (tileKey === 'next_month_income') {
-                chartTitle = `📥 ${t('cockpit_forecast_sheet_income_title', 'Recettes prévues')} — ${t('cockpit_chart_history_and_forecast', 'Historique & Prévision')}`;
-                datasetLabel = t('cockpit_forecast_sheet_income_title', 'Recettes');
-                metricData = monthList.map(m => m.isNext ? nmIncome : (Math.round((monthIncome[m.key] || 0) * 100) / 100));
+                icon = '📥';
+                datasetLabel = isOrgMode ? t('cockpit_org_forecast_income', 'Recettes & Subventions') : t('cockpit_forecast_sheet_income_title', 'Recettes prévues');
+                metricData = monthList.map(m => m.isNext ? projected(nmIncome) : (Math.round((monthIncome[m.key] || 0) * 100) / 100));
                 bgColors = monthList.map(m => m.isNext ? 'rgba(16, 185, 129, 0.85)' : (m.isCurrent ? 'rgba(16, 185, 129, 0.55)' : 'rgba(16, 185, 129, 0.35)'));
                 borderColors = monthList.map(m => m.isNext ? '#059669' : '#10b981');
             } else if (tileKey === 'next_month_fixed') {
-                chartTitle = `📌 ${t('cockpit_forecast_sheet_fixed_title', 'Charges fixes prévues')} — ${t('cockpit_chart_history_and_forecast', 'Historique & Prévision')}`;
-                datasetLabel = t('cockpit_forecast_sheet_fixed_title', 'Charges fixes');
-                metricData = monthList.map(m => m.isNext ? nmFixed : (Math.round((monthFixed[m.key] || 0) * 100) / 100));
+                icon = '📌';
+                datasetLabel = isOrgMode ? t('cockpit_org_forecast_fixed', 'Charges de structure') : t('cockpit_forecast_sheet_fixed_title', 'Charges fixes prévues');
+                metricData = monthList.map(m => m.isNext ? projected(nmFixed) : (Math.round((monthFixed[m.key] || 0) * 100) / 100));
                 bgColors = monthList.map(m => m.isNext ? 'rgba(99, 102, 241, 0.85)' : (m.isCurrent ? 'rgba(99, 102, 241, 0.55)' : 'rgba(99, 102, 241, 0.35)'));
                 borderColors = monthList.map(m => m.isNext ? '#4f46e5' : '#6366f1');
             } else if (tileKey === 'next_month_variable') {
-                chartTitle = `🛒 ${t('cockpit_forecast_sheet_variable_title', 'Dépenses variables estimées')} — ${t('cockpit_chart_history_and_forecast', 'Historique & Prévision')}`;
-                datasetLabel = t('cockpit_forecast_sheet_variable_title', 'Dépenses variables');
-                metricData = monthList.map(m => m.isNext ? nmVar : (Math.round((monthVar[m.key] || 0) * 100) / 100));
+                icon = '🛒';
+                datasetLabel = isOrgMode ? t('cockpit_org_forecast_var', 'Dépenses courantes') : t('cockpit_forecast_sheet_variable_title', 'Dépenses variables estimées');
+                metricData = monthList.map(m => m.isNext ? projected(nmVar) : (Math.round((monthVar[m.key] || 0) * 100) / 100));
                 bgColors = monthList.map(m => m.isNext ? 'rgba(245, 158, 11, 0.85)' : (m.isCurrent ? 'rgba(245, 158, 11, 0.55)' : 'rgba(245, 158, 11, 0.35)'));
                 borderColors = monthList.map(m => m.isNext ? '#d97706' : '#f59e0b');
             } else {
                 // next_month_remaining
-                chartTitle = `💰 ${t('cockpit_forecast_sheet_remaining_title', 'Reste à vivre estimé')} — ${t('cockpit_chart_history_and_forecast', 'Historique & Prévision')}`;
-                datasetLabel = t('cockpit_forecast_sheet_remaining_title', 'Marge nette');
+                icon = '💰';
+                datasetLabel = isOrgMode ? t('cockpit_org_forecast_net_result', 'Résultat net estimé') : t('cockpit_forecast_sheet_remaining_title', 'Marge nette estimée');
                 metricData = monthList.map(m => {
-                    if (m.isNext) return nmNet;
+                    if (m.isNext) return projected(nmNet);
                     const inc = monthIncome[m.key] || 0;
                     const exp = (monthFixed[m.key] || 0) + (monthVar[m.key] || 0);
                     return Math.round((inc - exp) * 100) / 100;
                 });
-                bgColors = metricData.map(v => v >= 0 ? 'rgba(16, 185, 129, 0.7)' : 'rgba(239, 68, 68, 0.7)');
-                borderColors = metricData.map(v => v >= 0 ? '#10b981' : '#ef4444');
+                bgColors = metricData.map(v => (v ?? 0) >= 0 ? 'rgba(16, 185, 129, 0.7)' : 'rgba(239, 68, 68, 0.7)');
+                borderColors = metricData.map(v => (v ?? 0) >= 0 ? '#10b981' : '#ef4444');
             }
+            const chartTitle = `${icon} ${datasetLabel} — ${t('cockpit_chart_history_and_forecast', 'Historique & Prévision')}`;
 
             return {title:chartTitle, periods:null, config:{
                 type: 'bar',
@@ -339,21 +356,28 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
         // Agrégation des opérations
         const dailyExpenses: Record<string, number> = {};
         const dailyVarExpenses: Record<string, number> = {};
+        // Barres de la Cadence avec un cycle de paie : la vie courante telle que la tuile et la moyenne de référence
+        // la comptent (sans cycle de paie, la tuile compte toutes les dépenses du mois : les barres aussi)
+        const dailyEveryday: Record<string, number> = {};
         const dailyReconciled: Record<string, number> = {};
+        const dailyReconciledNet: Record<string, number> = {};
         const dailyIncome: Record<string, number> = {};
 
         for (const item of dateList) {
             dailyExpenses[item.iso] = 0;
             dailyVarExpenses[item.iso] = 0;
+            dailyEveryday[item.iso] = 0;
             dailyReconciled[item.iso] = 0;
+            dailyReconciledNet[item.iso] = 0;
             dailyIncome[item.iso] = 0;
         }
 
         const accIdStr = this._selectedAccountId ? String(this._selectedAccountId) : null;
         const mainAccIdStr = this._stats?.main_account_id ? String(this._stats.main_account_id) : accIdStr;
-        // Reste à vivre (mode personnel) : le compte principal par défaut. Mode organisation : même portée que la tuile
+        // Reste à vivre (mode personnel) : il n'existe que pour le compte principal, sa courbe remonte donc avec les
+        // opérations de ce compte, même quand un autre est choisi. Mode organisation : même portée que la tuile
         // « Trésorerie disponible », le compte choisi sinon tous les comptes
-        const targetAccId = tileKey === 'rav' && !isOrgMode ? (accIdStr || mainAccIdStr) : accIdStr;
+        const targetAccId = tileKey === 'rav' && !isOrgMode ? mainAccIdStr : accIdStr;
 
         for (const tx of [...(this._chartHistory || []), ...(this._transactions || [])]) {
             if (tx.is_skipped) continue;
@@ -392,11 +416,15 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
             const isFixed = typeStr === 'expense_fixed' || tx.is_monthly || tx.is_yearly || !!tx.recurrence_id;
             const isVar = isOutgoing && (typeStr === 'expense_var' || !isFixed);
 
+            if (tx.reconciliation_date) dailyReconciledNet[txDate] += isIncoming ? amt : -amt;
             if (isIncoming) {
                 dailyIncome[txDate] += amt;
             } else if (isOutgoing) {
                 dailyExpenses[txDate] += amt;
                 if (isVar) dailyVarExpenses[txDate] += amt;
+                // Tout sauf les charges fixes, une récurrence classée en dépense variable comprise ; jamais un virement
+                // entre deux comptes
+                if (typeStr !== 'expense_fixed' && !(tx.from_account_id && tx.to_account_id)) dailyEveryday[txDate] += amt;
                 if (tx.reconciliation_date) dailyReconciled[txDate] += amt;
             }
         }
@@ -414,23 +442,37 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
         greenGradient.addColorStop(0, 'rgba(16, 185, 129, 0.35)');
         greenGradient.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
 
+        // Solde constaté : du solde pointé d'aujourd'hui, on remonte le temps avec les seules opérations pointées. Une
+        // opération non pointée n'a jamais fait partie de ce solde
+        const reconciledBalanceSeries = () => {
+            let balance = this._chartBalance(targetAccId);
+            const series: (number | null)[] = dateList.map(() => null);
+            for (let i = dateList.length - 1; i >= 0; i--) {
+                if (dateList[i].iso > todayISO) continue;
+                series[i] = Math.round(balance * 100) / 100;
+                balance -= dailyReconciledNet[dateList[i].iso];
+            }
+            return series;
+        };
+
         if (tileKey === 'cadence') {
             chartType = 'bar';
             chartTitle = `⏱️ ${t('cockpit_chart_title_cadence', 'Rythme des dépenses')} (€${perDay()})`;
-            const dailyRef = this._cockpitGaugeContext?.dailyRef || this._stats?.daily_ref || 50;
+            // La moyenne de la tuile ; sans moyenne connue, aucun rythme cible n'est tracé
+            const dailyRef = this._cockpitGaugeContext?.dailyRef || 0;
 
             datasets = [
                 {
                     type: 'bar',
                     label: t('cockpit_chart_legend_daily_spent', 'Dépenses du jour'),
-                    data: dateList.map(item => item.iso <= todayISO ? (isOrgMode ? dailyExpenses[item.iso] : dailyVarExpenses[item.iso]) : null),
+                    data: dateList.map(item => item.iso <= todayISO ? (isOrgMode || !this._stats?.next_pay_date ? dailyExpenses[item.iso] : dailyEveryday[item.iso]) : null),
                     backgroundColor: 'rgba(99, 102, 241, 0.5)',
                     borderColor: '#6366f1',
                     borderWidth: 1,
                     borderRadius: 4
                 },
-                {
-                    type: 'line',
+                ...(dailyRef > 0 ? [{
+                    type: 'line' as const,
                     label: `${t('cockpit_chart_legend_daily_ref', 'Rythme cible')} (${formatCurrency(dailyRef)}/j)`,
                     data: dateList.map(() => dailyRef),
                     borderColor: '#f59e0b',
@@ -438,7 +480,7 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                     pointRadius: 0,
                     borderWidth: 2,
                     fill: false
-                }
+                }] : [])
             ];
         } else if (tileKey === 'rav') {
             chartTitle = isOrgMode
@@ -506,29 +548,11 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                 ];
             } else {
                 // Mode Organisation : cumul trésorerie, arrivée aujourd'hui sur le solde du compte tracé
-                let runningBalance = this._chartBalance(targetAccId);
-                let deltaAfter = 0;
-                for (const item of dateList) {
-                    if (item.iso <= todayISO) {
-                        deltaAfter += ((dailyIncome[item.iso] || 0) - (dailyExpenses[item.iso] || 0));
-                    }
-                }
-                let balance = runningBalance - deltaAfter;
-                const series = [];
-                for (const item of dateList) {
-                    if (item.iso <= todayISO) {
-                        balance += ((dailyIncome[item.iso] || 0) - (dailyExpenses[item.iso] || 0));
-                        series.push(Math.round(balance * 100) / 100);
-                    } else {
-                        series.push(null);
-                    }
-                }
-
                 datasets = [
                     {
                         type: 'line',
                         label: t('cockpit_org_sheet_treasury_title', 'Trésorerie nette'),
-                        data: series,
+                        data: reconciledBalanceSeries(),
                         borderColor: '#6366f1',
                         backgroundColor: primaryGradient,
                         fill: true,
@@ -538,14 +562,13 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                 ];
             }
         } else if (tileKey === 'expenses') {
-            chartTitle = isOrgMode
-                ? `📊 ${t('cockpit_chart_title_budget', 'Exécution budgétaire')}`
-                : `💳 ${t('cockpit_chart_title_expenses', 'Cumul des dépenses')}`;
-
             // Mode organisation, tuile « Budget engagé » (des enveloppes dotées) : le cumul du serveur, celui de la
             // tuile (chaque enveloppe sur sa propre période). Ce qui a été engagé avant le premier jour tracé est déjà
             // dans le premier point. Sans enveloppe dotée, la tuile est « Dépenses décaissées » : les dépenses pointées
-            const execution = isOrgMode && (this._cockpitGaugeContext?.orgBudgetTarget || 0) > 0 ? this._stats?.budget_execution : null;
+            const orgBudgetTarget = isOrgMode ? (this._cockpitGaugeContext?.orgBudgetTarget || 0) : 0;
+            const execution = orgBudgetTarget > 0 ? this._stats?.budget_execution : null;
+            chartTitle = !isOrgMode ? `💳 ${t('cockpit_chart_title_expenses', 'Cumul des dépenses')}`
+                : `📊 ${orgBudgetTarget > 0 ? t('cockpit_chart_title_budget', 'Exécution budgétaire') : t('cockpit_org_disbursed_label', 'Dépenses décaissées')}`;
             let runningSum = 0;
             let nextPoint = 0;
             const cumSeries = [];
@@ -562,9 +585,7 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
                 }
             }
 
-            const totalLimit = isOrgMode
-                ? (this._cockpitGaugeContext?.orgBudgetTarget || this._stats?.budget_target || 0)
-                : (this._cockpitGaugeContext?.totalCycleExpenses || this._stats?.total_cycle_expenses || (runningSum * 1.2));
+            const totalLimit = isOrgMode ? orgBudgetTarget : (this._cockpitGaugeContext?.totalCycleExpenses || 0);
 
             datasets = [
                 {
@@ -580,10 +601,10 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
             ];
 
             // Le plafond ne se compare qu'au cumul de sa propre durée : la période en cours. Mode organisation : la
-            // courbe du serveur porte le total engagé quelle que soit la durée tracée, le plafond vaut donc partout
-            // (sans elle : sur l'exercice seulement quand le budget n'a aucune enveloppe mensuelle)
-            const yearScope = !!this._cockpitGaugeContext?.orgBudgetYearScope;
-            if (totalLimit > 0 && (isOrgMode ? (!!execution || !yearScope || period === 'year') : period === 'current')) {
+            // courbe du serveur porte le total engagé quelle que soit la durée tracée, le plafond vaut donc partout.
+            // Sans elle, le cumul tracé est celui de toutes les dépenses pointées, sur une durée qui n'est celle
+            // d'aucune enveloppe : pas de plafond
+            if (totalLimit > 0 && (isOrgMode ? !!execution : period === 'current')) {
                 datasets.push({
                     type: 'line',
                     label: t('cockpit_chart_legend_budget_ceiling', 'Plafond prévu'),
@@ -684,27 +705,11 @@ export const sheetCharts = controllerMethods<Host & typeof cockpitFinances>()({
         } else {
             // Autres cartes secondaires : solde réel simple
             chartTitle = `🔮 ${t('cockpit_chart_title_projection', 'Solde bancaire')}`;
-            let currentBal = this._chartBalance(targetAccId);
-            let sumTx = 0;
-            for (const item of dateList) {
-                if (item.iso <= todayISO) sumTx += ((dailyIncome[item.iso] || 0) - (dailyExpenses[item.iso] || 0));
-            }
-            let bal = currentBal - sumTx;
-            const balSeries = [];
-            for (const item of dateList) {
-                if (item.iso <= todayISO) {
-                    bal += ((dailyIncome[item.iso] || 0) - (dailyExpenses[item.iso] || 0));
-                    balSeries.push(Math.round(bal * 100) / 100);
-                } else {
-                    balSeries.push(null);
-                }
-            }
-
             datasets = [
                 {
                     type: 'line',
                     label: t('cockpit_chart_title_projection', 'Solde bancaire'),
-                    data: balSeries,
+                    data: reconciledBalanceSeries(),
                     borderColor: '#3b82f6',
                     backgroundColor: 'rgba(59, 130, 246, 0.2)',
                     fill: true,

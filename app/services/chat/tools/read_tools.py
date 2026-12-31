@@ -99,6 +99,11 @@ def get_upcoming_expenses_tool(
 
     items = []
     existing_rec_keys = set()  # (recurrence_id, month_key)
+    # Une échéance déjà inscrite ce mois-là n'est pas reproposée, même sautée ou déjà pointée (comme le simulateur)
+    for rec_id, day in db.query(Transaction.recurrence_id, Transaction.date_operation).filter(
+            Transaction.recurrence_id != None, Transaction.date_operation >= today.replace(day=1),
+            Transaction.date_operation <= end_date):
+        existing_rec_keys.add((rec_id, day.strftime("%Y-%m")))
 
     for t in planned_txs:
         amt = abs(t.amount or 0.0)
@@ -134,23 +139,16 @@ def get_upcoming_expenses_tool(
     if account_id:
         active_templates = [tpl for tpl in active_templates if tpl.from_account_id == account_id]
 
-    # Dernière opération rapprochée pour chaque récurrence pour calcul précis de calendrier
-    last_rec_map = {}
-    for tx in db.query(Transaction).filter(
-        Transaction.recurrence_id.isnot(None),
-        Transaction.reconciliation_date.isnot(None),
-        (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
-    ).order_by(Transaction.date_operation.desc()).all():
-        if tx.recurrence_id not in last_rec_map:
-            last_rec_map[tx.recurrence_id] = tx.date_operation
+    # Mois de la dernière opération de chaque récurrence : le même repère que le simulateur
+    from app.services.simulator_engine import recurrence_paid_months
+    paid_months = recurrence_paid_months(db)
 
     for tpl in active_templates:
         amt = abs(tpl.amount or 0.0)
         if min_amount is not None and amt < float(min_amount):
             continue
 
-        last_dt = last_rec_map.get(tpl.id)
-        applicable_months, _, cand_next_date_str = _compute_recurrence_schedule(tpl, last_dt)
+        applicable_months, _, cand_next_date_str = _compute_recurrence_schedule(tpl, paid_months.get(tpl.id))
 
         if cand_next_date_str:
             try:
@@ -685,14 +683,16 @@ def get_active_recurrence_templates(db: Session, template_type: str = None, temp
         active.append(t)
     return active
 
-def _compute_recurrence_schedule(t, last_tx_date = None) -> tuple:
+def _compute_recurrence_schedule(t, paid_month: Optional[int] = None) -> tuple:
     """
     Returns (applicable_months: list[int], frequency_human: str, next_expected_date: Optional[str])
+    `paid_month` : le mois de la dernière opération de la récurrence (simulator_engine.recurrence_paid_months). Il
+    passe avant le mois enregistré, comme dans le simulateur ; sans l'un ni l'autre, janvier.
     """
     from datetime import date
     freq = (t.frequency or "monthly").strip().lower()
     day = t.day_of_month or 1
-    base_m = t.month_of_year or (last_tx_date.month if last_tx_date else 1)
+    base_m = paid_month or t.month_of_year or 1
     
     french_months = [
         "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
@@ -782,6 +782,9 @@ def get_recurrence_templates_tool(db: Session, include_completed: bool = False, 
         .all()
     )
 
+    from app.services.simulator_engine import recurrence_paid_months
+    paid_months = recurrence_paid_months(db)
+
     # Find the most recent reconciled operation
     last_reconciled_map = {}
     for tx in db.query(Transaction).filter(
@@ -793,7 +796,6 @@ def get_recurrence_templates_tool(db: Session, include_completed: bool = False, 
             last_reconciled_map[tx.recurrence_id] = {
                 "date": tx.date_operation.isoformat() if tx.date_operation else None,
                 "amount": tx.amount,
-                "date_obj": tx.date_operation
             }
 
     # Find the very next upcoming planned transaction from DB if already scheduled
@@ -818,8 +820,7 @@ def get_recurrence_templates_tool(db: Session, include_completed: bool = False, 
             continue
 
         last_rec = last_reconciled_map.get(t.id)
-        last_dt_obj = last_rec.get("date_obj") if last_rec else None
-        applicable_months, freq_human, computed_next_date = _compute_recurrence_schedule(t, last_dt_obj)
+        applicable_months, freq_human, computed_next_date = _compute_recurrence_schedule(t, paid_months.get(t.id))
         next_expected_date = next_planned_map.get(t.id, computed_next_date) if not is_closed else None
 
         tpl_dict = {

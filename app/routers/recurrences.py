@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date
@@ -606,13 +607,19 @@ def wizard_generate(req: WizardGenerateRequest, db: Session = Depends(get_db)):
         end_of_year = date(req.target_year, 12, 31)
         
         for tpl in templates:
-            # Start date for generating
-            current_date = date(req.target_year, 1, tpl.day_of_month or 1)
-            
-            # Adjust if frequency is Yearly and month is specified
+            # Première échéance de l'année cible, calée sur la dernière opération de la série comme dans
+            # generate_to_end_of_year : une trimestrielle payée en février, mai, août et novembre n'en reçoit pas en
+            # janvier. Sans opération : le mois enregistré pour une annuelle, sinon janvier.
+            latest = db.query(func.max(Transaction.date_operation)).filter(Transaction.recurrence_id == tpl.id).scalar()
+            first_month = 1
             if tpl.frequency == "Yearly":
-                current_date = date(req.target_year, tpl.month_of_year or 1, tpl.day_of_month or 1)
-                
+                first_month = latest.month if latest else (tpl.month_of_year or 1)
+            elif latest and tpl.frequency in ("Quarterly", "Semi-Annually"):
+                first_month = (latest.month - 1) % (3 if tpl.frequency == "Quarterly" else 6) + 1
+            current_date = date(req.target_year, first_month, 1) + relativedelta(day=tpl.day_of_month or (latest.day if latest else 1))
+            if latest and tpl.frequency in ("Weekly", "Bi-Weekly", "Bi-Monthly"):
+                current_date = start_of_year + relativedelta(days=(latest - start_of_year).days % (7 if tpl.frequency == "Weekly" else 14))
+
             existing_count = 0
             if tpl.max_occurrences:
                 existing_count = db.query(Transaction).filter(
@@ -626,8 +633,8 @@ def wizard_generate(req: WizardGenerateRequest, db: Session = Depends(get_db)):
                 if not tpl.max_occurrences and current_date > end_of_year:
                     break
                     
-                from sqlalchemy import func
-                if tpl.frequency == "Monthly":
+                # Une échéance par mois au plus, même si la banque en a décalé la date de quelques jours
+                if tpl.frequency in ("Monthly", "Quarterly", "Semi-Annually"):
                     exists = db.query(Transaction).filter(
                         Transaction.recurrence_id == tpl.id,
                         func.strftime('%Y-%m', Transaction.date_operation) == current_date.strftime('%Y-%m')

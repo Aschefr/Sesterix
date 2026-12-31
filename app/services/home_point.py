@@ -41,6 +41,7 @@ SEASON_MIN_PCT = 10
 NEXT_PERIOD_DAYS_LEFT = 7    # en fin de période, on parle aussi de la suivante
 # Saisonnalité générique, seulement quand l'historique ne suffit pas (mêmes valeurs que le simulateur)
 GENERIC_SEASON = {12: 30, 8: 20, 7: 15}
+LOAN_ACCOUNT = "Prêt / Emprunt"
 
 
 def _active(query):
@@ -66,10 +67,15 @@ def _period_dates(db: Session, today: date) -> tuple:
 
 
 def _fixed_ops(db: Session, start: date, end: date) -> list:
-    return _active(db.query(Transaction).filter(
-        Transaction.type == "expense_fixed",
+    """Charges fixes entre start et end. Comme pour le simulateur, une mensualité de prêt saisie comme virement vers
+    le compte du prêt en est une : l'argent quitte les comptes courants et d'épargne."""
+    loans = {a.id for a in db.query(Account.id).filter(Account.type == LOAN_ACCOUNT).all()}
+    rows = _active(db.query(Transaction).filter(
+        Transaction.type.in_(("expense_fixed", "transfer")),
         Transaction.date_operation >= start, Transaction.date_operation <= end,
     )).all()
+    return [t for t in rows if t.type == "expense_fixed"
+            or (t.to_account_id in loans and t.from_account_id and t.from_account_id not in loans)]
 
 
 def _history_start(db: Session) -> Optional[date]:
@@ -258,21 +264,27 @@ def _season(db: Session, start: date, end: date, today: date) -> Optional[dict]:
 
 
 def _next_period(db: Session, templates: dict, nxt: tuple, forecast: Optional[dict]) -> Optional[dict]:
-    """La période suivante, annoncée en fin de période : charges fixes prévues, échéances peu fréquentes, et le
-    solde de la période d'après le simulateur (mêmes réglages que la prévision du Cockpit)."""
+    """La période suivante, annoncée en fin de période : échéances peu fréquentes, et les chiffres de la carte « Cap
+    sur la prochaine période » du Cockpit (`next_month` de la prévision : la période de paie, pas le mois calendaire
+    brut), charges fixes comprises. Une seule marge pour la carte et Le point."""
     start, end = nxt
+    card = (forecast or {}).get("next_month") or {}
+    if card.get("period_start") and card.get("period_end"):
+        start, end = date.fromisoformat(card["period_start"]), date.fromisoformat(card["period_end"])
+        known = True
+    else:
+        # Sans cycle de paie, la carte montre le mois suivant : seulement s'il est bien la période annoncée ici
+        year, mon = _main_month(start, end)
+        known = card.get("month") == f"{year}-{mon:02d}"
     fixed = sum(t.amount for t in _fixed_ops(db, start, end))
-    year, mon = _main_month(start, end)
-    month_key = f"{year}-{mon:02d}"
-    month = next((m for m in ((forecast or {}).get("trajectory_3m") or {}).get("months") or []
-                  if m.get("month") == month_key), None)
     out = {"start": start.isoformat(), "end": end.isoformat(), "fixed": round(fixed, 2),
            "rare": _rare(db, templates, start, end)}
-    if month:
-        out.update({"income": round(float(month.get("income") or 0.0), 2),
-                    "expenses": round(float(month.get("total_expense") or 0.0), 2),
-                    "net": round(float(month.get("net_savings") or 0.0), 2),
-                    "seasonal_pct": month.get("seasonal_pct") or 0})
+    if known:
+        out.update({"income": round(float(card.get("projected_income") or 0.0), 2),
+                    "expenses": round(float(card.get("total_expenses") or 0.0), 2),
+                    "net": round(float(card.get("projected_net") or 0.0), 2),
+                    "fixed": round(float(card.get("fixed_charges") or 0.0), 2),
+                    "seasonal_pct": card.get("seasonal_pct") or 0})
     return out
 
 
@@ -370,6 +382,8 @@ def facts(db: Session, today: Optional[date] = None) -> dict:
         "overdraft": dash.get("overdraft_warning"),
         "forecast": {"end_balance": cycle.get("end_of_cycle_balance"),
                      "account": _account_name(db, account_id), "pay_cycle": bool(cycle.get("next_pay_date")),
+                     # Le jour où s'arrête le calcul : la veille de la paie, ou aujourd'hui si elle est en retard
+                     "end_date": (cycle.get("detail") or {}).get("end_date"),
                      "status": _tracking_status(tracking),
                      "gap": (tracking or {}).get("gap")} if cycle or tracking else None,
         "pace": _pace(db, start, today),

@@ -68,8 +68,32 @@ def test_rhythm_on_chosen_period_and_accounts(db):
     assert res["nbDays"] == 60
     days_in_month = 365.25 / 12
     assert res["income"] == round(2000.0 / 60 * days_in_month, 2)
-    # Le virement vers le livret sort du compte courant ; la dépense d'il y a 400 jours est hors période
-    assert res["variable"] == round((300.0 + 60.0) / 60 * days_in_month, 2)
+    # Le virement vers le livret n'est pas une dépense ; la dépense d'il y a 400 jours est hors période
+    assert res["variable"] == round(60.0 / 60 * days_in_month, 2)
+    assert res["fixed"] == 0.0
+
+
+def test_rhythm_on_one_account_counts_a_loan_instalment_as_a_fixed_charge(db):
+    """Sur un compte choisi, comme dans le simulateur : l'échéance versée au compte de prêt est une charge fixe, le
+    virement vers un autre compte du profil n'est pas une dépense."""
+    PRET = 4
+    db.add(Account(id=PRET, name="Prêt Test", type="Prêt / Emprunt", initial_balance=-9000.0))
+    for days_ago, amount, typ, dst in ((25, 450.0, "transfer", PRET), (5, 450.0, "expense_fixed", PRET),
+                                       (15, 80.0, "expense_fixed", None), (12, 40.0, "expense_var", LDD)):
+        db.add(Transaction(date_operation=TODAY - timedelta(days=days_ago), description="Op", amount=amount, type=typ,
+                           category="Divers", from_account_id=COURANT, to_account_id=dst))
+    db.commit()
+    start = TODAY - timedelta(days=59)
+    res = stats.get_rhythm(lookback="6m", account_id=None, sensitivity=5, account_ids=str(COURANT),
+                           date_start=start.isoformat(), date_end=TODAY.isoformat(), db=db)
+    days_in_month = 365.25 / 12
+    assert res["fixed"] == round((450.0 + 450.0 + 80.0) / 60 * days_in_month, 2)
+    assert res["variable"] == round(60.0 / 60 * days_in_month, 2)
+    assert res["income"] == round(2000.0 / 60 * days_in_month, 2)
+    # Même lecture par le compte seul (Cockpit) que par la liste de comptes (Synthèse)
+    single = stats.get_rhythm(lookback="6m", account_id=COURANT, sensitivity=5, account_ids=None,
+                              date_start=start.isoformat(), date_end=TODAY.isoformat(), db=db)
+    assert (single["fixed"], single["variable"]) == (res["fixed"], res["variable"])
 
 
 def test_rhythm_between_two_followed_accounts_counts_nothing(db):
@@ -79,7 +103,8 @@ def test_rhythm_between_two_followed_accounts_counts_nothing(db):
     days_in_month = 365.25 / 12
     # Les deux livrets n'ont d'opérations que depuis 30 jours : la moyenne se fait sur ces 31 jours, pas sur 60
     assert res["nbDays"] == 31
-    assert res["income"] == round(300.0 / 31 * days_in_month, 2)
+    # L'argent venu du compte courant du même profil n'est pas une recette, pas plus qu'un retrait n'est une dépense
+    assert res["income"] == 0.0
     assert res["variable"] == 0.0
 
 
@@ -99,3 +124,24 @@ def test_reconciled_balance_matches_sidebar_rule(db):
     db.commit()
     assert stats.get_trends(str(COURANT), db=db)["current_balance"] == 1000.0 + 2000.0 - 300.0 - 60.0 - 50.0 - 24.0
     assert stats.get_trends(str(COURANT), reconciled="reconciled", db=db)["current_balance"] == 1000.0 + 2000.0 - 300.0 - 60.0 - 50.0
+
+
+def test_rhythm_reads_own_transfers_the_same_way_in_both_directions(db):
+    """Sur un compte choisi, l'argent repris d'un autre compte du profil n'est pas une recette, pas plus que l'argent
+    qui y part n'est une dépense. En vue « tous comptes », l'échéance versée au compte de prêt reste une charge fixe."""
+    PRET = 4
+    db.add(Account(id=PRET, name="Prêt Test", type="Prêt / Emprunt", initial_balance=-9000.0))
+    for days_ago, amount, typ, src, dst in ((20, 200.0, "transfer", LDD, COURANT), (25, 450.0, "transfer", COURANT, PRET),
+                                            (15, 80.0, "expense_fixed", COURANT, None)):
+        db.add(Transaction(date_operation=TODAY - timedelta(days=days_ago), description="Op", amount=amount, type=typ,
+                           category="Divers", from_account_id=src, to_account_id=dst))
+    db.commit()
+    start = TODAY - timedelta(days=59)
+    days_in_month = 365.25 / 12
+    one = stats.get_rhythm(lookback="6m", account_id=COURANT, sensitivity=5, account_ids=None,
+                           date_start=start.isoformat(), date_end=TODAY.isoformat(), db=db)
+    assert one["income"] == round(2000.0 / 60 * days_in_month, 2)
+    assert one["fixed"] == round((450.0 + 80.0) / 60 * days_in_month, 2)
+    everything = stats.get_rhythm(lookback="6m", account_id=None, sensitivity=5, account_ids=None,
+                                  date_start=start.isoformat(), date_end=TODAY.isoformat(), db=db)
+    assert everything["fixed"] == one["fixed"]

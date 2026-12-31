@@ -14,6 +14,12 @@ All notable changes to this project will be documented in this file.
 - Organisation mode: the curve of the "Budget committed" tile added up every reconciled expense of the account and did not end on the tile's figure. It now follows what the tile counts, each envelope over its own period, whatever the span shown
 - Cockpit: in the weeks after the switch to winter time, the "30 days" and "3 months" curves stopped at the day before; they reach today again
 - Organisation mode: when a group of envelopes had spent nothing yet but had planned operations, the "Budget committed" tile counted the planned amount instead. It now only counts what is spent to date, like its curve
+- Budgets: an operation without a date (left by an old import) no longer breaks the envelopes screen; it is listed as planned, without a date
+- Forecasts: a skipped occurrence of a recurring charge is no longer planned a second time in its month, in the forecasts and in the assistant's upcoming expenses. The recurrence wizard now creates the first occurrences in the months the charge is really paid
+- Cockpit: with one account chosen, a transfer to or from another account of the profile no longer counts as spending or income in the averages, and a loan instalment counts as a fixed charge in every view. The money-left tile says when it speaks of the main account, its gauge no longer drops when income is planned, and the pace tile and its bars count the same expenses
+- Cockpit: no more invented figure when there is nothing to compute from: the pace tile shows no average, the runway shows “—” until a first charge is recorded, and the forecast cards never show another account's figures while theirs are loading
+- Organisation mode: the treasury tile counts the late unreconciled expenses and the receipts really expected; a budget overrun now shows on the “Budget committed” tile; the “Compliance & Audit” tile counts each cheque slip once and says when the option is off
+- “Le point”: the next period follows the same dates and fixed charges as the forecast card, a late pay is named as such, and the AI paragraph is refreshed when the end-of-cycle balance or the spending changes noticeably
 
 ## [1.23.8] - 2026-12-30
 

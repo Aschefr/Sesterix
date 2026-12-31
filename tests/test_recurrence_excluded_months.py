@@ -173,3 +173,64 @@ def test_migration_adds_the_column_and_can_run_twice():
         upgrade(conn)
         upgrade(conn)
     assert "excluded_months" in {c["name"] for c in inspect(engine).get_columns("recurrence_templates")}
+
+
+# ── Assistant annuel : les échéances partent de la dernière opération, comme la génération courante ─────────────────
+def _series(db, frequency, paid_on, day_of_month=10, **kw):
+    tpl = RecurrenceTemplate(description="Assurance", amount=120.0, type="expense_fixed", category="Assurance",
+                             frequency=frequency, day_of_month=day_of_month, from_account_id=1, **kw)
+    db.add(tpl)
+    db.flush()
+    for day in paid_on:
+        db.add(Transaction(description="Assurance", amount=120.0, type="expense_fixed", category="Assurance",
+                           date_operation=day, reconciliation_date=day, from_account_id=1, recurrence_id=tpl.id))
+    db.commit()
+    return tpl
+
+
+def _wizard(db, year):
+    recurrences.wizard_generate(WizardGenerateRequest(target_year=year, updates=[], new_templates=[]), db=db)
+
+
+def _dates(db, tpl, year):
+    rows = db.query(Transaction.date_operation).filter(Transaction.recurrence_id == tpl.id).all()
+    return sorted(d for (d,) in rows if d.year == year)
+
+
+def test_annual_wizard_keeps_a_quarterly_series_on_the_months_it_is_paid(db):
+    # Payée en février, mai (date décalée par la banque) et août : ni janvier, ni avril, ni juillet, ni octobre
+    tpl = _series(db, "Quarterly", [date(2026, 2, 10), date(2026, 5, 12), date(2026, 8, 10)])
+    _wizard(db, 2026)
+    assert _dates(db, tpl, 2026) == [date(2026, 2, 10), date(2026, 5, 12), date(2026, 8, 10), date(2026, 11, 10)]
+    _wizard(db, 2027)
+    assert _dates(db, tpl, 2027) == [date(2027, 2, 10), date(2027, 5, 10), date(2027, 8, 10), date(2027, 11, 10)]
+
+
+def test_annual_wizard_keeps_a_half_yearly_series_on_the_months_it_is_paid(db):
+    tpl = _series(db, "Semi-Annually", [date(2026, 3, 10)])
+    _wizard(db, 2027)
+    assert _dates(db, tpl, 2027) == [date(2027, 3, 10), date(2027, 9, 10)]
+
+
+def test_annual_wizard_plans_a_yearly_charge_in_the_month_it_is_paid(db):
+    # Sans mois enregistré : payée en juin, attendue en juin et non en janvier
+    june = _series(db, "Yearly", [date(2026, 6, 10)])
+    # Mois enregistré : mars, mais payée le 2 avril : la dernière opération l'emporte, comme à la génération courante
+    april = _series(db, "Yearly", [date(2026, 4, 2)], day_of_month=28, month_of_year=3)
+    # Jour 31 et dernière opération un mois de 30 jours : le jour est ramené à la fin du mois
+    clamped = _series(db, "Yearly", [date(2026, 6, 30)], day_of_month=31)
+    # Jamais payée : le mois enregistré, sinon janvier
+    never = _series(db, "Yearly", [], month_of_year=5)
+    _wizard(db, 2027)
+    assert _dates(db, june, 2027) == [date(2027, 6, 10)]
+    assert _dates(db, april, 2027) == [date(2027, 4, 28)]
+    assert _dates(db, clamped, 2027) == [date(2027, 6, 30)]
+    assert _dates(db, never, 2027) == [date(2027, 5, 10)]
+
+
+def test_annual_wizard_keeps_a_weekly_series_on_its_weekday(db):
+    tpl = _series(db, "Weekly", [date(2026, 9, 8)], day_of_month=None)  # un mardi
+    _wizard(db, 2027)
+    days = _dates(db, tpl, 2027)
+    assert days[0] == date(2027, 1, 5) and days[-1] == date(2027, 12, 28) and len(days) == 52
+    assert {d.weekday() for d in days} == {1}

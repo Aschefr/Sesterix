@@ -10,7 +10,7 @@ import type {Envelope,budgetRender} from './render';
 import {t, tp} from './labels';
 import {savingsAfterOverflow} from './envelopeTotals';
 
-interface Operation {date:string; description:string; amount:number; is_income:boolean; category:string}
+interface Operation {date:string|null; description:string; amount:number; is_income:boolean; category:string}
 interface Allocation {id:number; account_id?:number; date:string; amount:number; note?:string}
 function hostedTotals(allocations:Allocation[]) {
     const totals:Record<string,number> = {};
@@ -21,6 +21,8 @@ function hostedTotals(allocations:Allocation[]) {
     return totals;
 }
 
+// Les plus récentes d'abord ; une opération sans date (enveloppe sans fin, projet) se range en tête, avec les prévues
+const newestFirst = (a:{date:string|null}, b:{date:string|null}) => (b.date || '9999').localeCompare(a.date || '9999');
 function operationRow(tx:Operation):OperationRow {
     return {date:tx.date,label:tx.description,amount:tx.amount,isIncome:tx.is_income,category:tx.category};
 }
@@ -218,7 +220,7 @@ export const budgetModals = controllerMethods<Host & Pick<typeof budgetRender,'_
             const note = a.note || (a.amount > 0 ? t('budget_savings_deposit', 'Dépôt') : t('budget_savings_withdrawal', 'Retrait'));
             items.push({ date: a.date, label: note, amount: a.amount, isIncome: a.amount > 0, sign: '−' });
         }
-        items.sort((a, b) => b.date.localeCompare(a.date));
+        items.sort(newestFirst);
         if (!items.length) {
             editor.setPreview({title,help,empty:t('bv_form_preview_none_linked')});
             return;
@@ -352,7 +354,7 @@ export const budgetModals = controllerMethods<Host & Pick<typeof budgetRender,'_
                         label:note,account:acc,remove:()=>this.deleteAllocation(budgetId,a.id,budgetName,year,month),
                     });
                 }
-                items.sort((a, b) => b.date.localeCompare(a.date));
+                items.sort(newestFirst);
                 renderOperationList(list,items);
                 return;
             }
@@ -367,7 +369,7 @@ export const budgetModals = controllerMethods<Host & Pick<typeof budgetRender,'_
                 update:value=>this.updateAmount(budgetId,value).then(()=>this.refreshDetail()),
                 pin:()=>this.togglePin(budgetId).then(()=>this.refreshDetail()),
                 lock:()=>this.toggleLock(budgetId).then(()=>this.refreshDetail())} : null);
-            renderOperationList(list,txs.map(operationRow).sort((a,b)=>b.date.localeCompare(a.date)));
+            renderOperationList(list,txs.map(operationRow).sort(newestFirst));
         } catch(e) {
             if (this._detailArgs === request) renderDetailMessage(graph,t('title_error')+' : '+errorMessage(e),true);
         }

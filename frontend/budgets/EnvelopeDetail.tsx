@@ -81,14 +81,15 @@ export function SpendingDetail({budget,gauge:g,period,pinned,raise,update,pin,lo
                 <button type="button" className="bv-toggle" aria-pressed={!!budget.is_locked} title={t('bv_locked')} onClick={lock}><BudgetIcon name="lock" size={14}/><span>{t(budget.is_locked ? 'bv_locked_short' : 'bv_detail_lock')}</span></button></span></div></>;
 }
 
-export interface OperationRow {date:string;label:string;amount:number;isIncome:boolean;category?:string;sign?:string;added?:boolean;account?:Account;remove?():void}
+export interface OperationRow {date:string|null;label:string;amount:number;isIncome:boolean;category?:string;sign?:string;added?:boolean;account?:Account;remove?():void}
 interface ListProps {items:OperationRow[];lang:string;money:Money;t:T}
 export function Operations({items,lang,money,t}:ListProps) {
     const now=new Date();
     const today=now.toISOString().slice(0,10);
     return <ul className="bv-ops">{items.map((it,i)=>{
-        const d=new Date(it.date+'T00:00:00'),planned=it.date>today;
-        const date=d.toLocaleDateString(lang,{day:'numeric',month:'short',year:d.getFullYear()===now.getFullYear() ? undefined : 'numeric'});
+        // Sans date : une opération prévue, pas encore placée dans le temps
+        const d=new Date(it.date+'T00:00:00'),planned=!it.date || it.date>today;
+        const date=it.date ? d.toLocaleDateString(lang,{day:'numeric',month:'short',year:d.getFullYear()===now.getFullYear() ? undefined : 'numeric'}) : '—';
         return <li key={i} className={'bv-op'+(planned ? ' bv-op--planned' : '')+(it.added ? ' bv-op--added' : '')}>
             <span className="bv-op-date">{date}</span><span className="bv-op-desc"><span className="bv-op-label">{it.label}{it.account && <> <span className="bv-env-account" style={{'--acc':it.account.color || 'var(--accent)'} as CSSProperties}>{it.account.name}</span></>}</span>
                 {planned && <span className="bv-op-tag">{t('bv_op_planned')}</span>}</span>

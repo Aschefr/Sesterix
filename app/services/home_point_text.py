@@ -5,7 +5,7 @@ Les phrases suivent un ordre fixe : d'abord la capacité de la période (ou le d
 change par rapport à la précédente, puis un point d'attention ou de préparation. Trois phrases au plus : le reste va
 dans le détail. Ton impersonnel, comme le reste de l'application.
 """
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 MONTHS = {
@@ -75,10 +75,17 @@ def _cap(text: str) -> str:
     return text[:1].upper() + text[1:] if text else text
 
 
+def _as_of(iso: str, lang: str) -> str:
+    return f"au {day(iso, lang)}" if _fr(lang) else f"as of {day(iso, lang)}"
+
+
 def _pay_end(f: dict, lang: str) -> str:
     r = f["rav"]
     if f.get("org_mode") or not r.get("pay_date"):
         return (f"jusqu'au {day(f['period']['end'], lang)}" if _fr(lang) else f"until {day(f['period']['end'], lang)}")
+    if f.get("today") and r["pay_date"] <= f["today"]:
+        # Paie attendue aujourd'hui ou en retard : sa date n'est plus un horizon, le chiffre vaut pour aujourd'hui
+        return _as_of(f["today"], lang)
     return (f"jusqu'à la paie du {day(r['pay_date'], lang)}" if _fr(lang) else f"until payday on {day(r['pay_date'], lang)}")
 
 
@@ -217,13 +224,18 @@ def _season(f: dict, lang: str) -> Optional[str]:
             if fr else f"{month} usually costs {s['pct']}% more in everyday spending, so this needs pacing")
 
 
+def _days(n: int, lang: str) -> str:
+    """« 1 jour », « 4 jours » : le premier jour d'une période ne s'écrit pas « 1 jours »."""
+    return f"{n} {'jour' if _fr(lang) else 'day'}{'' if n == 1 else 's'}"
+
+
 def _pace(f: dict, lang: str, cur: str) -> Optional[str]:
     p = f.get("pace")
     if not p or p["status"] != "above":
         return None
-    return (f"Dépenses courantes au-dessus de l'habitude : {money(p['spent'], lang, cur)} en {p['days']} jours, "
+    return (f"Dépenses courantes au-dessus de l'habitude : {money(p['spent'], lang, cur)} en {_days(p['days'], lang)}, "
             f"contre {money(p['usual'], lang, cur)} d'habitude à ce stade." if _fr(lang) else
-            f"Everyday spending is above usual: {money(p['spent'], lang, cur)} in {p['days']} days, "
+            f"Everyday spending is above usual: {money(p['spent'], lang, cur)} in {_days(p['days'], lang)}, "
             f"against {money(p['usual'], lang, cur)} usually by now.")
 
 
@@ -350,16 +362,21 @@ def details(f: dict, lang: str = "fr") -> list:
         sub = (f"réel {status[0]}" if fr else f"actual {status[1]}") if status else ""
         # Le même chiffre que la tuile « Fin de cycle » du Cockpit, sur le compte qu'elle montre : la ligne dit sa portée
         scope = fc.get("account") or ("tous comptes" if fr else "all accounts")
-        when = (("la veille de la paie" if fr else "the day before pay") if fc.get("pay_cycle") else
-                ("en fin de mois" if fr else "at month end"))
+        # Comme la tuile : « la veille de la paie » seulement si le calcul s'y arrête. Paie en retard ou attendue
+        # aujourd'hui : il s'arrête aujourd'hui, la ligne donne cette date
+        end = fc.get("end_date")
+        before_pay = not end or not r.get("pay_date") or (
+            date.fromisoformat(end) + timedelta(days=1)).isoformat() == r["pay_date"]
+        when = ((("la veille de la paie" if fr else "the day before pay") if before_pay else _as_of(end, lang))
+                if fc.get("pay_cycle") else ("en fin de mois" if fr else "at month end"))
         out.append(_line("forecast", f"Solde prévu {when}, {scope}" if fr else f"Projected balance {when}, {scope}",
                          m(fc["end_balance"]), "danger" if fc["end_balance"] < 0 else "", sub, {"view": "simulator"}))
     p = f.get("pace")
     if p:
         out.append(_line("pace", "Dépenses courantes" if fr else "Everyday spending", m(p["spent"]),
                          "warning" if p["status"] == "above" else "",
-                         (f"en {p['days']} jours, {m(p['usual'])} d'habitude à ce stade" if fr else
-                          f"in {p['days']} days, {m(p['usual'])} usually by now"), {"view": "analytics"}))
+                         (f"en {_days(p['days'], lang)}, {m(p['usual'])} d'habitude à ce stade" if fr else
+                          f"in {_days(p['days'], lang)}, {m(p['usual'])} usually by now"), {"view": "analytics"}))
     s = f.get("season")
     if s:
         month = MONTH_NAMES["fr" if fr else "en"][s["month"] - 1]

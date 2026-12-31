@@ -3,7 +3,7 @@ import {mountCompactCards,type CompactCard,type CardBadge} from './CompactCards'
 import type {WidgetStatus} from './cockpitAutopilot';
 import {mountForecastCards, mountForecastLoading} from './ForecastCards';
 import {controllerMethods} from '../controllerMethods';
-import {orgBudgetTotals} from './cockpitFinances';
+import {auditCounts,budgetGauge,orgBudgetTotals,orgPendingFlows,ravEnvelope,reconciledEverydaySpend,runwayFigures} from './cockpitFinances';
 import type {cockpitFinances, CockpitStats, MonthlyAverages} from './cockpitFinances';
 import {mountGaugeCards,type GaugeNote,type InstallmentLink} from './GaugeCards';
 import type {LedgerTransaction} from '../transactions/TransactionRow';
@@ -12,7 +12,7 @@ import { perDay } from '../locale/punctuation';
 interface Installment {id: number; template_id: number; date: string}
 interface Installments {items?: Installment[]; count: number; total: number}
 interface Stats extends CockpitStats {
-    anticipated_recurrences?: {amount:number}[];
+    anticipated_recurrences?: {amount:number}[]; main_account_id?: number;
     late_echeances?: Installments; skip_pending_echeances?: Installments & {ids:number[]};
     budget_summary?: Record<string,{target:number;reconciled_expenses?:number;expenses?:number}>;
 }
@@ -41,10 +41,10 @@ export interface Tile {
     actionBtnText?:string; onActionClick?():void;
 }
 export interface CockpitTileHost {
-    _stats:Stats | null; _selectedAccountId:string; _forecastAccountKey:string | null; _simAccountKey():string;
+    _stats:Stats | null; _selectedAccountId:string; _forecastAccountKey:string | null; _forecastFailedKey:string | null; _simAccountKey():string;
     _transactions:(LedgerTransaction & {is_coming?:boolean|number|string;csv_id?:string})[];
     _cachedMonthlyAverages:MonthlyAverages;
-    _accountsMap:Record<string,{balance:number;name:string}>;
+    _accountsMap:Record<string,{balance:number;name:string;type?:string}>;
     _pendingData?:{matches_by_tx_id?:Record<number,{is_coming?:boolean}>; accounts?:{account_id:number;transactions:PendingTransaction[]}[]};
     _overdueEcheances:Record<string,Installment[]>; _cachedCockpitTileData:Record<string,Tile>;
     _forecastSummary:{next_month?:ForecastMonth; trajectory_3m?:{months:ForecastMonth[]}; cycle_forecast?:ForecastMonth} | null;
@@ -119,6 +119,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         const matchedTxIds = new Set();
         const skipPendingIds = this._skipPendingIds(stats);
 
+        const isLoan = (id?: number | string | null) => !!id && this._accountsMap?.[String(id)]?.type === 'Prêt / Emprunt';
         for (const tx of (this._transactions || [])) {
             if (tx.is_skipped) continue;
             if (skipPendingIds.has(String(tx.id))) continue;
@@ -132,8 +133,12 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 if (!isFrom) continue;
                 if (isTo) continue;
             } else {
-                if (tx.from_account_id && tx.to_account_id) continue;
+                // Un virement entre deux comptes n'est pas une dépense, sauf l'échéance versée au compte du prêt
+                // (comme pour le simulateur, les courbes et « Le point »)
+                if (tx.from_account_id && tx.to_account_id && !(isLoan(tx.to_account_id) && !isLoan(tx.from_account_id))) continue;
                 if (tx.type === 'income' || (!tx.type && tx.amount > 0)) continue;
+                // Virement reçu sans compte d'origine : une entrée, comme sur les courbes
+                if (tx.type === 'transfer' && !tx.from_account_id) continue;
             }
 
             const amt = Math.abs(parseFloat(String(tx.amount)) || 0);
@@ -150,7 +155,9 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
 
             if (tx.reconciliation_date || isComing || tx.date_operation <= todayISO) {
                 cycleSpentExpenses += amt;
-                if (!isFixed) cycleSpentVarExpenses += amt;
+                // Vie courante : la même définition que la moyenne de référence du serveur (tout sauf les charges
+                // fixes, une récurrence classée en dépense variable comprise ; jamais un virement entre deux comptes)
+                if (tx.type !== 'expense_fixed' && !(tx.from_account_id && tx.to_account_id)) cycleSpentVarExpenses += amt;
             }
 
             if (tx.reconciliation_date) {
@@ -185,7 +192,11 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             }
         }
 
-        if (stats.anticipated_recurrences && Array.isArray(stats.anticipated_recurrences)) {
+        // Les charges anticipées et l'alerte de découvert sont calculées pour le compte principal : elles ne
+        // s'ajoutent pas aux chiffres d'un autre compte
+        const onMainScope = !accIdStr || !stats.main_account_id || accIdStr === String(stats.main_account_id);
+        const overdraft = onMainScope ? stats.overdraft_warning : undefined;
+        if (onMainScope && stats.anticipated_recurrences && Array.isArray(stats.anticipated_recurrences)) {
             for (const cand of stats.anticipated_recurrences) {
                 const cAmt = Math.abs(parseFloat(String(cand.amount)) || 0);
                 if (cAmt > 0) {
@@ -216,9 +227,17 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         if (accIdStr && this._accountsMap[this._selectedAccountId]) {
             orgGrossBalance = this._accountsMap[this._selectedAccountId].balance || 0;
         }
-        const orgEngagedExpenses = cyclePlannedExpenses + cycleComingExpenses;
+        // Mode organisation : une dépense non pointée datée d'avant le mois reste à décaisser (la fin de mois la compte
+        // aussi), et les recettes attendues sont celles du périmètre affiché jusqu'à la fin du mois
+        const orgPending = isOrgMode
+            ? orgPendingFlows(this._transactions || [], accIdStr, cycleStartISO, cycleEndISO, skipPendingIds)
+            : {overdueExpenses: 0, expectedIncome: 0};
+        const orgEngagedExpenses = Math.round((cyclePlannedExpenses + cycleComingExpenses + orgPending.overdueExpenses) * 100) / 100;
         const orgAvailableTreasury = Math.round((orgGrossBalance - orgEngagedExpenses) * 100) / 100;
-        const orgPlannedIncome = (stats && stats.unreconciled_income !== undefined) ? stats.unreconciled_income : 0;
+        const orgPlannedIncome = isOrgMode ? orgPending.expectedIncome : (stats.unreconciled_income ?? 0);
+        // Reste à vivre : ce que le compte principal a déjà consommé de son enveloppe
+        let ravConsumed = cycleReconciledVarExpenses;
+        let orgBudgetPercent = 0, orgBudgetOver = 0;
         const orgAvailableWithIncome = Math.round((orgAvailableTreasury + orgPlannedIncome) * 100) / 100;
 
         if (isOrgMode) {
@@ -270,15 +289,19 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             const plannedInc = ravInfo.plannedInc;
             const ravWithInc = ravInfo.ravWithInc;
             ravAmount = rav;
+            // Le reste à vivre est celui du compte principal, quel que soit le compte affiché : son enveloppe initiale
+            // ne compte que les dépenses courantes de ce compte, et la tuile le dit quand un autre compte est choisi
+            const mainAccId = stats.main_account_id ? String(stats.main_account_id) : accIdStr;
+            if (mainAccId) ravConsumed = reconciledEverydaySpend(this._transactions || [], mainAccId, cycleStartISO, cycleEndISO, skipPendingIds);
+            if (!onMainScope) ravLabel = t('cockpit_rav_label_main', 'Reste à vivre (compte principal)');
 
             if (stats.next_pay_date) {
-                const ravInitial = Math.round((rav + cycleReconciledVarExpenses) * 100) / 100;
-                const ravInitialWithInc = Math.round((ravWithInc + cycleReconciledVarExpenses) * 100) / 100;
-                ravRef = plannedInc > 0 ? ravInitialWithInc : ravInitial;
+                const envelope = ravEnvelope(rav, ravWithInc, ravConsumed);
+                ravRef = envelope.initial;
 
                 if (ravRef > 0) {
-                    ravPercent = Math.max(0, Math.min(100, Math.round((rav / ravRef) * 100)));
-                    plannedPercent = Math.max(0, Math.min(100, Math.round((ravWithInc / ravRef) * 100)));
+                    ravPercent = envelope.percent;
+                    plannedPercent = envelope.plannedPercent;
                     ravDetailText = tp('cockpit_rav_detail_initial', { initial: formatCurrency(ravRef) }, `sur ${formatCurrency(ravRef)} de reste à vivre initial`);
                 } else {
                     ravPercent = 0;
@@ -295,15 +318,15 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                         total: formatCurrency(ravWithInc),
                         planned_percent: plannedPercent,
                         initial: formatCurrency(ravRef),
-                        consumed: formatCurrency(cycleReconciledVarExpenses)
+                        consumed: formatCurrency(ravConsumed)
                     }, `Reste à vivre : ${formatCurrency(rav)} (${ravPercent}%). Rentrées prévues : +${formatCurrency(plannedInc)} (soit ${formatCurrency(ravWithInc)}, ${plannedPercent}%). Enveloppe initiale : ${formatCurrency(ravRef)} (dépenses variables consommées : ${formatCurrency(cycleReconciledVarExpenses)}).`);
                 } else {
                     gaugeTooltip = tp('cockpit_rav_gauge_tooltip_initial', {
                         rav: formatCurrency(rav),
                         percent: ravPercent,
                         initial: formatCurrency(ravRef),
-                        consumed: formatCurrency(cycleReconciledVarExpenses)
-                    }, `Reste à vivre : ${formatCurrency(rav)} sur ${formatCurrency(ravRef)} initial (${ravPercent}%). Dépenses variables consommées : ${formatCurrency(cycleReconciledVarExpenses)}.`);
+                        consumed: formatCurrency(ravConsumed)
+                    }, `Reste à vivre : ${formatCurrency(rav)} sur ${formatCurrency(ravRef)} initial (${ravPercent}%). Dépenses variables consommées : ${formatCurrency(ravConsumed)}.`);
                 }
             } else {
                 const avgIncome = this._cachedMonthlyAverages?.income || 0;
@@ -381,21 +404,24 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             if (orgBudgetTarget > 0) {
                 expensesLabel = t('cockpit_org_budget_exec_label', 'Budget engagé');
                 expensesAmount = orgBudgetSpent;
-                expensesPercent = Math.min(100, Math.round((orgBudgetSpent / orgBudgetTarget) * 100));
+                // La jauge s'arrête à 100 ; le pourcentage annoncé, lui, montre un dépassement
+                const budget = budgetGauge(orgBudgetSpent, orgBudgetTarget);
+                expensesPercent = budget.gaugePercent;
+                orgBudgetPercent = budget.percent;
+                orgBudgetOver = budget.over;
                 expensesDetailText = tp('cockpit_org_budget_exec_detail', {
                     spent: formatCurrency(orgBudgetSpent),
                     total: formatCurrency(orgBudgetTarget),
-                    percent: expensesPercent
-                }, `${formatCurrency(orgBudgetSpent)} sur ${formatCurrency(orgBudgetTarget)} alloués (${expensesPercent}%)`);
+                    percent: budget.percent
+                }, `${formatCurrency(orgBudgetSpent)} sur ${formatCurrency(orgBudgetTarget)} alloués (${budget.percent}%)`);
                 expensesSubText = tp('cockpit_org_budget_exec_sub', { remaining: remainingDays }, `Exercice en cours • 📅 ${remainingDays}j`);
-                const remainingBudget = Math.max(0, orgBudgetTarget - orgBudgetSpent);
-                expensesTooltip = tp('cockpit_org_budget_exec_tooltip', {
-                    spent: formatCurrency(orgBudgetSpent),
-                    total: formatCurrency(orgBudgetTarget),
-                    percent: expensesPercent,
-                    remaining: formatCurrency(remainingBudget)
-                }, `Consommation budgétaire de l'exercice : ${formatCurrency(orgBudgetSpent)} sur ${formatCurrency(orgBudgetTarget)} votés (${expensesPercent}%). Reste ${formatCurrency(remainingBudget)} disponibles.`);
-                expensesColorClass = expensesPercent > 100 ? 'gauge-red' : (expensesPercent >= 85 ? 'gauge-orange' : 'gauge-indigo');
+                const budgetParams = {spent: formatCurrency(orgBudgetSpent), total: formatCurrency(orgBudgetTarget), percent: budget.percent};
+                expensesTooltip = budget.over > 0
+                    ? tp('cockpit_org_budget_exec_tooltip_over', {...budgetParams, over: formatCurrency(budget.over)},
+                        `Budget dépassé : ${budgetParams.spent} consommés sur ${budgetParams.total} votés (${budget.percent}%), soit ${formatCurrency(budget.over)} de dépassement.`)
+                    : tp('cockpit_org_budget_exec_tooltip', {...budgetParams, remaining: formatCurrency(budget.remaining)},
+                        `Consommation budgétaire : ${budgetParams.spent} sur ${budgetParams.total} votés (${budget.percent}%). Reste ${formatCurrency(budget.remaining)} disponibles.`);
+                expensesColorClass = budget.color;
             } else {
                 expensesLabel = t('cockpit_org_disbursed_label', 'Dépenses décaissées');
                 expensesAmount = cycleReconciledExpenses;
@@ -403,13 +429,13 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     expensesPercent = Math.min(100, Math.round((cycleReconciledExpenses / totalCycleExpenses) * 100));
                     expensesComingPercent = Math.min(100, Math.round((engagedExpenses / totalCycleExpenses) * 100));
                 } else {
-                    expensesPercent = 100;
-                    expensesComingPercent = 100;
+                    expensesPercent = 0;
+                    expensesComingPercent = 0;
                 }
                 showComingArc = cycleComingExpenses > 0 && expensesComingPercent > expensesPercent;
                 expensesDetailText = remainingToDebit > 0
                     ? tp('cockpit_org_disbursed_detail', { disbursed: formatCurrency(cycleReconciledExpenses), total: formatCurrency(totalCycleExpenses) }, `${formatCurrency(cycleReconciledExpenses)} sur ${formatCurrency(totalCycleExpenses)} prévus`)
-                    : t('cockpit_expenses_all_reconciled', 'Toutes dépenses prévues pointées');
+                    : (totalCycleExpenses > 0 ? t('cockpit_expenses_all_reconciled', 'Toutes dépenses prévues pointées') : t('cockpit_expenses_none', 'Aucune dépense sur la période'));
                 expensesSubText = remainingToDebit > 0
                     ? `${tp('cockpit_expenses_remaining_planned', { remaining: formatCurrency(remainingToDebit) }, `Reste ${formatCurrency(remainingToDebit)} à venir`)} • 📅 ${remainingDays}j`
                     : `📅 ${cycleDetailText} (${cycleDayLabel})`;
@@ -428,7 +454,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     expensesComingSub={title:expensesTooltip,text:comingSubText};
                 }
                 if (expensesPercent >= 90) expensesColorClass = 'gauge-green';
-                else if (expensesPercent >= 50) expensesColorClass = 'gauge-indigo';
+                else if (expensesPercent >= 50 || totalCycleExpenses <= 0) expensesColorClass = 'gauge-indigo';
                 else expensesColorClass = 'gauge-purple';
             }
         } else {
@@ -437,11 +463,11 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 expensesPercent = Math.min(100, Math.round((cycleReconciledExpenses / totalCycleExpenses) * 100));
                 expensesComingPercent = Math.min(100, Math.round((engagedExpenses / totalCycleExpenses) * 100));
             } else {
-                expensesPercent = 100;
-                expensesComingPercent = 100;
+                expensesPercent = 0;
+                expensesComingPercent = 0;
             }
             if (expensesPercent >= 90) expensesColorClass = 'gauge-green';
-            else if (expensesPercent >= 50) expensesColorClass = 'gauge-indigo';
+            else if (expensesPercent >= 50 || totalCycleExpenses <= 0) expensesColorClass = 'gauge-indigo';
             else expensesColorClass = 'gauge-purple';
 
             showComingArc = cycleComingExpenses > 0 && expensesComingPercent > expensesPercent;
@@ -452,7 +478,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     coming: formatCurrency(cycleComingExpenses),
                     engaged_percent: expensesComingPercent,
                     total: formatCurrency(totalCycleExpenses),
-                    remaining: formatCurrency(cyclePlannedExpenses)
+                    remaining: formatCurrency(remainingToDebit)
                 }, `Dépenses pointées : ${formatCurrency(cycleReconciledExpenses)} (${expensesPercent}%). Opérations à venir annoncées : +${formatCurrency(cycleComingExpenses)} (soit ${expensesComingPercent}% engagés). Total prévu : ${formatCurrency(totalCycleExpenses)}. Reste ${formatCurrency(cyclePlannedExpenses)} à débiter.`);
                 const comingSubText = tp('overview_expenses_coming_sub', {
                     coming: formatCurrency(cycleComingExpenses),
@@ -470,7 +496,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
 
             expensesDetailText = remainingToDebit > 0
                 ? tp('cockpit_expenses_reconciled_detail', { reconciled: formatCurrency(cycleReconciledExpenses), total: formatCurrency(totalCycleExpenses) }, `${formatCurrency(cycleReconciledExpenses)} sur ${formatCurrency(totalCycleExpenses)} prévus`)
-                : t('cockpit_expenses_all_reconciled', 'Toutes dépenses prévues pointées');
+                : (totalCycleExpenses > 0 ? t('cockpit_expenses_all_reconciled', 'Toutes dépenses prévues pointées') : t('cockpit_expenses_none', 'Aucune dépense sur la période'));
             expensesSubText = remainingToDebit > 0
                 ? `${tp('cockpit_expenses_remaining_planned', { remaining: formatCurrency(remainingToDebit) }, `Reste ${formatCurrency(remainingToDebit)} à venir`)} • 📅 ${remainingDays}j`
                 : `📅 ${cycleDetailText} (${cycleDayLabel})`;
@@ -502,15 +528,12 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             // Mode Organisation : Réserve Opérationnelle (Runway en Mois)
             const avgFixed = this._cachedMonthlyAverages?.fixed || 0;
             const avgVar = this._cachedMonthlyAverages?.variable || 0;
-            monthlyBurn = (avgFixed + avgVar);
-            if (monthlyBurn <= 0) {
-                monthlyBurn = totalCycleExpenses > 0 ? totalCycleExpenses : (cycleReconciledExpenses || 1);
-            }
-            if (monthlyBurn <= 0) monthlyBurn = 1;
+            const runway = runwayFigures(ravAmount, avgFixed + avgVar, totalCycleExpenses, cycleReconciledExpenses);
+            monthlyBurn = runway.burn;
 
             // Le rythme cible de la fiche : les charges moyennes par jour (sans moyenne connue, la fiche garde son repli)
             dailyRef = (avgFixed + avgVar) / (365.25 / 12);
-            runwayMonths = Math.max(0, ravAmount / monthlyBurn);
+            runwayMonths = runway.months ?? 0;
             if (runwayMonths <= 0) {
                 needleAngle = -90;
             } else if (runwayMonths <= 4.5) {
@@ -539,16 +562,26 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 cadenceStatusText = t('cockpit_org_runway_strong', 'Réserve confortable');
             }
 
-            runwayMonthsStr = runwayMonths >= 10 ? Math.round(runwayMonths).toString() : runwayMonths.toFixed(1);
-            cadenceCenterAmount = runwayMonthsStr;
-            cadenceCenterSub = tp('cockpit_org_runway_charges', { charges: formatCurrency(monthlyBurn) }, `Charges : ${formatCurrency(monthlyBurn)}/m`);
             cadenceSubText = t('cockpit_org_runway_sub', 'Autonomie financière');
             cadenceCycleText = `📅 ${cycleDetailText} (${cycleDayLabel})`;
-            cadenceTooltip = tp('cockpit_org_runway_tooltip', {
-                months: runwayMonthsStr,
-                status: cadenceStatusText,
-                charges: formatCurrency(monthlyBurn)
-            }, `Autonomie financière : ${runwayMonthsStr} mois de charges couverts (${cadenceStatusText}). Charges mensuelles moyennes : ${formatCurrency(monthlyBurn)}/mois.`);
+            if (runway.months === null) {
+                // Aucune charge connue : pas de nombre de mois, ni d'alerte tirée de rien
+                cadenceColorClass = 'cadence-blue';
+                cadenceStatusClass = 'status-blue';
+                cadenceStatusText = t('cockpit_org_runway_unknown', 'Pas encore de charges connues');
+                runwayMonthsStr = '—';
+                cadenceTooltip = t('cockpit_org_runway_unknown_tooltip', 'La réserve se calcule dès qu\'une première charge est enregistrée.');
+            } else {
+                runwayMonthsStr = runwayMonths >= 10 ? Math.round(runwayMonths).toString()
+                    : runwayMonths.toLocaleString(window.i18n?.lang === 'en' ? 'en-US' : 'fr-FR', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+                cadenceCenterSub = tp('cockpit_org_runway_charges', { charges: formatCurrency(monthlyBurn) }, `Charges : ${formatCurrency(monthlyBurn)}/mois`);
+                cadenceTooltip = tp('cockpit_org_runway_tooltip', {
+                    months: runwayMonthsStr,
+                    status: cadenceStatusText,
+                    charges: formatCurrency(monthlyBurn)
+                }, `Autonomie financière : ${runwayMonthsStr} mois de charges couverts (${cadenceStatusText}). Charges mensuelles moyennes : ${formatCurrency(monthlyBurn)}/mois.`);
+            }
+            cadenceCenterAmount = runwayMonthsStr;
 
             analogLabels = {
                 zero: t('cockpit_org_runway_scale_zero', '0m'),
@@ -572,9 +605,8 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 const avgDailyExp = (this._cachedMonthlyAverages?.dailyFixed || 0) + (this._cachedMonthlyAverages?.dailyVar || 0);
                 dailyRef = avgDailyExp > 0 ? avgDailyExp : (totalCycleExpenses / Math.max(1, totalCycleDays));
             }
-            if (dailyRef <= 0) dailyRef = 1;
-
-            cadenceRatio = elapsedDays === 0 ? 0.0 : dailySpent / dailyRef;
+            // Sans dépense ni historique il n'y a pas de moyenne : aucune n'est inventée
+            cadenceRatio = elapsedDays === 0 || dailyRef <= 0 ? 0.0 : dailySpent / dailyRef;
             if (cadenceRatio > 0) {
                 const theta = dailySpent <= dailyRef
                     ? (dailySpent / dailyRef) * 90
@@ -587,7 +619,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             // Moins de 3 jours ou aucune dépense : pas de verdict tiré de quasiment aucune donnée
             const CADENCE_MIN_DAYS = 3;
             const diffPercent = Math.round(Math.abs(cadenceRatio - 1.0) * 100);
-            if (elapsedDays < CADENCE_MIN_DAYS || spent === 0) {
+            if (elapsedDays < CADENCE_MIN_DAYS || spent === 0 || dailyRef <= 0) {
                 cadenceColorClass = 'cadence-blue';
                 cadenceStatusClass = 'status-blue';
                 cadenceStatusText = t('cockpit_cadence_warming', 'Pas encore assez de recul');
@@ -619,18 +651,18 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             // Historique court : une moyenne tirée de quelques semaines ne permet pas de juger. L'écart reste affiché,
             // sans couleur d'alerte ni de félicitation.
             const cadenceTip = this._provisionalTip(stats);
-            if (cadenceTip && elapsedDays >= CADENCE_MIN_DAYS && spent !== 0) {
+            if (cadenceTip && elapsedDays >= CADENCE_MIN_DAYS && spent !== 0 && dailyRef > 0) {
                 cadenceColorClass = 'cadence-blue';
                 cadenceStatusClass = 'status-blue';
                 cadenceStatusText = t('cockpit_cadence_provisional');
                 cadenceProvisional={title:cadenceTip,text:`⏳ ${t('cockpit_cadence_provisional_note')}`};
             }
 
-            cadenceDetailText = tp('cockpit_cadence_avg_ref', { avg: formatCurrency(dailyRef) }, `(Moyenne : ${formatCurrency(dailyRef)}/j)`);
+            cadenceDetailText = dailyRef > 0 ? tp('cockpit_cadence_avg_ref', { avg: formatCurrency(dailyRef) }, `(Moyenne : ${formatCurrency(dailyRef)}/j)`) : '';
             cadenceCycleText = withPayCycle
                 ? tp('cockpit_cadence_sub_cycle', { current: elapsedDays, total: totalCycleDays, totalSpent: formatCurrency(spent) }, `${formatCurrency(spent)} vie courante au j. ${elapsedDays}/${totalCycleDays}`)
                 : `📅 ${cycleDetailText} (${cycleDayLabel})`;
-            cadenceTooltip = tp('cockpit_cadence_gauge_tooltip_analog', { dailySpent: formatCurrency(dailySpent), dailyRef: formatCurrency(dailyRef), status: cadenceStatusText, days: elapsedDays, totalSpent: formatCurrency(spent) }, `Cadence journalière : ${formatCurrency(dailySpent)}/j (Moyenne propre : ${formatCurrency(dailyRef)}/j — ${cadenceStatusText}). Dépenses courantes : ${formatCurrency(spent)} sur ${elapsedDays} jours.`);
+            cadenceTooltip = dailyRef <= 0 ? cadenceSubText : tp('cockpit_cadence_gauge_tooltip_analog', { dailySpent: formatCurrency(dailySpent), dailyRef: formatCurrency(dailyRef), status: cadenceStatusText, days: elapsedDays, s: elapsedDays > 1 ? 's' : '', totalSpent: formatCurrency(spent) }, `Cadence journalière : ${formatCurrency(dailySpent)}/j (Moyenne propre : ${formatCurrency(dailyRef)}/j — ${cadenceStatusText}). Dépenses courantes : ${formatCurrency(spent)} sur ${elapsedDays} jours.`);
 
             if (cadenceProvisional) cadenceTooltip = `${cadenceTooltip} ${this._provisionalTip(stats)}`;
 
@@ -647,7 +679,10 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             const payDay = new Date(`${payISO}T12:00:00`).toLocaleDateString(window.i18n?.lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'short' });
             // Arrondi à l'unité, comme la phrase du point
             const perDay = formatCurrency(Math.round(ravPerDay)).replace(/[.,]00(?=\D*$)/, '');
-            ravUntil = tp('sx_rav_until_pay', { date: payDay, perDay }, `jusqu'à la paie du ${payDay}, soit ${perDay} par jour`);
+            // Paie attendue aujourd'hui ou déjà passée : plus de « jusqu'à » ni de montant par jour (il n'y a plus de jour à couvrir)
+            ravUntil = payISO > todayISO
+                ? tp('sx_rav_until_pay', { date: payDay, perDay }, `jusqu'à la paie du ${payDay}, soit ${perDay} par jour`)
+                : tp('sx_rav_pay_expected', { date: payDay }, `paie attendue le ${payDay}`);
         }
         const expensesScope = !isOrgMode && remainingToDebit > 0 && totalCycleExpenses > 0
             ? tp('sx_of_planned', { total: formatCurrency(totalCycleExpenses) }, `sur ${formatCurrency(totalCycleExpenses)} prévus`) : undefined;
@@ -665,7 +700,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 planned:showComingArc?expensesComingPercent:null,variant:'planned-purple',plannedTitle:expensesTooltip,note:expensesComingSub,
                 figure:{id:'cockpit:expenses:'+seenScope,value:expensesAmount}},
             cadence:{color:cadenceColorClass,label:cadenceLabel,tooltip:cadenceTooltip,angle:needleAngle,labels:analogLabels,
-                amount:cadenceCenterAmount,unit:isOrgMode?t('cockpit_org_runway_unit','m'):perDay(),center:cadenceCenterSub,
+                amount:cadenceCenterAmount,unit:isOrgMode?(monthlyBurn>0?t('cockpit_org_runway_unit','\u00a0mois'):''):perDay(),center:cadenceCenterSub,
                 status:cadenceStatusText,statusClass:cadenceStatusClass,detail:cadenceSubText,
                 cycle:cadenceCycleText,privateCycle:!isOrgMode && !!stats.next_pay_date,provisional:cadenceProvisional},
             open:key=>this.showCockpitTileInfo(key),installments:group=>this.openOverdueEcheances(group),
@@ -683,6 +718,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         const projReady = typeof simEnd === 'number';
         const projAmount = projReady ? simEnd : 0;
         const provisionalTip = this._provisionalTip(stats);
+        this._renderHealthBadge(stats, projReady && projAmount < 0);
         const projColorClass = !projReady ? 'text-main' : (projAmount < 0 ? 'text-red' : (provisionalTip ? 'text-main' : 'text-green'));
         const projTitle = proj.titleText || (proj.hasPayCycle ? t('cockpit_projection_cycle_title', 'Fin de cycle') : t('cockpit_projection_title', 'Projection'));
         // La date annoncée est celle du calcul : la veille de la paie, sinon le dernier jour compté (paie en retard,
@@ -702,15 +738,15 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         const projValue = projReady ? formatCurrency(projAmount) : '…';
 
         let candidateSum = 0;
-        if (stats.anticipated_recurrences && Array.isArray(stats.anticipated_recurrences)) {
+        if (onMainScope && stats.anticipated_recurrences && Array.isArray(stats.anticipated_recurrences)) {
             candidateSum = stats.anticipated_recurrences.reduce((sum, cand) => sum + (Math.abs(parseFloat(String(cand.amount))) || 0), 0);
         }
         candidateSum = Math.round(candidateSum * 100) / 100;
 
 
         let projectionBadge:CardBadge|undefined;
-        if (stats.overdraft_warning) {
-            if (stats.overdraft_warning.covered_by_income) {
+        if (overdraft) {
+            if (overdraft.covered_by_income) {
                 projectionBadge={className:'badge-warning',label:t('cockpit_vigilance_badge', '⏳ Vigilance'),title:t('cockpit_vigilance_tooltip', 'Tension de trésorerie temporaire absorbée par les rentrées prévues')};
             } else {
                 projectionBadge={className:'badge-danger',label:t('cockpit_overdraft_badge', '⚠️ Risque'),title:t('cockpit_overdraft_tooltip', 'Risque de découvert sans rentrées supplémentaires')};
@@ -740,27 +776,17 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         })() : null;
 
         // Détection conformité & pièces jointes / remises de chèques pour mode organisation
-        let missingAttachmentsCount = 0;
-        let pendingCheckSlipsCount = 0;
         const enableAttach = window.app?.config?.enable_attachments === 'true';
         const enableSlips = window.app?.config?.enable_check_slips === 'true';
-        for (const tx of (this._transactions || [])) {
-            if (tx.is_skipped) continue;
-            if (tx.type === 'transfer') continue;
-            // Un montant est toujours positif : c'est le type qui dit qu'il s'agit d'une dépense
-            const isExpense = String(tx.type || '').startsWith('expense') && (!accIdStr || String(tx.from_account_id) === accIdStr);
-            const hasAttachment = !!tx.attachments && tx.attachments !== '[]';
-            if (enableAttach && isExpense && tx.reconciliation_date && !hasAttachment) {
-                missingAttachmentsCount++;
-            }
-            if (enableSlips && tx.check_slip_number && !tx.reconciliation_date) {
-                pendingCheckSlipsCount++;
-            }
-        }
+        // Rien à contrôler quand les deux options sont désactivées : la tuile ne dit pas « à jour » pour autant
+        const auditEnabled = enableAttach || enableSlips;
+        const {missing: missingAttachmentsCount, slips: pendingCheckSlipsCount} =
+            auditCounts(this._transactions || [], accIdStr, {attachments: enableAttach, slips: enableSlips});
+        const slipsText = tp('cockpit_org_audit_pending_slips', { count: pendingCheckSlipsCount, s: pendingCheckSlipsCount > 1 ? 's' : '' }, `${pendingCheckSlipsCount} remises en attente`);
 
         const auditCardTitle = t('cockpit_org_audit_title', 'Conformité & Audit');
         let auditBadge:CardBadge|undefined;
-        let auditValue = missingAttachmentsCount > 0 ? String(missingAttachmentsCount) : (pendingCheckSlipsCount > 0 ? String(pendingCheckSlipsCount) : '0');
+        const auditValue = missingAttachmentsCount > 0 ? String(missingAttachmentsCount) : (pendingCheckSlipsCount > 0 ? String(pendingCheckSlipsCount) : (auditEnabled ? '0' : '—'));
         let auditSubText = '';
 
         if (missingAttachmentsCount > 0) {
@@ -768,7 +794,9 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             auditSubText = tp('cockpit_org_audit_missing_docs', { count: missingAttachmentsCount, s: missingAttachmentsCount > 1 ? 's' : '' }, `${missingAttachmentsCount} justificatif${missingAttachmentsCount > 1 ? 's' : ''} manquant${missingAttachmentsCount > 1 ? 's' : ''}`);
         } else if (pendingCheckSlipsCount > 0) {
             auditBadge={className:'badge-info',label:`📋 ${tp('cockpit_org_audit_pending_slips', { count: pendingCheckSlipsCount, s: pendingCheckSlipsCount > 1 ? 's' : '' }, `${pendingCheckSlipsCount} chèques`)}`};
-            auditSubText = tp('cockpit_org_audit_pending_slips', { count: pendingCheckSlipsCount, s: pendingCheckSlipsCount > 1 ? 's' : '' }, `${pendingCheckSlipsCount} remises en attente`);
+            auditSubText = slipsText;
+        } else if (!auditEnabled) {
+            auditSubText = t('cockpit_org_audit_disabled', 'Pièces jointes et remises de chèques désactivées');
         } else {
             auditBadge={className:'badge-success',label:`✨ ${t('cockpit_org_audit_ok', 'Comptabilité à jour')}`};
             auditSubText = t('cockpit_org_audit_ok', 'Comptabilité à jour');
@@ -802,16 +830,18 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 },
                 expenses: {
                     icon: '📊',
-                    title: t('cockpit_org_sheet_budget_title', 'Exécution Budgétaire de l\'Exercice'),
+                    title: orgBudgetTarget > 0 ? t('cockpit_org_sheet_budget_title', 'Exécution budgétaire') : expensesLabel,
                     value: formatCurrency(expensesAmount),
                     valueClass: 'text-main',
-                    badge: `${expensesPercent}%`,
+                    badge: `${orgBudgetTarget > 0 ? orgBudgetPercent : expensesPercent}%`,
                     badgeClass: expensesColorClass,
                     subtitle: expensesDetailText,
                     rows: orgBudgetTarget > 0 ? [
                         { label: t('cockpit_org_sheet_budget_consumed', 'Dépenses imputées à date'), value: formatCurrency(orgBudgetSpent) },
                         { label: t('cockpit_org_sheet_budget_total', 'Budget total voté / alloué'), value: formatCurrency(orgBudgetTarget) },
-                        { label: t('cockpit_org_sheet_budget_remaining', 'Solde budgétaire disponible'), value: formatCurrency(Math.max(0, orgBudgetTarget - orgBudgetSpent)), valueClass: 'text-green' },
+                        orgBudgetOver > 0
+                            ? { label: t('cockpit_org_sheet_budget_over', 'Dépassement du budget'), value: `-${formatCurrency(orgBudgetOver)}`, valueClass: 'text-red' }
+                            : { label: t('cockpit_org_sheet_budget_remaining', 'Solde budgétaire disponible'), value: formatCurrency(Math.max(0, orgBudgetTarget - orgBudgetSpent)), valueClass: 'text-green' },
                         { label: t('cockpit_sheet_days_left_month', 'Jours restants dans le mois'), value: tp('cockpit_sheet_days_value', { days: remainingDays }, `${remainingDays} j`) }
                     ] : [
                         { label: t('cockpit_sheet_paid_out', 'Dépenses décaissées (débitées)'), value: formatCurrency(cycleReconciledExpenses) },
@@ -827,15 +857,17 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 cadence: {
                     icon: '🛡️',
                     title: t('cockpit_org_sheet_runway_title', 'Réserve Opérationnelle & Autonomie'),
-                    value: tp('cockpit_sheet_months_value', { months: runwayMonthsStr }, `${runwayMonthsStr} mois`),
+                    value: monthlyBurn > 0 ? tp('cockpit_sheet_months_value', { months: runwayMonthsStr }, `${runwayMonthsStr} mois`) : '—',
                     valueClass: 'text-main',
                     badge: cadenceStatusText,
                     badgeClass: cadenceStatusClass,
-                    subtitle: `${cadenceSubText} • ${cadenceCenterSub}`,
+                    subtitle: [cadenceSubText, cadenceCenterSub].filter(Boolean).join(' • '),
                     rows: [
                         { label: t('cockpit_sheet_reserve_status', 'Statut de la réserve'), value: cadenceStatusText },
-                        { label: t('cockpit_org_sheet_runway_months', 'Mois de fonctionnement couverts'), value: tp('cockpit_sheet_months_value', { months: runwayMonthsStr }, `${runwayMonthsStr} mois`) },
-                        { label: t('cockpit_org_sheet_runway_burn', 'Charges structurelles mensuelles'), value: `${formatCurrency(monthlyBurn)}/m` },
+                        ...(monthlyBurn > 0 ? [
+                            { label: t('cockpit_org_sheet_runway_months', 'Mois de fonctionnement couverts'), value: tp('cockpit_sheet_months_value', { months: runwayMonthsStr }, `${runwayMonthsStr} mois`) },
+                            { label: t('cockpit_org_sheet_runway_burn', 'Charges mensuelles moyennes'), value: `${formatCurrency(monthlyBurn)}${t('cockpit_org_per_month', '/mois')}` }
+                        ] : []),
                         { label: t('cockpit_sheet_treasury_net', 'Trésorerie nette disponible'), value: formatCurrency(orgAvailableTreasury) },
                         { label: t('cockpit_org_sheet_runway_recom', 'Recommandation (3 à 6 mois)'), value: t('cockpit_sheet_runway_recom_value', '3 - 6 mois') }
                     ],
@@ -844,17 +876,21 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 audit: {
                     icon: '🧾',
                     title: t('cockpit_org_sheet_audit_title', 'Audit Comptable & Pièces Justificatives'),
-                    value: missingAttachmentsCount > 0 ? tp('cockpit_sheet_audit_missing_value', { count: missingAttachmentsCount }, `${missingAttachmentsCount} sans justificatif`) : t('cockpit_org_audit_ok', 'Comptabilité à jour'),
-                    valueClass: missingAttachmentsCount > 0 ? 'text-orange' : 'text-green',
-                    badge: missingAttachmentsCount > 0 ? '⚠️ ' + t('cockpit_sheet_audit_check', 'À vérifier') : '✨ ' + t('cockpit_sheet_audit_ok_badge', 'Conforme'),
-                    badgeClass: missingAttachmentsCount > 0 ? 'badge-warning' : 'badge-success',
+                    value: missingAttachmentsCount > 0 ? tp('cockpit_sheet_audit_missing_value', { count: missingAttachmentsCount }, `${missingAttachmentsCount} sans justificatif`)
+                        : (pendingCheckSlipsCount > 0 ? slipsText : (auditEnabled ? t('cockpit_org_audit_ok', 'Comptabilité à jour') : '—')),
+                    valueClass: missingAttachmentsCount > 0 ? 'text-orange' : (pendingCheckSlipsCount > 0 || !auditEnabled ? 'text-main' : 'text-green'),
+                    // Des remises en attente ne sont pas « conformes », et rien n'est contrôlé quand tout est désactivé
+                    badge: missingAttachmentsCount > 0 ? '⚠️ ' + t('cockpit_sheet_audit_check', 'À vérifier')
+                        : (pendingCheckSlipsCount > 0 ? '📋 ' + t('cockpit_sheet_audit_pending_badge', 'En attente')
+                            : (auditEnabled ? '✨ ' + t('cockpit_sheet_audit_ok_badge', 'Conforme') : t('cockpit_sheet_audit_off_badge', 'Désactivé'))),
+                    badgeClass: missingAttachmentsCount > 0 ? 'badge-warning' : (pendingCheckSlipsCount > 0 ? 'badge-info' : (auditEnabled ? 'badge-success' : 'badge-secondary')),
                     subtitle: auditSubText,
                     rows: [
-                        { label: t('cockpit_org_sheet_audit_missing', 'Opérations sans pièce jointe'), value: `${missingAttachmentsCount}`, valueClass: missingAttachmentsCount > 0 ? 'text-red' : 'text-green' },
-                        { label: t('cockpit_org_sheet_audit_slips', 'Bordereaux de chèques non encaissés'), value: `${pendingCheckSlipsCount}` }
+                        ...(enableAttach ? [{ label: t('cockpit_org_sheet_audit_missing', 'Opérations sans pièce jointe'), value: `${missingAttachmentsCount}`, valueClass: missingAttachmentsCount > 0 ? 'text-red' : 'text-green' }] : []),
+                        ...(enableSlips ? [{ label: t('cockpit_org_sheet_audit_slips', 'Bordereaux de chèques non encaissés'), value: `${pendingCheckSlipsCount}` }] : [])
                     ],
-                    text: auditTooltip + '\n\n💡 Conseil Trésorier : Rattachez les factures acquittées et justificatifs d\'adhésion pour garantir un bilan et un contrôle de conformité irréprochables.',
-                    actionBtnText: t('cockpit_org_sheet_audit_click_action', 'Filtrer dans l\'Historique'),
+                    text: auditTooltip + '\n\n' + t('cockpit_org_sheet_audit_tip', '💡 Rattacher les factures acquittées et les justificatifs facilite le bilan et le contrôle des comptes.'),
+                    actionBtnText: t('cockpit_org_sheet_audit_click_action', 'Ouvrir l\'Historique'),
                     onActionClick: () => {
                         if (window.AllOperationsView) window.AllOperationsView.pendingFilter = {
                             backToView: 'overview'
@@ -867,8 +903,8 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     title: projTitle,
                     value: projValue,
                     valueClass: projColorClass,
-                    badge: stats.overdraft_warning ? (stats.overdraft_warning.covered_by_income ? '⏳ Vigilance' : '⚠️ Risque') : (projAmount < 0 ? '⚠️ Déficit' : (provisionalTip ? t('cockpit_provisional_badge') : '✨ Positif')),
-                    badgeClass: stats.overdraft_warning ? (stats.overdraft_warning.covered_by_income ? 'badge-warning' : 'badge-danger') : (projAmount < 0 ? 'badge-danger' : (provisionalTip ? 'badge-warning' : 'badge-success')),
+                    badge: overdraft ? (overdraft.covered_by_income ? `⏳ ${t('cockpit_vigilance_badge', 'Vigilance')}` : `⚠️ ${t('cockpit_overdraft_badge', 'Risque')}`) : (projAmount < 0 ? `⚠️ ${t('cockpit_sheet_badge_deficit', 'Déficit')}` : (provisionalTip ? t('cockpit_provisional_badge') : `✨ ${t('cockpit_sheet_badge_positive', 'Positif')}`)),
+                    badgeClass: overdraft ? (overdraft.covered_by_income ? 'badge-warning' : 'badge-danger') : (projAmount < 0 ? 'badge-danger' : (provisionalTip ? 'badge-warning' : 'badge-success')),
                     subtitle: projSubText,
                     // Du solde du jour au chiffre de la tuile, avec les montants de la projection du serveur : la dernière
                     // ligne est la somme des autres. Sans elle (pas encore arrivée) : les opérations prévues seules.
@@ -883,7 +919,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                             { label: t('cockpit_sheet_net_after_recurring', 'Net prévisionnel après récurrences'), value: formatCurrency(netProjAmount), valueClass: 'text-main' }
                         ] : [])
                     ],
-                    text: (orgMonthRows ? t('cockpit_org_projection_detail_text') : proj.tooltipText) + (stats.overdraft_warning && stats.overdraft_warning.covered_by_income ? `\n\n${window.i18n.tp('overview_projection_dip_note', { amount: formatCurrency(stats.overdraft_warning.projected_balance), date: window.formatDate(stats.overdraft_warning.date), income: formatCurrency(stats.overdraft_warning.planned_income_before_risk || stats.overdraft_warning.planned_income_total || 0) })}` : '')
+                    text: (orgMonthRows ? t('cockpit_org_projection_detail_text') : proj.tooltipText) + (overdraft && overdraft.covered_by_income ? `\n\n${window.i18n.tp('overview_projection_dip_note', { amount: formatCurrency(overdraft.projected_balance), date: window.formatDate(overdraft.date), income: formatCurrency(overdraft.planned_income_before_risk || overdraft.planned_income_total || 0) })}` : '')
                         + (provisionalTip ? `\n\n${provisionalTip}` : '')
                 }
             };
@@ -892,7 +928,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             this._cachedCockpitTileData = {
                 rav: {
                     icon: '💰',
-                    title: t('cockpit_rav_label', 'Reste à vivre'),
+                    title: ravLabel,
                     value: formatCurrency(ravAmount),
                     valueClass: ravAmount < 0 ? 'text-red' : 'text-green',
                     badge: (orgPlannedIncome > 0) ? `${ravPercent}% (${plannedPercent}% ${t('cockpit_rav_with_income', 'avec rentrées')})` : `${ravPercent}%`,
@@ -905,7 +941,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                             { label: t('cockpit_sheet_rav_with_income', 'Reste à vivre avec rentrées'), value: formatCurrency(ravAmount + orgPlannedIncome), valueClass: 'text-green' }
                         ] : []),
                         { label: t('cockpit_sheet_cycle_initial', 'Enveloppe initiale du cycle'), value: formatCurrency(ravRef) },
-                        { label: t('cockpit_sheet_everyday_spent', 'Dépenses courantes consommées'), value: formatCurrency(cycleReconciledVarExpenses) }
+                        { label: t('cockpit_sheet_everyday_spent', 'Dépenses courantes consommées'), value: formatCurrency(ravConsumed) }
                     ],
                     text: gaugeTooltip
                 },
@@ -936,11 +972,11 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     valueClass: 'text-main',
                     badge: cadenceStatusText,
                     badgeClass: cadenceStatusClass,
-                    subtitle: `${cadenceSubText} • ${cadenceDetailText}`,
+                    subtitle: [cadenceSubText, cadenceDetailText].filter(Boolean).join(' • '),
                     rows: [
                         { label: t('cockpit_sheet_pace_status', 'Statut du rythme'), value: cadenceStatusText },
                         { label: t('cockpit_sheet_daily_spent', 'Dépenses journalières constatées'), value: `${formatCurrency(dailySpent)}${perDay()}` },
-                        { label: t('cockpit_sheet_daily_ref', 'Moyenne propre de référence'), value: `${formatCurrency(dailyRef)}${perDay()}` },
+                        { label: t('cockpit_sheet_daily_ref', 'Moyenne propre de référence'), value: dailyRef > 0 ? `${formatCurrency(dailyRef)}${perDay()}` : '—' },
                         { label: t('cockpit_sheet_everyday_cumulated', 'Dépenses courantes cumulées'), value: formatCurrency(stats.next_pay_date ? cycleSpentVarExpenses : cycleSpentExpenses) },
                         { label: t('cockpit_sheet_cycle_progress', 'Avancement du cycle'), value: tp('cockpit_sheet_cycle_progress_value', { current: elapsedDays, total: totalCycleDays }, `${elapsedDays} / ${totalCycleDays} jours`) }
                     ],
@@ -951,8 +987,8 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     title: projTitle,
                     value: projValue,
                     valueClass: projColorClass,
-                    badge: stats.overdraft_warning ? (stats.overdraft_warning.covered_by_income ? '⏳ Vigilance' : '⚠️ Risque') : (projAmount < 0 ? '⚠️ Déficit' : (provisionalTip ? t('cockpit_provisional_badge') : '✨ Positif')),
-                    badgeClass: stats.overdraft_warning ? (stats.overdraft_warning.covered_by_income ? 'badge-warning' : 'badge-danger') : (projAmount < 0 ? 'badge-danger' : (provisionalTip ? 'badge-warning' : 'badge-success')),
+                    badge: overdraft ? (overdraft.covered_by_income ? `⏳ ${t('cockpit_vigilance_badge', 'Vigilance')}` : `⚠️ ${t('cockpit_overdraft_badge', 'Risque')}`) : (projAmount < 0 ? `⚠️ ${t('cockpit_sheet_badge_deficit', 'Déficit')}` : (provisionalTip ? t('cockpit_provisional_badge') : `✨ ${t('cockpit_sheet_badge_positive', 'Positif')}`)),
+                    badgeClass: overdraft ? (overdraft.covered_by_income ? 'badge-warning' : 'badge-danger') : (projAmount < 0 ? 'badge-danger' : (provisionalTip ? 'badge-warning' : 'badge-success')),
                     subtitle: projSubText,
                     // Du solde pointé au chiffre annoncé : chaque ligne est dans le calcul, la dernière est leur somme
                     rows: cycleDetail ? [
@@ -974,7 +1010,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                         { label: t('cockpit_sheet_expenses_upcoming', 'Dépenses à venir'), value: `-${formatCurrency(proj.outgoingSum)}`, valueClass: 'text-red' },
                         { label: t('cockpit_projection_ops_row', 'Solde avec les opérations prévues seules'), value: formatCurrency(proj.projectedEnd) }
                     ],
-                    text: (cycleDetail ? t('cockpit_projection_detail_text') : proj.tooltipText) + (stats.overdraft_warning && stats.overdraft_warning.covered_by_income ? `\n\n${window.i18n.tp('overview_projection_dip_note', { amount: formatCurrency(stats.overdraft_warning.projected_balance), date: window.formatDate(stats.overdraft_warning.date), income: formatCurrency(stats.overdraft_warning.planned_income_before_risk || stats.overdraft_warning.planned_income_total || 0) })}` : '')
+                    text: (cycleDetail ? t('cockpit_projection_detail_text') : proj.tooltipText) + (overdraft && overdraft.covered_by_income ? `\n\n${window.i18n.tp('overview_projection_dip_note', { amount: formatCurrency(overdraft.projected_balance), date: window.formatDate(overdraft.date), income: formatCurrency(overdraft.planned_income_before_risk || overdraft.planned_income_total || 0) })}` : '')
                         + (provisionalTip ? `\n\n${provisionalTip}` : '')
                 }
             };
@@ -1049,9 +1085,10 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         const container = document.getElementById('ovCockpitForecast');
         if (!container) return;
 
-        const data = this._forecastSummary;
+        // La prévision reçue pour un autre compte n'est pas affichée : attente, le temps que celle du compte choisi arrive
+        const data = this._forecastAccountKey === this._simAccountKey() ? this._forecastSummary : null;
         if (!data) {
-            mountForecastLoading(container);
+            mountForecastLoading(container, this._forecastFailedKey === this._simAccountKey());
             return;
         }
 
@@ -1082,6 +1119,11 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         const optimisticEnd = nm.optimistic_end_balance !== undefined ? Number(nm.optimistic_end_balance) : null;
         const pessimisticEnd = nm.pessimistic_end_balance !== undefined ? Number(nm.pessimistic_end_balance) : null;
         const seasonalPct = Number(nm.seasonal_pct || 0);
+        // Nombre de jours de la période ou du mois projeté, pour la cadence journalière équivalente
+        const monthMatch = /^(\d{4})-(\d{2})/.exec(String(nm.month || ''));
+        const forecastDays = byPeriod && nm.period_end
+            ? Math.max(1, Math.round((Date.parse(`${nm.period_end}T12:00:00`) - Date.parse(`${nm.period_start}T12:00:00`)) / 86400000) + 1)
+            : (monthMatch ? new Date(Number(monthMatch[1]), Number(monthMatch[2]), 0).getDate() : 365.25 / 12);
 
         let seasonBadge: {kind:string; text:string};
         const seasonTooltip = t('cockpit_forecast_seasonality_tooltip', 'Modèle de saisonnalité calculé à partir de vos historiques mensuels et des tendances réelles.');
@@ -1141,7 +1183,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                 ...(startBalVal !== null ? [
                     { label: byPeriod ? t('cockpit_forecast_period_start_balance', 'Solde estimé en début de période') : t('cockpit_forecast_sheet_start_balance', 'Solde estimé début de mois'), value: formatCurrency(startBalVal) }
                 ] : []),
-                { label: t('cockpit_forecast_sheet_coverage_pct', 'Couverture des dépenses du mois'), value: `${coveragePct}%`, valueClass: coveragePct >= 100 ? 'text-green' : 'text-orange' }
+                { label: byPeriod ? t('cockpit_forecast_sheet_coverage_period', 'Couverture des dépenses de la période') : t('cockpit_forecast_sheet_coverage_pct', 'Couverture des dépenses du mois'), value: `${coveragePct}%`, valueClass: coveragePct >= 100 ? 'text-green' : 'text-orange' }
             ],
             text: isOrgMode
                 ? t('cockpit_org_forecast_income_tooltip', 'Total des subventions, cotisations et rentrées attendues pour le mois prochain.')
@@ -1162,7 +1204,7 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             rows: [
                 { label: t('cockpit_forecast_sheet_ref_month', 'Mois de projection'), value: monthLabel },
                 { label: isOrgMode ? t('cockpit_org_forecast_fixed', 'Charges de structure prévues') : t('cockpit_forecast_next_month_fixed', 'Charges fixes engagées'), value: neg(fixedVal), valueClass: 'text-red' },
-                { label: t('cockpit_forecast_sheet_fixed_share', 'Poids sur les recettes du mois'), value: `${fixedPct}%` },
+                { label: byPeriod ? t('cockpit_forecast_sheet_fixed_share_period', 'Poids sur les recettes de la période') : t('cockpit_forecast_sheet_fixed_share', 'Poids sur les recettes du mois'), value: `${fixedPct}%` },
                 { label: t('cockpit_forecast_sheet_rem_after_fixed', 'Marge après charges fixes'), value: `${remainingAfterFixed >= 0 ? '+' : ''}${formatCurrency(remainingAfterFixed)}`, valueClass: remainingAfterFixed >= 0 ? 'text-green' : 'text-red' }
             ],
             text: isOrgMode
@@ -1183,12 +1225,12 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
             subtitle: `${varHint} • ${monthLabel}`,
             rows: [
                 { label: t('cockpit_forecast_sheet_ref_month', 'Mois de projection'), value: monthLabel },
-                { label: t('cockpit_forecast_next_month_variable', 'Budget variable estimé'), value: neg(varVal), valueClass: 'text-main' },
+                { label: varLabel, value: neg(varVal), valueClass: 'text-main' },
                 ...(baseVarVal && Math.abs(baseVarVal - varVal) > 0.01 ? [
                     { label: t('cockpit_forecast_sheet_base_var', 'Base moyenne (hors saisonnalité)'), value: formatCurrency(baseVarVal) },
                     { label: t('cockpit_forecast_sheet_season_impact', 'Impact saisonnier estimé'), value: `${seasonDiff > 0 ? '+' : ''}${formatCurrency(seasonDiff)} (${seasonalPct > 0 ? '+' : ''}${seasonalPct}%)`, valueClass: seasonalPct > 0 ? 'text-orange' : 'text-green' }
                 ] : []),
-                { label: t('cockpit_forecast_sheet_daily_budget', 'Cadence journalière équivalente'), value: `~${formatCurrency(varVal / 30)}${perDay()}` }
+                { label: t('cockpit_forecast_sheet_daily_budget', 'Cadence journalière équivalente'), value: `~${formatCurrency(varVal / forecastDays)}${perDay()}` }
             ],
             text: isOrgMode
                 ? t('cockpit_org_forecast_variable_tooltip', 'Estimation des dépenses courantes de fonctionnement et projets selon le rythme moyen et la saisonnalité.')
