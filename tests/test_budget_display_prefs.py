@@ -101,3 +101,31 @@ def test_budget_curve_keeps_one_starting_point_before_the_drawn_span():
         {"date": "2021-03-09", "total": 30.0}, {"date": "2024-02-01", "total": 35.0}, {"date": "2024-02-03", "total": 36.5}]
     assert bs.execution_curve([{"daily": days}], since=date(2019, 1, 1))[0] == {"date": "2020-01-05", "total": 10.0}
     assert bs.execution_curve([{"daily": {}}], since=date(2024, 1, 1)) == []
+
+
+def test_over_envelopes_are_counted_once_with_the_worst_one(db):
+    """Cockpit, bloc « À faire » : une seule ligne, le nombre d'enveloppes dépassées et la plus dépassée."""
+    _envelope(db, "Courses", "Alimentation", 300.0)
+    assert stats.get_dashboard_stats(db=db)["budget_over"] is None
+
+    small = _envelope(db, "Sorties", "Loisirs", 35.0)       # 40 dépensés : 5 de trop
+    worst = _envelope(db, "Cadeaux", "Cadeaux", 10.0)       # 40 dépensés : 30 de trop
+    # Le long terme et une enveloppe datée terminée ne sont pas « à surveiller » sur la page Budgets : pas ici non plus
+    long_term = _envelope(db, "Travaux", "Travaux", 10.0)
+    long_term.period = "indefinite"
+    db.commit()
+
+    over = stats.get_dashboard_stats(db=db)["budget_over"]
+    assert over == {"count": 2, "id": worst.id, "name": "Cadeaux", "amount": 30.0}
+    assert small.id != over["id"]
+
+
+def test_pinned_envelopes_and_savings_carry_their_icon(db):
+    food = _envelope(db, "Courses", "Alimentation", 300.0)
+    food.icon = "gift"
+    db.add(Budget(name="Vacances", monthly_amount=500.0, period="indefinite", envelope_type="savings", icon="barbell"))
+    _set(db, budget_pinned_ids=f"[{food.id}]")
+
+    data = stats.get_dashboard_stats(db=db)
+    assert data["budget_pinned"][0]["icon"] == "gift" and data["budget_pinned"][0]["categories"] == ["Alimentation"]
+    assert data["savings_details"][0]["icon"] == "barbell"

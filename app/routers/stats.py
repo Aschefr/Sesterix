@@ -192,6 +192,8 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
     period_groups = {}
     savings_summary = {"funded": 0, "goal": 0, "balance": 0, "count": 0}
     savings_list = []
+    over_budgets = []
+    today_iso = today.isoformat()
     for b in budget_data["budgets"]:
         # Separate savings (tirelire) from spending
         if (b.get("envelope_type") or "spending") == "savings":
@@ -205,14 +207,23 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
                 "balance": b.get("balance", 0),
                 "goal": b.get("budget_amount", 0),
                 "percent": b.get("percent", 0),
-                "is_closed": b.get("is_closed", False)
+                "is_closed": b.get("is_closed", False),
+                "icon": b.get("icon"),
             })
             continue
+
+        # Dépassées : les mêmes enveloppes que la liste « À surveiller » de la page Budgets (projets, mensuelles,
+        # annuelles, datées en cours ; pas le long terme ni les datées terminées)
+        period_kind = b.get("period") or "monthly"
+        ended = period_kind == "custom" and b.get("end_date") and str(b["end_date"])[:10] < today_iso
+        if b.get("status") == "over" and (b.get("is_project") or (period_kind != "indefinite" and not ended)):
+            over_budgets.append({"id": b.get("id"), "name": b.get("name"),
+                                 "amount": round((b.get("spent_to_date") or 0) - (b.get("budget_amount") or 0), 2)})
 
         if b.get("id") in pinned_ids and not b.get("is_closed"):
             budget_pinned.append({k: b.get(k) for k in (
                 "id", "name", "period", "budget_amount", "spent_to_date", "planned", "status",
-                "expected_percent", "is_fixed_charges", "account_ids", "end_date")})
+                "expected_percent", "is_fixed_charges", "account_ids", "end_date", "icon", "categories")})
         # Seules les enveloppes du groupe « Charges prévues » (mensuelles ou annuelles, hors projets) sont écartées
         if (exclude_fixed and b.get("is_fixed_charges") and not b.get("is_project")
                 and b.get("period", "monthly") in ("monthly", "yearly")):
@@ -306,6 +317,8 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
             [b for p, group in counted.items() if period_groups[p]["target"] > 0 for b in group],
             since=min(date(today.year, 1, 1), today - timedelta(days=92))) if org_mode else None,
         "budget_pinned": sorted(budget_pinned, key=lambda x: pinned_ids.index(x["id"])),
+        # Une seule ligne dans « À faire » : le nombre d'enveloppes dépassées et la plus dépassée
+        "budget_over": {"count": len(over_budgets), **max(over_budgets, key=lambda x: x["amount"])} if over_budgets else None,
         "budget_display": {
             "show_totals": budget_prefs["sidebar_totals"],
             "fixed_excluded": fixed_excluded,

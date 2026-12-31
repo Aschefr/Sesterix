@@ -25,7 +25,7 @@
 @import url('./views/dashboard.css?v=85');
 @import url('./views/analytics.css?v=110');
 @import url('./views/analytics_trends.css?v=4');
-@import url('./views/budgets.css?v=134');
+@import url('./views/budgets.css?v=135');
 @import url('./views/bank_sync.css?v=85');
 @import url('./views/recurrences.css?v=103');
 @import url('./views/chat.css?v=84');
@@ -48,4 +48,4 @@
 @import url('./responsive/print.css?v=82');
 
 /* 6. Sesterix : thÃ¨me sombre graphite / clair albÃ¢tre (en dernier) */
-@import url('./themes/sesterix.css?v=99');
+@import url('./themes/sesterix.css?v=100');

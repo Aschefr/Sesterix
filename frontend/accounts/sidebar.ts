@@ -90,6 +90,12 @@ export const sidebar = controllerMethods<Host>()({
                 this.sidebarBudgetItems = renderSidebarBudgets(barsContainer, stats, labels, {
                     budget: id => this.scrollToBudget(id, 'budgets'),
                     section: (period, key) => this.scrollToBudgetSection(period, key),
+                    // Sur la page Budgets, la fenêtre s'ouvre tout de suite ; ailleurs, à l'arrivée sur la page
+                    pin: () => {
+                        const view = window.BudgetsView;
+                        if (window.app.currentView === 'budgets') view?.openDisplayPrefs?.();
+                        else { if (view) view._pendingPrefs = true; this.loadView('budgets'); }
+                    },
                     t: (key, fallback) => window.i18n.t(key) || fallback,
                     money: formatCurrency,
                 });

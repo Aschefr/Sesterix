@@ -43,6 +43,17 @@ export const TodoInstallments: StoryObj<typeof CompactCards> = {
         await expect(installments).toHaveBeenCalledWith('late');
     },
 };
+const openEnvelopes = fn();
+export const TodoOverEnvelopes: StoryObj<typeof CompactCards> = {
+    args: { todo: { overdue: [], installments, envelopes: { count: 2, title: 'Enveloppes dépassées', sub: 'Dont Sorties : 12,50 € de trop', open: openEnvelopes } } },
+    play: async ({ canvas, userEvent }) => {
+        const row = canvas.getByRole('button', { name: /Enveloppes dépassées/ });
+        await expect(row).toHaveTextContent('Dont Sorties');
+        await expect(canvas.getAllByRole('button', { name: /dépassée/ })).toHaveLength(1);
+        await userEvent.click(row);
+        await expect(openEnvelopes).toHaveBeenCalledTimes(1);
+    },
+};
 export const AccountBalance: StoryObj<typeof CompactCards> = {
     args: { cards: [{ id: 'accounts', icon: '🏦', title: 'Solde (Club <local>)', value: '0,01 €', subtitle: 'Solde actuel du compte', open: fn() }] },
     play: async ({ canvas, userEvent, args }) => {

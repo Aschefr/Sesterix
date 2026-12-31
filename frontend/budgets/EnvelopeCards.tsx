@@ -21,6 +21,8 @@ export interface EnvelopeCardModel {
 }
 export interface EnvelopeActions {
     showDetail(id:number,name:string,year:number,month:number):void;
+    /** Épingle ou retire l'enveloppe de la barre latérale (absent : l'entrée de menu n'apparaît pas) */
+    togglePin?(id:number):void|Promise<void>;
     editBudget(id:number):void; deleteBudget(id:number):void; showAllocationForm(id:number):Promise<InlineAllocationProps>|void; openReviewModalForBudget(id:number):void;
 }
 type AllocationPanel = {id:number;props:InlineAllocationProps};
@@ -76,6 +78,8 @@ function RowMenu({card,actions}:{card:EnvelopeCardModel;actions:EnvelopeActions}
         <button type="button" ref={trigger} className="bv-icon-btn bv-row-more" aria-haspopup="menu" aria-expanded={!!open}
             aria-label={more+' '+card.name} title={more} onClick={()=>setOpen(previous=>!previous)}><LineIcon name="dots-three" size={18}/></button>
         <div className="bv-tools-menu bv-row-menu-list" role="menu" hidden={!open}>
+            {actions.togglePin && <button type="button" role="menuitem" onClick={()=>{setOpen(false);void actions.togglePin?.(card.id);}}><BudgetIcon name="pin"/>
+                <span>{card.pinned ? t('bv_unpin_sidebar','Retirer de la barre latérale') : t('bv_pin_sidebar','Épingler dans la barre latérale')}</span></button>}
             <button type="button" role="menuitem" onClick={()=>{setOpen(false);actions.editBudget(card.id);}}><BudgetIcon name="pencil"/><span>{t('tooltip_edit','Modifier')}</span></button>
             <button type="button" role="menuitem" className="bv-tools-danger" onClick={()=>{setOpen(false);actions.deleteBudget(card.id);}}><BudgetIcon name="trash"/><span>{t('tooltip_delete','Supprimer')}</span></button>
         </div></div>;

@@ -17,17 +17,25 @@ export interface CompactCard {
 export interface PilotBadge {
     status: WidgetStatus | null; open(locked: boolean): void; t(key: string, fallback: string): string;
 }
-/** Carte « À faire » : seulement ce qui attend une action (opérations à pointer, propositions, échéances en retard). */
-export interface TodoModel { overdue: InstallmentLink[]; installments(group: 'late' | 'skip'): void }
+/** Carte « À faire » : ce qui attend une action (opérations à pointer, propositions, échéances en retard) et, en une ligne, les enveloppes dépassées. */
+export interface TodoModel {
+    overdue: InstallmentLink[]; installments(group: 'late' | 'skip'): void;
+    /** Enveloppes dépassées : une seule ligne, quel que soit leur nombre (count : pastille, 0 pour une seule) */
+    envelopes?: { count: number; title: string; sub: string; open(): void };
+}
 /** Carte « Enveloppes » : mêmes lignes que le résumé du Journal (épinglées puis totaux), quatre au plus. */
-export interface EnvelopeLine { key: string; label: string; accounts?: string[]; sub?: string; spent: number; limit: number; tone: string; open(): void }
-export interface EnvelopesModel { title: string; rows: EnvelopeLine[]; money(value: number): string }
+export interface EnvelopeLine {
+    key: string; label: string; accounts?: string[]; sub?: string; spent: number; limit: number; tone: string; open(): void;
+    icon?: string; lead: { word?: string; amount: string }; title?: string;
+}
+export interface EnvelopesModel { title: string; rows: EnvelopeLine[] }
 interface Props { cards: CompactCard[]; pilot?: PilotBadge; todo?: TodoModel; envelopes?: EnvelopesModel }
-function Envelopes({ title, rows, money }: EnvelopesModel) {
+function Envelopes({ title, rows }: EnvelopesModel) {
     return <section className="sx-card sx-envs" aria-label={title}><h3 className="sx-card-title">{title}</h3>
-        {rows.map(row => <button key={row.key} type="button" className={'sx-env-row is-' + row.tone} onClick={row.open}>
-            <span className="sx-env-head"><span className="sx-env-name">{row.accounts ? row.accounts.join(' + ') + (row.sub ? ' · ' + row.sub : '') : row.label}</span>
-                <span className="sx-env-amt privacy-blur"><strong>{money(row.spent)}</strong> / {money(row.limit)}</span></span>
+        {rows.map(row => <button key={row.key} type="button" className={'sx-env-row is-' + row.tone} title={row.title} onClick={row.open}>
+            <span className="sx-env-head">{row.icon && <LineIcon name={row.icon} size={15} className="sx-env-ico" />}
+                <span className="sx-env-name">{row.accounts ? row.accounts.join(' + ') + (row.sub ? ' · ' + row.sub : '') : row.label}</span>
+                <span className="sx-env-amt privacy-blur">{row.lead.word && row.lead.word + ' '}<strong>{row.lead.amount}</strong></span></span>
             <span className="sx-bar"><span className="sx-bar-fill" style={{ width: (row.limit > 0 ? Math.min(100, row.spent / row.limit * 100) : 0) + '%' }} /></span>
         </button>)}</section>;
 }
@@ -55,6 +63,8 @@ function Todo({ reconcile, pilot, todo }: { reconcile?: CompactCard; pilot?: Pil
             count={reviews} open={() => window.app.loadView('autopilot')} />,
         ...(todo?.overdue ?? []).map(link => <TodoRow key={link.group} icon="clock-counter-clockwise" title={link.text} tip={link.title}
             open={() => todo!.installments(link.group)} />),
+        todo?.envelopes && <TodoRow key="envelopes" icon="wallet" title={todo.envelopes.title} sub={todo.envelopes.sub}
+            count={todo.envelopes.count} open={todo.envelopes.open} />,
     ].filter(Boolean);
     return <section className="sx-card sx-todo" aria-label={t('sx_todo_title', 'À faire')}>
         <h3 className="sx-card-title">{t('sx_todo_title', 'À faire')}</h3>

@@ -28,6 +28,8 @@ interface Host extends EnvelopeActions {
     savingsOverflow?:{total_savings:number; overflow_amount:number}; currentGridFilter:string;
     _envGroups:Record<string,Envelope[]>; _pendingHighlightId:number|null; _pendingHighlightName:string|null;
     _pendingHighlightPeriod:string|null; _pendingHighlightPeriodSub:string|null;
+    /** Le résumé des comptes demande le choix des enveloppes à épingler à l'arrivée sur la page */
+    _pendingPrefs?:boolean;
 }
 function groupByAccounts(list:Envelope[]) {
     const groups:Record<string,Envelope[]> = {};
@@ -294,6 +296,10 @@ export const budgetRender = controllerMethods<Host>()({
             this._pendingHighlightPeriod = null;
             this._pendingHighlightPeriodSub = null;
             requestAnimationFrame(() => this._highlightSection(p, sub));
+        }
+        if (this._pendingPrefs && this.statusData) {
+            this._pendingPrefs = false;
+            this.openDisplayPrefs();
         }
 
     },

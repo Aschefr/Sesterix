@@ -1066,8 +1066,15 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
         try { envLabels=JSON.parse(String(window.app?.config?.budget_sidebar_labels || '{}')) || {}; } catch { /* libellés par défaut */ }
         const envRows=budgetRows(stats as unknown as SidebarBudgetStats,envLabels,{t,money:formatCurrency,
             budget:id=>void window.app.scrollToBudget(id),section:(period,key)=>void window.app.scrollToBudgetSection(period,key)});
-        const envelopes={title:t('sb_envelopes','Enveloppes'),money:formatCurrency,rows:[...envRows.pinned,...envRows.totals].slice(0,4)};
-        const todo={overdue:links,installments:(group:'late'|'skip')=>this.openOverdueEcheances(group)};
+        const envelopes={title:t('sb_envelopes','Enveloppes'),rows:[...envRows.pinned,...envRows.totals].slice(0,4)};
+        // Enveloppes dépassées : une seule ligne. Une seule enveloppe : elle est nommée et le clic la montre
+        const over=(stats as unknown as SidebarBudgetStats).budget_over;
+        const overText=(key:string,fallback:string)=>(t(key,fallback)).split('{name}').join(over?.name ?? '').split('{amount}').join(formatCurrency(over?.amount ?? 0));
+        const overRow=over ? {count:over.count>1 ? over.count : 0,
+            title:over.count>1 ? t('sx_todo_env_over_many','Enveloppes dépassées') : t('sx_todo_env_over_one','Enveloppe dépassée'),
+            sub:over.count>1 ? overText('sx_todo_env_over_worst','Dont {name} : {amount} de trop') : overText('sx_todo_env_over_single','{name} : {amount} de trop'),
+            open:()=>{ if(over.count>1) window.app.loadView('budgets'); else void window.app.scrollToBudget(over.id); }} : undefined;
+        const todo={overdue:links,installments:(group:'late'|'skip')=>this.openOverdueEcheances(group),envelopes:overRow};
         if(isOrgMode) {
             const audit:CompactCard={id:'audit',icon:'🧾',title:auditCardTitle,tooltip:auditTooltip,value:auditValue,
                 subtitle:auditSubText,badge:auditBadge,open:()=>this.showCockpitTileInfo('audit')};

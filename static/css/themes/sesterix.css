@@ -670,11 +670,16 @@ body.theme-sx.theme-dark {
 }
 .sx-env-head {
     display: flex;
-    justify-content: space-between;
-    gap: 10px;
+    align-items: center;
+    gap: 8px;
     font-size: 13px;
 }
+.sx-env-ico {
+    flex-shrink: 0;
+    color: var(--text-muted);
+}
 .sx-env-name {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     color: var(--text-main);
