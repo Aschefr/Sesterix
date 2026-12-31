@@ -2,6 +2,8 @@ import {PrivateText} from '../common/privateText';
 import {createContext, Fragment, useContext, useRef, useState, type ReactNode} from 'react';
 import {SeenBadge, shownPercent, useSeenFigure} from '../common/seenFigure';
 import {BudgetIcon} from './BudgetIcon';
+import {LineIcon} from '../layout/LineIcon';
+import {useDismissibleMenu} from '../layout/useDismissibleMenu';
 import {gaugeWidths} from './envelopeTotals';
 import {AllocationForm,type InlineAllocationProps} from './EnvelopeDetail';
 import {t,tp} from './labels';
@@ -13,6 +15,9 @@ export interface EnvelopeCardModel {
     year:number; month:number;
     /** Dépensé suivi par « dernier chiffre vu » (identifiant avec sa période) */
     figure?:{id:string; value:number};
+    /** Ligne d'enveloppe : plafond (le reste s'en déduit), mot qui remplace le reste (« Épuisée »), note sous la barre,
+        état court pour « À surveiller », icône, et « pas encore entamée » */
+    limitValue?:number; leftWord?:string; note?:string; short?:string; icon?:string; idle?:boolean;
 }
 export interface EnvelopeActions {
     showDetail(id:number,name:string,year:number,month:number):void;
@@ -63,7 +68,63 @@ export function EnvelopeGauge({pct,plannedPct,pace,savings}:Pick<EnvelopeCardMod
             title={tp('bv_pace_marker',{pct:Math.round(pace)},"Rythme attendu aujourd'hui : {pct} %")}/>}
     </div>;
 }
-export function EnvelopeCard({card,actions}:{card:EnvelopeCardModel;actions:EnvelopeActions}) {
+// Actions d'une ligne : rangées dans « ⋯ » (le clic sur la ligne ouvre le détail)
+function RowMenu({card,actions}:{card:EnvelopeCardModel;actions:EnvelopeActions}) {
+    const {open,setOpen,wrapper,trigger}=useDismissibleMenu();
+    const more=t('label_more_actions',"Plus d'actions");
+    return <div className="bv-row-menu" ref={wrapper}>
+        <button type="button" ref={trigger} className="bv-icon-btn bv-row-more" aria-haspopup="menu" aria-expanded={!!open}
+            aria-label={more+' '+card.name} title={more} onClick={()=>setOpen(previous=>!previous)}><LineIcon name="dots-three" size={18}/></button>
+        <div className="bv-tools-menu bv-row-menu-list" role="menu" hidden={!open}>
+            <button type="button" role="menuitem" onClick={()=>{setOpen(false);actions.editBudget(card.id);}}><BudgetIcon name="pencil"/><span>{t('tooltip_edit','Modifier')}</span></button>
+            <button type="button" role="menuitem" className="bv-tools-danger" onClick={()=>{setOpen(false);actions.deleteBudget(card.id);}}><BudgetIcon name="trash"/><span>{t('tooltip_delete','Supprimer')}</span></button>
+        </div></div>;
+}
+// Enveloppe de dépenses : une ligne (icône, nom, barre, reste). Le reste est le chiffre principal.
+function EnvelopeRow({card,actions}:{card:EnvelopeCardModel;actions:EnvelopeActions}) {
+    const open=()=>actions.showDetail(card.id,card.name,card.year,card.month);
+    // Le suivi « dernier chiffre vu » observe un élément qui a toujours une boîte, téléphone compris : le reste
+    const figureRef=useRef<HTMLElement>(null);
+    const value=card.figure?.value ?? null;
+    const seen=useSeenFigure(card.figure?.id ?? null,value,figureRef);
+    const spent=seen.shown ?? value;
+    const amount=seen.shown!==null && seen.shown!==value ? formatCurrency(seen.shown) : card.amount;
+    const remaining=card.limitValue!==undefined && spent!==null ? card.limitValue-spent : null;
+    const left=card.leftWord ?? (remaining===null ? card.status : formatCurrency(Math.abs(remaining)<0.005 ? 0 : remaining));
+    const [before,between,after]=t('bv_total_spent','{spent} sur {limit}').split(/\{spent\}|\{limit\}/);
+    return <article data-budget-id={card.id} tabIndex={0}
+        className={'bv-env bv-row bv-tone-' + card.tone + (card.closed?' bv-env--closed':'') + (card.change?' bv-env--changed':'') + (card.idle?' bv-row--idle':'')}
+        onAnimationEnd={event=>{if(event.target===event.currentTarget) event.currentTarget.classList.remove('bv-env--flash');}}
+        onClick={event=>{if(!(event.target instanceof Element && event.target.closest('.bv-row-menu'))) open();}}
+        onKeyDown={event=>{if(event.key==='Enter' && event.currentTarget===event.target) open();}}>
+        <span className="bv-row-ico" aria-hidden="true"><LineIcon name={card.icon ?? 'wallet'} size={18}/></span>
+        <div className="bv-row-text">
+            <div className="bv-env-name"><strong>{card.name}</strong>
+                {card.locked && <span className="bv-env-lock" title={t('bv_locked',"Verrouillée : pas d'ajustement automatique")}><BudgetIcon name="lock" size={13}/></span>}
+                {card.pinned && <span className="bv-env-lock" title={t('bv_pinned','Épinglée dans la barre latérale')}><BudgetIcon name="pin" size={13}/></span>}
+                <SeenBadge figure={seen} value={value} money={amount=>formatCurrency(amount)}/>
+            </div>
+            <span className="bv-env-meta">{card.meta ?? (!sameAsName(card) && <CategorySummary categories={card.categories ?? []} added={card.added}/>)}</span>
+        </div>
+        <div className="bv-row-gauge"><EnvelopeGauge {...card} pct={shownPercent(card.pct,seen,value)}/>
+            {card.note && <span className="bv-row-note privacy-blur">{card.note}</span>}</div>
+        <div className="bv-row-figures" title={card.status}>
+            <strong ref={figureRef} className="bv-row-left privacy-blur">{left}</strong>
+            <span className="bv-env-figures privacy-blur">{before}<span>{amount}</span>{between}<span className={card.change?'bv-changed-value':undefined}>{card.limit}</span>{after}</span>
+        </div>
+        <RowMenu card={card} actions={actions}/>
+        {(card.change || card.issue || card.suggestion) && <div className="bv-row-extra">
+            {card.change && <p className="bv-env-change privacy-blur">{card.change}</p>}
+            {card.issue && <CardNote issue onClick={()=>actions.editBudget(card.id)}>{card.issue}</CardNote>}
+            {card.suggestion && <CardNote onClick={()=>actions.openReviewModalForBudget(card.id)}><PrivateText text={card.suggestion}/></CardNote>}
+        </div>}
+    </article>;
+}
+export function EnvelopeCard(props:{card:EnvelopeCardModel;actions:EnvelopeActions}) {
+    return props.card.savings ? <SavingsCard {...props}/> : <EnvelopeRow {...props}/>;
+}
+// Tirelire : carte (solde, objectif, versement)
+function SavingsCard({card,actions}:{card:EnvelopeCardModel;actions:EnvelopeActions}) {
     const allocation=useContext(AllocationContext);
     const form=allocation?.panel?.id===card.id ? allocation.panel.props : null;
     const openAllocation=()=>allocation

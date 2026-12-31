@@ -1280,17 +1280,15 @@ body.theme-sx.theme-dark {
 .theme-sx .bv-env-pace { background: var(--text-main); opacity: .55; }
 .theme-sx .bv-total--head h3 { font-family: var(--sx-font-display); font-weight: 800; }
 .theme-sx .bv-total--head .bv-total-figures strong { font: 800 20px/1.1 var(--sx-font-display); letter-spacing: -.01em; }
-.theme-sx .bv-env {
+/* Tirelires : cartes. Les enveloppes de dépenses sont des lignes (budgets.css, « en un coup d'œil ») */
+.theme-sx .bv-card-grid > .bv-env {
     border-color: var(--border-subtle);
     border-radius: 10px;
     padding: 11px 14px;
 }
-.theme-sx .bv-env:hover { border-color: var(--border-color); background: var(--bg-surface-hover); }
-.theme-sx .bv-env.bv-tone-over,
-.theme-sx .bv-env.bv-tone-over:hover { border-color: var(--border-subtle); }
-.theme-sx .bv-env-name strong { font-size: 14px; }
-.theme-sx .bv-env-figures { font-size: 13px; }
-.theme-sx .bv-env.bv-tone-over .bv-env-figures strong { color: var(--danger); }
+.theme-sx .bv-card-grid > .bv-env:hover { border-color: var(--border-color); background: var(--bg-surface-hover); }
+.theme-sx .bv-card-grid .bv-env-name strong { font-size: 14px; }
+.theme-sx .bv-card-grid .bv-env-figures { font-size: 13px; }
 .theme-sx .bv-env-actions { opacity: .45; transition: opacity .15s ease; }
 .theme-sx .bv-env:hover .bv-env-actions,
 .theme-sx .bv-env:focus-within .bv-env-actions { opacity: 1; }
@@ -1317,22 +1315,6 @@ body.theme-sx.theme-dark {
     .theme-sx .bv-tools-btn > span, .theme-sx .bv-tools-btn > svg:last-child { display: none; }
     .theme-sx .bv-tools-menu { left: auto; right: 0; }
     .theme-sx .bv-btn-new { flex: 0 0 auto; padding: 0 14px; }
-    /* Une seule carte, lignes séparées */
-    .theme-sx .bv-env-list {
-        gap: 0;
-        background: var(--bg-surface);
-        border: 1px solid var(--border-subtle);
-        border-radius: 12px;
-        overflow: hidden;
-    }
-    .theme-sx .bv-env-list > .bv-env {
-        border: 0;
-        border-bottom: 1px solid var(--border-subtle);
-        border-radius: 0;
-        background: none;
-        padding: 13px 14px;
-    }
-    .theme-sx .bv-env-list > .bv-env:last-child { border-bottom: 0; }
 }
 @media (min-width: 769px) {
     .theme-sx .view-header h2,

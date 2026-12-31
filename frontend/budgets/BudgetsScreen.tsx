@@ -39,7 +39,7 @@ function Header({ actions, t, back }: BudgetProps) {
 
 export function BudgetsScreen(props: BudgetProps) {
     useLayoutEffect(()=>leaveBudgetDialogs,[]);
-    return <div><Header {...props} /><BudgetOutlet id="budgetStatusContainer" style={{ marginBottom: 30 }} />
+    return <div className="bv-page"><Header {...props} /><BudgetOutlet id="budgetStatusContainer" style={{ marginBottom: 30 }} />
         <BudgetEditor {...props} />
         <SuggestionOutlet actions={props.actions} />
     </div>;

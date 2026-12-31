@@ -5,6 +5,7 @@ import type {MonthlyPeriodProps} from './BudgetPeriod';
 import {openPreferences} from './BudgetDialogs';
 import {controllerMethods} from '../controllerMethods';
 import {envelopeTotals, savingsAfterOverflow} from './envelopeTotals';
+import {envelopeIcon} from './envelopeIcon';
 
 export interface Envelope {
     monthly_amount?: number;
@@ -56,19 +57,26 @@ export const budgetRender = controllerMethods<Host>()({
         const showPace = b.expected_percent !== null && b.expected_percent !== undefined && b.expected_percent >= 15 && !fixed && isCurrentPeriod;
 
         let statusText;
-        if (status === 'over') {
+        const empty = status === 'near' && remaining <= 0.5, over = status === 'over';
+        const closed = !!ended && !over;
+        if (over) {
             statusText = tp('bv_status_over', { amount: formatCurrency(spent - limit) }, 'Dépassée de {amount}');
-        } else if (status === 'near' && remaining <= 0.5) {
+        } else if (empty) {
             statusText = t('bv_status_empty', 'Épuisée');
         } else {
             statusText = tp('bv_status_left', { amount: formatCurrency(Math.max(remaining, 0)) }, 'Reste {amount}');
-            if (status === 'ahead') statusText = `${t('bv_status_ahead', 'En avance sur le rythme')} · ${statusText}`;
         }
-        if (planned > 0.005) {
-            statusText += ` · ${tp('bv_planned', { amount: formatCurrency(planned) }, '{amount} prévus')}`;
-        }
-        if (ended && status !== 'over') statusText = t('bv_status_ended', 'Terminée');
-        return { limit, spent, planned, pct, plannedPct, tone, showPace, statusText, expected: b.expected_percent };
+        // Ligne d'enveloppe : le reste est le chiffre principal, les précisions passent sous la barre
+        const ahead = status === 'ahead' ? t('bv_status_ahead', 'En avance sur le rythme') : '';
+        const plannedText = planned > 0.005 ? tp('bv_planned', { amount: formatCurrency(planned) }, '{amount} prévus') : '';
+        const short = closed ? t('bv_status_ended', 'Terminée') : ahead || statusText;
+        if (ahead) statusText = `${ahead} · ${statusText}`;
+        if (plannedText) statusText += ` · ${plannedText}`;
+        if (closed) statusText = t('bv_status_ended', 'Terminée');
+        return { limit, spent, planned, pct, plannedPct, tone, showPace, statusText, expected: b.expected_percent, short,
+            leftWord: closed ? statusText : empty ? t('bv_status_empty', 'Épuisée') : undefined,
+            note: closed ? undefined : [ahead, plannedText].filter(Boolean).join(' · ') || undefined,
+            idle: spent < 0.005 && planned < 0.005 && !ended };
     },
 
     // Enveloppe héritée d'une version précédente : sans catégorie, ou catégorie suivie aussi ailleurs
@@ -236,6 +244,7 @@ export const budgetRender = controllerMethods<Host>()({
                 amount:formatCurrency(gauge.spent),limit:formatCurrency(gauge.limit),status:gauge.statusText,
                 meta:b.period==='custom' ? tp('bv_dated_range',{start:fmtDate(b.start_date),end:fmtDate(b.end_date)},'Du {start} au {end}') : undefined,
                 figure:{id:`budget:env:${b.id}:${seenPeriod(b.period)}`,value:gauge.spent},
+                limitValue:gauge.limit,leftWord:gauge.leftWord,note:gauge.note,short:gauge.short,idle:gauge.idle,icon:envelopeIcon(b.name,b.categories),
                 categories:b.categories,added:change?.added,pct:gauge.pct,plannedPct:gauge.plannedPct,pace:gauge.showPace ? gauge.expected : undefined,
                 change:!change ? undefined : change.kind==='created' ? t('bv_change_created','Nouvelle enveloppe') :
                     change.kind==='adjusted' ? tp('bv_change_adjusted',{from:formatCurrency(change.from),to:formatCurrency(change.to)},'Plafond ajusté : {from} → {to}') :
@@ -266,7 +275,10 @@ export const budgetRender = controllerMethods<Host>()({
                 yearStep:delta=>this.stepYearly(delta),sections,totals:totalGroups,fixed:groups.fixed,
                 savings:savingsBudgets.map(b=>this._savingsCard(b)),accounts:this.accounts || [],cycle:period?.kind==='cycle',
                 hasProposals:!!this.autopilotSuggestions?.some(s=>s.type==='creation'),attention:attnParts,card:spendingCard,actions:this,
-                seenPeriod});
+                seenPeriod,
+                watch:watched.filter(b=>b.status==='over' || b.status==='near' || b.status==='ahead').sort(byUrgency).map(spendingCard),
+                issues:nIssues ? plural(nIssues, t('bv_attn_check_one', '{count} enveloppe à vérifier'), t('bv_attn_check_many', '{count} enveloppes à vérifier')) : undefined,
+                pace:period && isCurrentPeriod && period.days_total > 0 ? Math.min(100, period.days_elapsed / period.days_total * 100) : undefined});
             this.renderRecommendations();
         }
 

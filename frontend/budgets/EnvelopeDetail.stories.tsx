@@ -37,7 +37,7 @@ export const RemoveAllocation:StoryObj<typeof AllocationForm>={
 const update=fn(),pin=fn(),lock=fn();
 export const Spending:StoryObj<typeof AllocationForm>={
     render:()=><SpendingDetail budget={{id:1,name:'Transport',budget_amount:22.50}} period="Mars"
-        gauge={{spent:30,limit:22.5,planned:0,pct:133,plannedPct:0,tone:'over',showPace:false,statusText:'Dépassée',expected:undefined}}
+        gauge={{spent:30,limit:22.5,planned:0,pct:133,plannedPct:0,tone:'over',showPace:false,statusText:'Dépassée',expected:undefined,short:'Dépassée',leftWord:undefined,note:undefined,idle:false}}
         raise={30} pinned={false} update={update} pin={pin} lock={lock} t={t} money={money}/>,
     play:async({canvas,userEvent})=>{
         await userEvent.clear(canvas.getByRole('spinbutton'));

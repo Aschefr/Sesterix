@@ -8,6 +8,7 @@ import { AllocationProvider, EnvelopeCard, EnvelopeGauge, type EnvelopeActions, 
 import { envelopeTotals } from './envelopeTotals';
 import type { Envelope } from './render';
 import { t, tp } from './labels';
+import { LineIcon } from '../layout/LineIcon';
 
 import { colon } from '../locale/punctuation';
 export interface TotalGroup { period: string; key: string; list: Envelope[]; withoutFixed: boolean }
@@ -19,6 +20,10 @@ interface Props {
     attention: { tone: string; text: string }[]; card(b: Envelope): EnvelopeCardModel; actions: EnvelopeActions;
     /** Période d'un total pour « dernier chiffre vu » */
     seenPeriod?(period: string): string;
+    /** Enveloppes à surveiller (dépassées, proches de la limite, en avance), les plus urgentes d'abord */
+    watch?: EnvelopeCardModel[]; issues?: string;
+    /** Avancement de la période en cours, en % (repère « aujourd'hui » du total de tête) */
+    pace?: number;
 }
 export function BudgetNotice({ isOrg, dismiss }: { isOrg: boolean; dismiss(): void }) {
     const items = [
@@ -31,13 +36,16 @@ export function BudgetNotice({ isOrg, dismiss }: { isOrg: boolean; dismiss(): vo
         <h3>{t('bv_notice_title', 'La page Budgets a évolué')}</h3><ul>{items.map(item => <li key={item}>{item}</li>)}</ul></div>
         <button type="button" className="btn btn-secondary bv-btn-compact" onClick={dismiss}>{t('bv_notice_ok', 'Compris')}</button></section>;
 }
+// Le reste d'abord (c'est la question posée à la page), le dépensé et le plafond ensuite
 function figures(spent: number, limit: number, ref?: Ref<HTMLSpanElement>) {
-    return <span ref={ref} className="bv-total-figures privacy-blur"><strong>{formatCurrency(spent)}</strong><span> / {formatCurrency(limit)}</span></span>;
+    const left = limit - spent, over = left < -0.005;
+    return <span ref={ref} className={'bv-total-figures privacy-blur' + (over ? ' is-over' : '')}><strong>{formatCurrency(over ? left : Math.max(left, 0))}</strong>
+        <span> {over ? tp('bv_total_spent', { spent: formatCurrency(spent), limit: formatCurrency(limit) }, '{spent} sur {limit}')
+            : tp('bv_total_left_of', { limit: formatCurrency(limit) }, 'restants sur {limit}')}</span></span>;
 }
-function totalStatus({ spent, limit, planned }: ReturnType<typeof envelopeTotals>) {
-    const remaining = spent > limit ? tp('bv_status_over', { amount: formatCurrency(spent - limit) }, 'Dépassée de {amount}') :
-        tp('bv_status_left', { amount: formatCurrency(limit - spent) }, 'Reste {amount}');
-    return remaining + (planned > 0.005 ? ' · ' + tp('bv_planned', { amount: formatCurrency(planned) }, '{amount} prévus') : '');
+function totalStatus({ spent, planned }: ReturnType<typeof envelopeTotals>) {
+    return tp('bv_total_spent_line', { amount: formatCurrency(spent) }, '{amount} dépensés')
+        + (planned > 0.005 ? ' · ' + tp('bv_planned', { amount: formatCurrency(planned) }, '{amount} prévus') : '');
 }
 function accountNames(key: string, accounts: Props['accounts'], list: Envelope[]) {
     const matched = key.split(',').map(id => accounts.find(account => account.id === Number(id))).filter(account => !!account);
@@ -45,7 +53,7 @@ function accountNames(key: string, accounts: Props['accounts'], list: Envelope[]
         <span className="bv-env-account" style={{ '--acc': account.color || 'var(--accent)' } as CSSProperties}>{account.name}</span></Fragment>)
         : (list[0]?.account_names || []).join(' + ');
 }
-function Total({ group, props, title, withAccounts = true }: { group: TotalGroup; props: Props; title?: ReactNode; withAccounts?: boolean }) {
+function Total({ group, props, title, withAccounts = true, hero = false }: { group: TotalGroup; props: Props; title?: ReactNode; withAccounts?: boolean; hero?: boolean }) {
     const { period, key, list, withoutFixed } = group;
     const values = envelopeTotals(list), tone = values.pct > 100 ? 'over' : values.pct >= 90 ? 'near' : 'ok';
     const Tag = title ? 'header' : 'div';
@@ -55,6 +63,21 @@ function Total({ group, props, title, withAccounts = true }: { group: TotalGroup
     const ref = useRef<HTMLSpanElement>(null);
     const seen = useSeenFigure(props.seenPeriod ? `budget:total:${period}:${key}:${props.seenPeriod(period)}` : null, values.spent, ref);
     const spent = seen.shown ?? values.spent;
+    if (hero) {
+        // Total de tête : ce qu'il reste à dépenser sur la période, en clair, avec le repère « aujourd'hui »
+        const left = values.limit - spent, over = left < -0.005;
+        const when = t(props.month?.custom.enabled ? 'bv_when_custom' : props.cycle ? 'bv_when_cycle' : 'bv_when_month',
+            props.month?.custom.enabled ? 'sur la période' : props.cycle ? 'ce cycle' : 'ce mois');
+        return <header className={'bv-total bv-total--head bv-total--hero bv-tone-' + tone} data-budget-period-sub={period + '-' + key}>
+            <p className="bv-hero-line"><span ref={ref} className={'bv-hero-figure privacy-blur' + (over ? ' is-over' : '')}>{formatCurrency(over ? -left : Math.max(left, 0))}</span>
+                <span className="bv-hero-lead">{tp(over ? 'bv_hero_over' : 'bv_hero_left', { when }, over ? 'de dépassement {when}' : 'restent à dépenser {when}')}</span>
+                <SeenBadge figure={seen} value={values.spent} money={amount => formatCurrency(amount)} /></p>
+            <p className="bv-hero-sub privacy-blur">{tp('bv_hero_spent', { spent: formatCurrency(spent), limit: formatCurrency(values.limit) }, '{spent} dépensés sur {limit}')}
+                {values.planned > 0.005 && ' · ' + tp('bv_planned', { amount: formatCurrency(values.planned) }, '{amount} prévus')}</p>
+            <div className="bv-hero-gauge"><EnvelopeGauge pct={shownPercent(values.pct, seen, values.spent)} plannedPct={values.plannedPct} pace={props.pace} />
+                {props.pace !== undefined && <span className="bv-hero-today" aria-hidden="true" style={{ left: `clamp(34px, ${props.pace}%, calc(100% - 34px))` }}>{t('bv_pace_today', "aujourd'hui")}</span>}</div>
+        </header>;
+    }
     return <Tag className={'bv-total' + (title ? ' bv-total--head' : '') + ' bv-tone-' + tone} data-budget-period-sub={period + '-' + key}>
         <div className="bv-total-head"><span className="bv-total-label">{title && <h3>{title}</h3>}
             {showAccount && accountNames(key, props.accounts, list)}
@@ -69,7 +92,32 @@ function Total({ group, props, title, withAccounts = true }: { group: TotalGroup
         </div></Tag>;
 }
 function cards(list: EnvelopeCardModel[], actions: EnvelopeActions, savings = false) {
-    return <div className={savings ? 'bv-card-grid' : 'bv-env-list'}>{list.map(card => <EnvelopeCard key={card.id} card={card} actions={actions} />)}</div>;
+    const card = (model: EnvelopeCardModel) => <EnvelopeCard key={model.id} card={model} actions={actions} />;
+    if (savings) return <div className="bv-card-grid">{list.map(card)}</div>;
+    // Lignes alignées : celles qui n'ont encore ni dépense ni prévu sont regroupées en bas
+    const idle = list.filter(model => model.idle), split = idle.length > 0 && idle.length < list.length;
+    return <div className="bv-env-list">
+        <div className="bv-row-head" aria-hidden="true"><span /><span>{t('bv_col_envelope', 'Enveloppe')}</span><span>{t('bv_col_progress', 'Avancement')}</span><span>{t('bv_col_left', 'Reste')}</span><span /></div>
+        {split ? <>{list.filter(model => !model.idle).map(card)}
+            <div className="bv-row-group">{tp('bv_group_idle', { count: idle.length }, 'Pas encore entamées · {count}')}</div>{idle.map(card)}</> : list.map(card)}
+    </div>;
+}
+// Points d'attention : les enveloppes sont nommées (écran large) ; sur téléphone, le décompte suffit, elles sont en tête de liste
+function Watch({ props }: { props: Props }) {
+    const watch = props.watch ?? [], shown = watch.slice(0, 5), more = watch.length - shown.length;
+    return <aside className="bv-watch" aria-label={t('bv_watch_title', 'À surveiller')}>
+        <p className="bv-attn" role="status">{props.attention.length ? props.attention.map((a, i) => <Fragment key={i}>
+            {i > 0 && <span className="bv-attn-sep" aria-hidden="true">·</span>}<span className={'bv-attn-item bv-tone-' + a.tone}>{a.text}</span></Fragment>) :
+            <span className="bv-attn-item bv-tone-ok">{t('bv_attn_ok', 'Toutes les enveloppes sont dans les clous')}</span>}</p>
+        {(shown.length > 0 || props.issues) && <div className="bv-watch-list"><h4>{t('bv_watch_title', 'À surveiller')}</h4>
+            {shown.map(card => <button key={card.id} type="button" className={'bv-watch-item bv-tone-' + card.tone}
+                onClick={() => props.actions.showDetail(card.id, card.name, card.year, card.month)}>
+                <LineIcon name={card.icon ?? 'wallet'} size={16} /><span className="bv-watch-name">{card.name}</span>
+                <span className="bv-watch-state privacy-blur">{card.short ?? card.status}</span></button>)}
+            {more > 0 && <span className="bv-watch-more">{tp('bv_watch_more', { count: more }, '+{count} autres')}</span>}
+            {props.issues && <span className="bv-watch-more bv-tone-near">{props.issues}</span>}
+        </div>}
+    </aside>;
 }
 function FixedCharges({ props, yearNav }: { props: Props; yearNav: ReactNode }) {
     const bars = ['monthly', 'yearly'].flatMap(period => {
@@ -101,11 +149,20 @@ export function BudgetStatus(props: Props) {
     const yearNav = <YearNavigation year={year} current={year === new Date().getFullYear()} step={props.yearStep} />;
     const sectionKey = (g: TotalGroup) => props.org && g.period !== 'indefinite' ? 'org-' + g.key : g.period;
     const orphans = totals.filter(g => !sections.some(s => s.key === sectionKey(g)));
+    // Total de tête : celui des dépenses de la période, quand il est seul (un seul groupe de comptes)
+    const leadSection = props.org ? undefined : sections.find(s => s.period === 'monthly');
+    const leadTotals = leadSection ? totals.filter(g => sectionKey(g) === leadSection.key) : [];
+    const lead = leadTotals.length === 1 ? leadTotals[0] : null;
     const section = (s: BudgetSection) => {
         const mine = totals.filter(g => sectionKey(g) === s.key);
         const title = <>{s.accountKey ? accountNames(s.accountKey, props.accounts, s.list) : s.label}{s.period === 'yearly' && yearNav}</>;
         const homogeneous = new Set(s.list.map(b => b.period || 'monthly')).size === 1;
         const { spent, limit } = envelopeTotals(s.list);
+        if (lead && s === leadSection) return <section key={s.key} className="bv-section" data-budget-period={s.period}>
+            <header className="bv-section-head"><h3>{title}</h3><span className="bv-section-total">
+                {tp(s.list.length > 1 ? 'bv_total_count_many' : 'bv_total_count_one', { count: s.list.length }, s.list.length > 1 ? '{count} enveloppes' : '{count} enveloppe')}
+                {lead.withoutFixed && ' · ' + t('bv_total_without_fixed', 'hors charges prévues')}</span></header>
+            {cards(s.list.map(props.card), props.actions)}</section>;
         return <section key={s.key} className="bv-section" data-budget-period={s.period}>
             {mine.length === 1 ? <Total group={mine[0]} props={props} title={title} withAccounts={!props.org} /> : <>
                 <header className="bv-section-head"><h3>{title}</h3>{!mine.length && s.period !== 'org' && homogeneous &&
@@ -118,9 +175,7 @@ export function BudgetStatus(props: Props) {
         <BudgetOutlet id="budgetRecommendations" style={{ display: 'contents' }} />
         {month && <MonthlyPeriod key={[month.custom.enabled, month.custom.start, month.custom.end].join('/')} {...month} />}
         {!!orphans.length && <section className="bv-totals" aria-label={t('bv_totals_label', 'Totaux des enveloppes')}>{orphans.map(g => <Total key={g.period + '-' + g.key} group={g} props={props} />)}</section>}
-        {!empty && <p className="bv-attn" role="status">{props.attention.length ? props.attention.map((a, i) => <Fragment key={i}>
-            {i > 0 && <span className="bv-attn-sep" aria-hidden="true">·</span>}<span className={'bv-attn-item bv-tone-' + a.tone}>{a.text}</span></Fragment>) :
-            <span className="bv-attn-item bv-tone-ok">{t('bv_attn_ok', 'Toutes les enveloppes sont dans les clous')}</span>}</p>}
+        {!empty && <div className={'bv-lead' + (lead ? '' : ' bv-lead--solo')}>{lead && <Total group={lead} props={props} hero />}<Watch props={props} /></div>}
         {sections.filter(s => s.period !== 'indefinite' && s.period !== 'projects').map(section)}
         {!!props.fixed.length && <FixedCharges props={props} yearNav={yearNav} />}
         {sections.filter(s => s.period === 'indefinite' || s.period === 'projects').map(section)}

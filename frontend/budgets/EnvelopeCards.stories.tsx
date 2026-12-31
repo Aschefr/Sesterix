@@ -1,6 +1,7 @@
 import type {Meta,StoryObj} from '@storybook/react-vite';
 import {expect,fn} from 'storybook/test';
 import {AllocationProvider,EnvelopeCard} from './EnvelopeCards';
+import {envelopeIcon} from './envelopeIcon';
 
 export default {title:'Budgets/Cartes',component:EnvelopeCard} satisfies Meta<typeof EnvelopeCard>;
 const actions={showDetail:fn(),editBudget:fn(),deleteBudget:fn(),showAllocationForm:fn(),openReviewModalForBudget:fn()};
@@ -17,6 +18,11 @@ export const SpendingActions:StoryObj<typeof EnvelopeCard> = {
         await userEvent.click(canvas.getByRole('button',{name:'120,00 €'}));
         await expect(args.actions.openReviewModalForBudget).toHaveBeenCalledWith(17);
         await expect(args.actions.showDetail).toHaveBeenCalledTimes(1);
+        // Icône : le mot reconnu le plus à gauche du nom, sinon les catégories, sinon le portefeuille
+        await expect(envelopeIcon('Voyages et Cadeaux')).toBe('airplane-tilt');
+        await expect(envelopeIcon('Électronique et Loisirs Tech')).toBe('laptop');
+        await expect(envelopeIcon('Enveloppe 3',['Tram','Essence'])).toBe('car');
+        await expect(envelopeIcon('Enveloppe 3')).toBe('wallet');
     },
 };
 export const ManageSavings:StoryObj<typeof EnvelopeCard> = {
