@@ -125,12 +125,39 @@ STRESS_INFLATION_RATE = 0.02
 RECENT_HISTORY_MONTHS = 4
 
 
-def _elapsed_months(first_activity: Optional[date], window_start: date, window_end: date) -> int:
-    """Mois complets écoulés dans la fenêtre depuis la première opération de la trésorerie."""
+def _elapsed_months(first_activity: Optional[date], window_start: date, window_end: date, seen=None) -> int:
+    """Mois écoulés dans la fenêtre depuis la première opération de la trésorerie. `seen` : dates des opérations dont
+    on fait la moyenne. Quand l'historique commence dans la seconde moitié d'un mois et qu'aucune de ces opérations n'y
+    figure, ce mois n'est pas un mois sans dépense mais un mois pas encore observé : il ne compte pas (un loyer vu une
+    fois en cinq semaines d'historique était divisé par deux)."""
     if not first_activity:
         return 0
     start = max(first_activity, window_start)
-    return max(0, (window_end.year - start.year) * 12 + window_end.month - start.month)
+    months = (window_end.year - start.year) * 12 + window_end.month - start.month
+    if (seen is not None and first_activity > window_start and start.day - 1 > monthrange(start.year, start.month)[1] / 2
+            and not any((d.year, d.month) == (start.year, start.month) for d in seen)):
+        months -= 1
+    return max(0, months)
+
+
+def _month_starts(by_month: dict) -> list:
+    """Premier jour de chaque mois d'un cumul par (année, mois)."""
+    return [date(year, month, 1) for year, month in by_month]
+
+
+def square_lines(row: dict, income="projected_income", fixed="fixed_charges", variable="variable_expenses",
+                 total="total_expenses", net="projected_net") -> dict:
+    """Carte de prévision : chaque ligne est arrondie de son côté, si bien que la marge affichée pouvait différer d'un
+    centime de « recettes - charges fixes - dépenses variables ». Total des dépenses et marge sont repris sur les lignes
+    affichées ; un écart de plus de deux centimes n'est pas un arrondi et reste."""
+    if None in (row.get(income), row.get(fixed), row.get(variable), row.get(net)):
+        return row
+    squared = round(row[income] - row[fixed] - row[variable], 2)
+    if round(abs(squared - row[net]), 2) <= 0.02:
+        row[net] = squared
+        if row.get(total) is not None and round(abs(row[fixed] + row[variable] - row[total]), 2) <= 0.02:
+            row[total] = round(row[fixed] + row[variable], 2)
+    return row
 
 
 def history_months(db: Session, today: date) -> Optional[int]:
@@ -366,8 +393,8 @@ def _unplanned_fixed_expense(db: Session, treasury_ids: set, target_ids: set, wi
     """Charges fixes payées sans récurrence configurée, en moyenne mensuelle sur 6 mois : la projection les connaît
     sinon pas."""
     window_start = _add_months(window_end, -6)
-    total = sum(
-        abs(t.amount) for t in db.query(Transaction).filter(
+    charges = [
+        t for t in db.query(Transaction).filter(
             Transaction.type == "expense_fixed",
             Transaction.date_operation >= window_start,
             Transaction.date_operation < window_end,
@@ -375,8 +402,9 @@ def _unplanned_fixed_expense(db: Session, treasury_ids: set, target_ids: set, wi
             (Transaction.is_skipped == False) | (Transaction.is_skipped == None)
         ).all()
         if t.from_account_id in target_ids and t.to_account_id not in treasury_ids and t.category not in planned_categories
-    )
-    return total / max(1, _elapsed_months(first_activity, window_start, window_end))
+    ]
+    months = _elapsed_months(first_activity, window_start, window_end, [t.date_operation for t in charges])
+    return sum(abs(t.amount) for t in charges) / max(1, months)
 
 
 def _monthly_envelope_equivalent(budget) -> float:
@@ -675,7 +703,7 @@ def run_simulation(
         if var_by_month:
             # Un mois écoulé sans dépense compte dans la moyenne
             variable_expense_history_months = max(
-                len(var_by_month), _elapsed_months(first_activity, variable_window_start, current_month_start)
+                len(var_by_month), _elapsed_months(first_activity, variable_window_start, current_month_start, _month_starts(var_by_month))
             )
             monthly_amounts = list(var_by_month.values()) + [0.0] * (variable_expense_history_months - len(var_by_month))
             avg_variable_expense = sum(monthly_amounts) / len(monthly_amounts)
@@ -834,7 +862,8 @@ def run_simulation(
         treasury_var_txs, _ = _variable_expenses_in_window(
             db, window_start, current_month_start, treasury_ids, treasury_ids, outlier_sens, org_mode, first_activity
         )
-        treasury_avg = sum(abs(t.amount) for t in treasury_var_txs) / max(1, _elapsed_months(first_activity, window_start, current_month_start))
+        treasury_avg = sum(abs(t.amount) for t in treasury_var_txs) / max(1, _elapsed_months(
+            first_activity, window_start, current_month_start, [t.date_operation for t in treasury_var_txs]))
         avg_variable_expense += max(0.0, _cold_start_variable_expense(db, today) - max(treasury_avg, avg_variable_expense if is_whole_treasury else 0.0))
         if avg_variable_expense > 0:
             logger.info(f"[Simulateur] Cascade: Dépenses variables initialisées via les enveloppes budgétaires ({avg_variable_expense:.2f} €/mois)")
@@ -931,7 +960,8 @@ def run_simulation(
         if inc_by_month:
             # Une recette ponctuelle se répartit sur la période, et un mois sans recette au cours d'une année complète
             # reste un mois sans recette
-            income_history_months = max(len(inc_by_month), _elapsed_months(first_activity, twelve_months_ago, current_month_start))
+            income_history_months = max(len(inc_by_month), _elapsed_months(
+                first_activity, twelve_months_ago, current_month_start, _month_starts(inc_by_month)))
             historical_real_income_avg = sum(inc_by_month.values()) / income_history_months
             seasonal_inc_by_cal = {}
             for (yr, mo), total_m_inc in inc_by_month.items():
@@ -960,7 +990,8 @@ def run_simulation(
             fix_by_month[k] += abs(t.amount)
 
         if fix_by_month:
-            fixed_history_months = max(len(fix_by_month), _elapsed_months(first_activity, twelve_months_ago, current_month_start))
+            fixed_history_months = max(len(fix_by_month), _elapsed_months(
+                first_activity, twelve_months_ago, current_month_start, _month_starts(fix_by_month)))
             historical_real_fixed_avg = sum(fix_by_month.values()) / fixed_history_months
             seasonal_fix_by_cal = {}
             for (yr, mo), total_m_fix in fix_by_month.items():
@@ -2000,6 +2031,7 @@ def get_cockpit_forecast_summary(
     for key in ("start_balance", "projected_end_balance", "optimistic_end_balance", "pessimistic_end_balance"):
         if shift and next_month_summary.get(key) is not None:
             next_month_summary[key] = round(next_month_summary[key] + shift, 2)
+    square_lines(next_month_summary)
 
     return {
         "next_month": next_month_summary,

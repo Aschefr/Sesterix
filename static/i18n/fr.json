@@ -3085,6 +3085,7 @@
   "overview_health_savings_consumed": "Épargne entamée",
   "overview_health_warning": "Reste à vivre négatif",
   "overview_health_forecast_deficit": "Solde prévu négatif",
+  "overview_health_main_account": "(compte principal)",
   "overview_horizon_all": "Toutes les prévisions",
   "overview_horizon_all_tooltip": "Toutes les opérations prévues sans limite de date",
   "overview_horizon_cycle": "Cycle en cours (paye)",

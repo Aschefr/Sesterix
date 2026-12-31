@@ -153,8 +153,10 @@ export const cockpitFinances = controllerMethods<CockpitHost>()({
 
     // forecastDeficit : la prévision de fin de période du compte affiché est négative (connue à l'arrivée de la prévision)
     _renderHealthBadge(stats: CockpitStats, forecastDeficit = false) {
+        const chosen = String(this._selectedAccountId || '');
         window.app.mountedScreen?.updateHealth?.({
             stats, forecastDeficit, provisionalTip:this._provisionalTip(stats),
+            otherAccount: !!chosen && !!stats?.main_account_id && chosen !== String(stats.main_account_id),
             organization:window.app.config.enable_org_mode === 'true',
         });
     },

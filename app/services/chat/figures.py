@@ -220,7 +220,8 @@ def forecast(db: Session, months: int = 3, today: Optional[date] = None) -> dict
         "initial_balance": sim.get("initial_balance", 0.0),
         "pay_cycle_months": pay_cycle,
         "months": rows,
-        "next_period": ({"start": nxt["start"], "end": nxt["end"], **_row(nxt)} if nxt else
+        # Marge reprise sur les lignes affichées, comme la carte du Cockpit
+        "next_period": (se.square_lines({"start": nxt["start"], "end": nxt["end"], **_row(nxt)}, "income", "fixed", "variable", "expenses", "net") if nxt else
                         ({"start": None, "end": None, **rows[1]} if len(rows) > 1 else None)),
         "daily_variable": round(base_var / DAYS_PER_MONTH, 2),
         "min_balance": sim.get("min_baseline_balance"), "min_balance_month": sim.get("min_baseline_date"),

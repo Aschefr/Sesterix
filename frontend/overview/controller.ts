@@ -72,6 +72,29 @@ export const overview = controllerMethods<{}>()({
 
     _rhythmRequest: 0,
     _forecastRequest: 0,
+    _mainScopeIncome: null as { key: string; income: number } | null,
+    _mainScopeIncomeReq: '',
+
+    // Sans cycle de paie, la jauge du reste à vivre se mesure aux revenus moyens. Le reste à vivre étant celui du
+    // compte principal, ce sont ses revenus qu'il faut, même quand un autre compte est affiché : demandés une fois
+    _mainAccountIncome(mainId: string) {
+        const lookback = this._statsLookback || '6m';
+        const key = `${lookback}:${mainId}`;
+        if (this._mainScopeIncomeReq !== key) {
+            this._mainScopeIncomeReq = key;
+            API.get<MonthlyAverages>(`/api/stats/rhythm?lookback=${lookback}&account_id=${mainId}`).then(data => {
+                if (this._mainScopeIncomeReq !== key) return;
+                this._mainScopeIncome = { key, income: data?.income || 0 };
+                this._renderCockpit();
+            }).catch(e => {
+                // Sans réponse, la demande repartira au prochain affichage
+                if (this._mainScopeIncomeReq === key) this._mainScopeIncomeReq = '';
+                console.warn('[OverviewView] Erreur revenus du compte principal:', e);
+            });
+        }
+        // En attendant la réponse d'un rechargement, le dernier chiffre connu reste affiché
+        return this._mainScopeIncome?.key === key ? this._mainScopeIncome.income : 0;
+    },
 
     // Une réponse arrivée après un autre changement de compte est ignorée ; sans réponse, la moyenne du compte
     // précédent ne reste pas en place : elle est recalculée sur les opérations chargées du compte choisi
@@ -218,6 +241,8 @@ export const overview = controllerMethods<{}>()({
             }
 
             this._stats = stats;
+            // Données rechargées : les revenus du compte principal seront redemandés au besoin
+            this._mainScopeIncomeReq = '';
             this._accounts = accounts || [];
             this._transactions = transactions || [];
             // Les données ont changé : l'historique des courbes est à reprendre, tout de suite s'il servait déjà

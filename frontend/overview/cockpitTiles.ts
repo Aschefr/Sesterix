@@ -41,7 +41,7 @@ export interface Tile {
     actionBtnText?:string; onActionClick?():void;
 }
 export interface CockpitTileHost {
-    _stats:Stats | null; _selectedAccountId:string; _forecastAccountKey:string | null; _forecastFailedKey:string | null; _simAccountKey():string;
+    _stats:Stats | null; _selectedAccountId:string; _forecastAccountKey:string | null; _forecastFailedKey:string | null; _simAccountKey():string; _mainAccountIncome(mainId:string):number;
     _transactions:(LedgerTransaction & {is_coming?:boolean|number|string;csv_id?:string})[];
     _cachedMonthlyAverages:MonthlyAverages;
     _accountsMap:Record<string,{balance:number;name:string;type?:string}>;
@@ -329,7 +329,9 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     }, `Reste à vivre : ${formatCurrency(rav)} sur ${formatCurrency(ravRef)} initial (${ravPercent}%). Dépenses variables consommées : ${formatCurrency(ravConsumed)}.`);
                 }
             } else {
-                const avgIncome = this._cachedMonthlyAverages?.income || 0;
+                // Le reste à vivre est celui du compte principal : ses revenus, pas ceux du compte affiché ni de tous les comptes
+                const mainShown = !stats.main_account_id || accIdStr === String(stats.main_account_id);
+                const avgIncome = mainShown ? (this._cachedMonthlyAverages?.income || 0) : this._mainAccountIncome(String(stats.main_account_id));
                 ravRef = avgIncome;
                 ravPercent = avgIncome > 0 ? Math.max(0, Math.min(100, Math.round((rav / avgIncome) * 100))) : 0;
                 plannedPercent = avgIncome > 0 ? Math.max(0, Math.min(100, Math.round((ravWithInc / avgIncome) * 100))) : 0;

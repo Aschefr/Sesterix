@@ -3085,6 +3085,7 @@
   "overview_health_savings_consumed": "Savings Cushion Consumed",
   "overview_health_warning": "Negative Remaining to Live",
   "overview_health_forecast_deficit": "Negative forecast balance",
+  "overview_health_main_account": "(main account)",
   "overview_horizon_all": "All forecasts",
   "overview_horizon_all_tooltip": "All scheduled transactions with no date limit",
   "overview_horizon_cycle": "Current cycle (paycheck)",

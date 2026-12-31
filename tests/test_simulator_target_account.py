@@ -1398,3 +1398,42 @@ def test_inflation_does_not_grow_savings_transfers(db):
     parts = sum(_rec(db, acc, inflation_rate=0.05)["simulated_final_balance"] for acc in (COURANT, LIVRET, VIDE))
 
     assert parts == pytest.approx(whole, abs=0.05)
+
+
+def test_a_first_month_started_at_its_very_end_does_not_dilute_the_averages(db):
+    """Historique commencé le 28, sans charge ce mois-là : ce n'est pas un mois sans charge, c'est un mois pas encore
+    observé. Sinon le loyer du seul mois complet était divisé par deux dans la prévision."""
+    _tx(db, -2, 2000.0, "income", to_acc=COURANT, is_salary=True, category="Salaire", day=28)
+    _tx(db, -1, 2000.0, "income", to_acc=COURANT, is_salary=True, category="Salaire", day=28)
+    _tx(db, -1, 700.0, "expense_fixed", from_acc=COURANT, category="Logement", day=3)
+    db.commit()
+
+    res = _run(db, COURANT)
+
+    assert res["historical_real_fixed_avg"] == pytest.approx(700.0)
+    assert _rec(db, COURANT)["unplanned_fixed_avg"] == pytest.approx(700.0)
+
+
+def test_a_charge_paid_in_the_late_first_month_keeps_that_month(db):
+    """Le loyer payé le 28 du premier mois puis le 28 du suivant : deux mois, deux loyers, 700 par mois."""
+    for offset in (-2, -1):
+        _tx(db, offset, 2000.0, "income", to_acc=COURANT, is_salary=True, category="Salaire", day=27)
+        _tx(db, offset, 700.0, "expense_fixed", from_acc=COURANT, category="Logement", day=28)
+    db.commit()
+
+    res = _run(db, COURANT)
+
+    assert res["historical_real_fixed_avg"] == pytest.approx(700.0)
+    assert _rec(db, COURANT)["unplanned_fixed_avg"] == pytest.approx(700.0)
+
+
+def test_a_first_month_started_early_still_counts(db):
+    """Commencé dans sa première moitié, le premier mois reste un mois d'historique : un mois sans charge compte."""
+    _tx(db, -2, 2000.0, "income", to_acc=COURANT, is_salary=True, category="Salaire", day=4)
+    _tx(db, -1, 700.0, "expense_fixed", from_acc=COURANT, category="Logement", day=3)
+    db.commit()
+
+    res = _run(db, COURANT)
+
+    assert res["historical_real_fixed_avg"] == pytest.approx(350.0)
+    assert _rec(db, COURANT)["unplanned_fixed_avg"] == pytest.approx(350.0)
