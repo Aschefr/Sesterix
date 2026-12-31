@@ -1579,7 +1579,8 @@ body.theme-sx.theme-dark {
 }
 
 /* ─── Résumé des comptes : bouton dans l'en-tête, sur toutes les pages (ordinateur).
-   Ouvert, il s'affiche par-dessus la page ; à côté du Journal sur grand écran, il reste affiché d'office. ─── */
+   Ouvert, il prend sa place à côté de la page dès 1340 px ; en dessous il s'affiche par-dessus.
+   À côté du Journal sur grand écran, il reste affiché d'office. ─── */
 .theme-sx #sxSummaryToggle { display: none !important; }
 @media (min-width: 769px) {
     .theme-sx #sxSummaryToggle { display: inline-flex !important; }
@@ -1604,6 +1605,19 @@ body.theme-sx.theme-dark {
     .theme-sx .app-sidebar.sx-summary-open:not(.mobile-open) > .mobile-sidebar-header,
     .theme-sx .app-sidebar.sx-summary-open:not(.mobile-open) > .mobile-nav {
         display: none !important;
+    }
+}
+/* Écran assez large : le résumé ouvert devient une colonne à côté de la page, comme celle du Journal.
+   La page garde toute sa largeur utile, sa barre de défilement reste visible et rien n'est recouvert. */
+@media (min-width: 1340px) {
+    .theme-sx .app-sidebar.sx-summary-open,
+    .theme-sx:not([data-view="dashboard"]) .app-sidebar.sx-summary-open,
+    body.overview-fullscreen.theme-sx .app-sidebar.sx-summary-open {
+        position: static;
+        width: 260px;
+        min-width: 260px;
+        box-shadow: none;
+        background: var(--bg-base);
     }
 }
 @media (min-width: 1440px) {
