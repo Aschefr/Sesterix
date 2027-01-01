@@ -3,6 +3,7 @@ planifiée à part des charges fixes, et origine de la paie attendue. Données s
 from datetime import date
 
 import pytest
+from freezegun import freeze_time
 
 from app.models import Account, RecurrenceTemplate
 from app.services import simulator_engine as se
@@ -91,9 +92,12 @@ def test_the_simulator_dates_every_planned_operation(db):
     assert sum(f["amount"] for f in month["dated_flows"] if f["kind"] == "fixed") == pytest.approx(month["baseline_fixed"] - month["fixed_usual"])
 
 
+@freeze_time("2027-03-20 12:00:00")
 def test_planned_savings_leave_the_fixed_charges_of_the_card(db):
     """Le virement vers le livret est de l'argent mis de côté : il n'est plus rangé sous « Loyer, crédits,
-    abonnements », la marge se lit avant lui et le solde final en tient compte."""
+    abonnements », la marge se lit avant lui et le solde final en tient compte. Jour figé après la paie du 15 : la
+    prochaine période est alors portée par le mois suivant (avant la paie, elle l'est par le mois en cours, que la
+    carte lit encore tel quel)."""
     _salary_history(db)
     _expense_history(db)
     _monthly_transfer(db)

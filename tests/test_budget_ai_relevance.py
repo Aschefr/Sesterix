@@ -176,8 +176,9 @@ def test_relevance_yearly_ytd_protection(test_db: Session):
     test_db.add(acc)
     test_db.commit()
 
-    # Créer des dépenses annuelles antérieures dans l'année en cours
-    anchor = date(date.today().year, 9, 15) if date.today().month >= 9 else date(date.today().year, date.today().month, 15)
+    # Trois dépenses en début d'année, vues depuis septembre de la même année (une année passée : le test ne
+    # dépend pas du mois où il tourne)
+    anchor = date(date.today().year - 1, 9, 15)
     # Catégorie annuelle : Assurance Auto avec 900€ de dépenses YTD
     for m in range(1, 4):
         d = date(anchor.year, m, 10)

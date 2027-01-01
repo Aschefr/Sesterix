@@ -85,11 +85,11 @@ def test_the_facts_api_shows_dates_and_keeps_the_end_date_when_only_the_value_is
     app.dependency_overrides[get_db] = lambda: db
     try:
         client = TestClient(app)
-        upsert_fact(db, "prime", "500 €", valid_until="2026-12-31")
+        upsert_fact(db, "prime", "500 €", valid_until="2099-12-31")   # échéance lointaine : jamais expirée
         _fact(db, "lundi", "50 € lundi prochain", date(2026, 11, 20), valid_until=date(2026, 11, 23))
         assert client.post("/api/chat/facts", json={"fact_key": "prime", "fact_value": "600 €"}).status_code == 200
         rows = {r["fact_key"]: r for r in client.get("/api/chat/facts").json()}
-        assert rows["prime"]["fact_value"] == "600 €" and rows["prime"]["valid_until"] == "2026-12-31"
+        assert rows["prime"]["fact_value"] == "600 €" and rows["prime"]["valid_until"] == "2099-12-31"
         assert rows["prime"]["noted_on"] and rows["prime"]["expired"] is False
         assert rows["lundi"]["noted_on"] == "2026-11-20" and rows["lundi"]["expired"] is True
         assert client.post("/api/chat/facts", json={"fact_key": "prime", "fact_value": "600 €", "valid_until": None}).status_code == 200
