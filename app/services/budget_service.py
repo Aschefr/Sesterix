@@ -571,10 +571,12 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
                            with_daily: bool = False):
     """Consommation des enveloppes. with_daily : ajoute à chaque enveloppe de dépense ses montants par jour
     (clé « daily », pour execution_curve). cycle_offset (sans dates explicites) : les enveloppes mensuelles suivent
-    budget_period (cycle de paie en mode personnel, mois calendaire en mode organisation)."""
+    budget_period (cycle de paie en mode personnel, mois calendaire en mode organisation). Les enveloppes annuelles
+    suivent toujours l'année civile : une période de paie ouverte fin décembre ne les laisse pas sur l'an passé."""
     today = date.today()
     y = year or today.year
     m = month or today.month
+    yearly_y = y
 
     custom_start = None
     custom_end = None
@@ -583,6 +585,9 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
         period_info = budget_period(db, cycle_offset, today)
         date_start, date_end = period_info["start"], period_info["end"]
         y, m = int(period_info["start"][:4]), int(period_info["start"][5:7])
+        # Année des enveloppes annuelles : celle d'aujourd'hui pour la période en cours, celle de la fin de la
+        # période pour une période passée
+        yearly_y = int(min(period_info["end"], today.isoformat())[:4])
     if date_start and date_end:
         try:
             custom_start = safe_parse_budget_date(date_start, "date_start")
@@ -608,7 +613,7 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
         if period_filter == "all":
             res["statusByType"] = {
                 "monthly": {"year": y, "month": m, "budgets": []},
-                "yearly": {"year": y, "month": m, "budgets": []},
+                "yearly": {"year": yearly_y, "month": m, "budgets": []},
                 "indefinite": {"year": y, "month": m, "budgets": []},
                 "custom": {"year": y, "month": m, "budgets": []},
             }
@@ -667,7 +672,7 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
                 else:
                     dates.append(date(y, m, 1))
             if any(b.period == "yearly" for b in spending_budgets):
-                dates.append(date(y, 1, 1))
+                dates.append(date(yearly_y, 1, 1))
             for b in spending_budgets:
                 if b.period == "custom" and b.start_date:
                     dates.append(b.start_date)
@@ -761,8 +766,8 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
             elif b.period == "custom" and b.start_date and b.end_date:
                 period_txs = [tx for tx in target_txs if tx.date_operation and b.start_date <= tx.date_operation <= b.end_date]
             elif b.period == "yearly":
-                period_txs = [tx for tx in target_txs if tx.date_operation and tx.date_operation.year == y]
-                window = (date(y, 1, 1), date(y, 12, 31))
+                period_txs = [tx for tx in target_txs if tx.date_operation and tx.date_operation.year == yearly_y]
+                window = (date(yearly_y, 1, 1), date(yearly_y, 12, 31))
             else:
                 window = month_window
                 period_txs = [tx for tx in target_txs if tx.date_operation and window[0] <= tx.date_operation <= window[1]]
@@ -839,7 +844,7 @@ def get_budget_status_data(year: int = None, month: int = None, date_start: str 
     if period_filter == "all":
         response_data["statusByType"] = {
             "monthly": {"year": y, "month": m, "budgets": [r for r in result if r.get("period") in ("monthly", None)]},
-            "yearly": {"year": y, "month": m, "budgets": [r for r in result if r.get("period") == "yearly"]},
+            "yearly": {"year": yearly_y, "month": m, "budgets": [r for r in result if r.get("period") == "yearly"]},
             "indefinite": {"year": y, "month": m, "budgets": [r for r in result if r.get("period") == "indefinite"]},
             "custom": {"year": y, "month": m, "budgets": [r for r in result if r.get("period") == "custom"]},
         }
