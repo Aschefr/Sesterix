@@ -28,6 +28,7 @@ import type {LedgerTransaction,RowServices} from './transactions/TransactionRow'
 import type {Profile} from './settings/profiles';
 import {SimulatorController, mountAnalytics, mountAutopilotPage, mountBudgets, mountCategories, mountChat, mountHistory, mountLedgerTable, mountSettings, mountTransactions, startNavigation} from './main';
 import {startPullToRefresh} from './layout/pullToRefresh';
+import {withWidth} from './transactions/columnWidths';
 import {syncWindowsAppLanguage} from './common/windowsApp';
 
 interface ShellBindings {
@@ -775,11 +776,10 @@ export class App {
                     },
                     resetCategories: () => { this.mountedScreen?.setCategories?.([]); view.applyFilters(); },
                 },
-                view: prefix, config: this.config || {}, t: key => window.i18n.t(key), settings: view.getColSettings(),
-                toggle: (col, checked) => {
-                    ProfileStorage.set(prefix + '_cols', JSON.stringify({ ...view.getColSettings(), [col]: checked }));
-                    view.applyColSettings();
-                },
+                view: prefix, config: this.config || {}, t: key => window.i18n.t(key), settings: view.getColSettings(), widths: view.getLayout().widths,
+                toggle: (col, checked) => void view.saveLayout({ ...view.getLayout(), cols: { ...view.getColSettings(), [col]: checked } }),
+                resize: (cls, col, px) => void view.saveLayout(withWidth(view.getLayout(), cls, col, px)),
+                resetWidths: () => void view.saveLayout({ ...view.getLayout(), widths: {} }),
             }, window.permissiveMatch);
             view.init();
         } else if (viewName === 'recurrences' && window.RecurrenceView) {

@@ -54,6 +54,9 @@ CONFIG_DEFAULTS = {
     "budget_totals_exclude_fixed": "true",
     "budget_sidebar_labels": "{}",
     "budget_update_notice": "false",
+    # Journal et Historique : colonnes affichées et largeurs choisies, par profil (suivent d'un appareil à l'autre)
+    "ledger_layout_timeline": "{}",
+    "ledger_layout_history": "{}",
     "ollama_think": "true",
 }
 

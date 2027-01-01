@@ -7,7 +7,7 @@ import { TransactionColumns, transactionColumnSettings } from './TransactionColu
 const config = { enable_org_mode: true, enable_attachments: 'true' };
 export default { title: 'Opérations/Colonnes', component: TransactionColumns, args: {
     open: true, onClose: fn(), view: 'timeline', config, settings: transactionColumnSettings(config, '{"dateSaisie":true,"slip":true}'),
-    t: key => (fr as Record<string,string>)[key] ?? key, toggle: fn(),
+    t: key => (fr as Record<string,string>)[key] ?? key, toggle: fn(), widths: {wide: {cat: 200}}, resetWidths: fn(),
 } } satisfies Meta<typeof TransactionColumns>;
 export const PersonalPreferences: StoryObj<typeof TransactionColumns> = {
     render: function Interactive(args) {
@@ -21,6 +21,8 @@ export const PersonalPreferences: StoryObj<typeof TransactionColumns> = {
         await expect(canvas.getByLabelText(fr.col_created_by)).not.toBeChecked();
         await userEvent.click(canvas.getByLabelText(fr.col_attachments));
         await expect(args.toggle).toHaveBeenCalledWith('attachments', false);
+        await userEvent.click(canvas.getByRole('button', { name: fr.cols_reset_widths }));
+        await expect(args.resetWidths).toHaveBeenCalled();
         await userEvent.click(canvas.getAllByRole('button', { name: fr.btn_close }).at(-1)!);
         await expect(canvas.queryByRole('dialog')).toBeNull();
     },

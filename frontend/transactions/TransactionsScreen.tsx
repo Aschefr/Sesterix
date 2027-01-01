@@ -11,7 +11,7 @@ import { CategoryFilter } from './CategoryFilter';
 import type { HistoryFilterChoices } from './historyFilterChoices';
 import { TransactionTotals, type Totals } from './TransactionTotals';
 import { transactionColumnCss } from './transactionColumnCss';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PayPeriod, type PayPeriodData, type PeriodDirection } from './PayPeriod';
 import { TransactionColumns, transactionColumns, type ColumnsProps } from './TransactionColumns';
 import {LineIcon} from '../layout/LineIcon';
@@ -24,6 +24,9 @@ import type {RowGroups} from './VirtualTable';
 import {createLedgerSelection, SelectAll, SelectGroup, SelectionBar, type BulkKind} from './ledgerSelection';
 import {isSortColumn, nextSort, sortChoices, sortDirection} from './ledgerSort';
 import {openOverlay} from '../layout/systemBack';
+import {ColumnResizer, naturalWidth} from './ColumnResizer';
+import {clampWidth, columnWidths, resizeEdge, widthClass, withWidth, type WidthClass} from './columnWidths';
+import type {Column} from './columnPreferences';
 
 export interface TransactionsProps extends ColumnsProps {
     filterControl?:Ref<LedgerFilterControl>;
@@ -251,6 +254,37 @@ export function TransactionsScreen(props: TransactionsProps) {
             desktop.removeEventListener('change', sync);
         };
     }, []);
+    // Largeurs de colonnes : la classe suit la place dont dispose le tableau (fenêtre, résumé des comptes ouvert ou non)
+    const tableBox = useRef<HTMLDivElement>(null);
+    const columnStyle = useRef<HTMLStyleElement>(null);
+    const [widthCls, setWidthCls] = useState<WidthClass>('medium');
+    useLayoutEffect(() => {
+        const box = tableBox.current;
+        if (!box) return;
+        const measure = () => { if (box.clientWidth) setWidthCls(widthClass(box.clientWidth)); };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(box);
+        return () => observer.disconnect();
+    }, []);
+    const columnCss = transactionColumnCss(props.settings, widthCls, props.widths);
+    // Pendant le glissement, seule la feuille de style change : les lignes ne sont pas redessinées
+    function previewWidth(column: Column, px: number | null) {
+        if (columnStyle.current) columnStyle.current.textContent = px === null ? columnCss
+            : transactionColumnCss(props.settings, widthCls, withWidth({widths: props.widths ?? {}}, widthCls, column, px).widths);
+    }
+    function fitWidth(column: Column) {
+        const cells = tableBox.current?.querySelectorAll<HTMLElement>('th.col-' + column + ', tbody tr[data-id] > td.col-' + column);
+        let natural = 0;
+        cells?.forEach(cell => { natural = Math.max(natural, naturalWidth(cell)); });
+        return natural ? clampWidth(Math.ceil(natural) + 2) : null;
+    }
+    const resizer = (key: string) => {
+        const column = key as Column;
+        const edge = props.resize ? resizeEdge(column, props.settings) : null;
+        return edge && <ColumnResizer edge={edge} label={t('cols_resize_label').replace('{column}', t(transactionColumns[column]))} hint={t('cols_resize_hint')} value={columnWidths(widthCls, props.widths)[column]}
+            preview={px => previewWidth(column, px)} commit={px => props.resize?.(widthCls, column, px)} fit={() => fitWidth(column)} />;
+    };
     const captureDrop=useCaptureDrop(journal,t('capture_link_drop_journal'));
     const pendingItems=(props.pending?.header.fresh ?? 0)+(props.pending?.header.confirmed ?? 0);
     const pendingCount=pendingItems || (props.pending?.difference ? '!' : '');
@@ -264,7 +298,7 @@ export function TransactionsScreen(props: TransactionsProps) {
     </div>;
     return <>
         {captureDrop}
-        <style id={view + 'ColsStyle'}>{transactionColumnCss(props.settings)}</style>
+        <style id={view + 'ColsStyle'} ref={columnStyle}>{columnCss}</style>
         <TransactionColumns {...props} open={columnsOpen} onClose={() => setColumnsOpen(false)} />
         <div ref={header} id={view + 'Header'} className={'view-header-sticky-container' + (actionsOpen ? ' mobile-actions-open' : '') + (pendingCount ? ' has-pending' : '')}>
             <div className="view-header-bar" style={{ position: 'static', margin: 0, padding: '0 0 10px 0' }}>
@@ -296,12 +330,12 @@ export function TransactionsScreen(props: TransactionsProps) {
             </div>}
             {mobile && widget}
         </div>
-        <div className="timeline-table-container" style={{ paddingBottom: 20 }}><table className={'data-table timeline-table mobile-card-table' + (selecting ? ' is-selecting' : '')} style={stickyTop === undefined ? undefined : {'--sticky-top':stickyTop + 'px'} as CSSProperties}>
+        <div ref={tableBox} className="timeline-table-container" style={{ paddingBottom: 20 }}><table className={'data-table timeline-table mobile-card-table' + (selecting ? ' is-selecting' : '')} style={stickyTop === undefined ? undefined : {'--sticky-top':stickyTop + 'px'} as CSSProperties}>
             <thead><tr><th className="col-marker" />{selecting && <th className="col-select"><SelectAll selection={selection} t={t}/></th>}{Object.entries(transactionColumns).map(([key,label]) => !journal && isSortColumn(key)
                 ? <th key={key} className={'col-' + key} aria-sort={sortDirection(draft.values.sort, key)}>
                     <button type="button" className="ledger-sort" title={t('ledger_sort_hint')} onClick={() => { draft.update({sort:nextSort(draft.values.sort, key)}); actions.filter(); }}>
-                        <span data-i18n={label}>{t(label)}</span><LineIcon name="caret-down" size={12}/></button></th>
-                : <th key={key} className={'col-' + key} data-i18n={label} style={{ textAlign: key === 'recon' ? 'center' : undefined }}>{t(label)}</th>)}
+                        <span data-i18n={label}>{t(label)}</span><LineIcon name="caret-down" size={12}/></button>{resizer(key)}</th>
+                : <th key={key} className={'col-' + key} style={{ textAlign: key === 'recon' ? 'center' : undefined }}><span data-i18n={label}>{t(label)}</span>{resizer(key)}</th>)}
                 <th className="col-actions" data-i18n="th_actions" style={{ textAlign: 'right' }}>{t('th_actions')}</th></tr></thead>
             {props.tableControl && props.rowServices ? <VirtualRows control={props.tableControl} groups={rowGroups} columns={Object.keys(transactionColumns).length + 2 + Number(selecting)}
                 onRows={canSelect ? selection.setRows : undefined}

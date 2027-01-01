@@ -153,7 +153,7 @@ export function mountTransactions(container: HTMLElement, props: TransactionsPro
         updatePeriodWindow: (start: string, oldest: string) => {
             if (basePeriod) update({ payPeriod: { ...basePeriod, start: start || basePeriod.start, oldest } });
         },
-        updateColumns: (settings: TransactionsProps['settings']) => update({ settings }),
+        updateColumns: (settings: TransactionsProps['settings'], widths?: TransactionsProps['widths']) => update({ settings, widths }),
         updateTotals: (totals: TransactionsProps['totals']) => update({ totals }), unmount: screen.unmount };
 }
 
