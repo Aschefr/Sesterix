@@ -119,3 +119,22 @@ export const BudgetTileCountsWhatIsSpent:StoryObj<typeof InfoSheet> = {
         await expect(orgBudgetTotals(undefined)).toEqual({target:0,spent:0});
     },
 };
+
+// Une ligne peut porter un montant dans son libellé (flouté en mode privé, comme la valeur) et une précision dessous
+export const RowWithRateAndDetail:StoryObj<typeof InfoSheet> = {
+    play:async ({canvasElement})=>{
+        const tile={icon:'🔮',title:'Fin de cycle',value:'410,00 €',valueClass:'',rows:[
+            {label:fr.cockpit_sheet_expenses_upcoming,detail:fr.cockpit_projection_dated_detail,value:'-900,00 €'},
+            {label:fr.cockpit_projection_usual_row,amount:'30,00 €/j',detail:fr.cockpit_projection_usual_detail.replace('{days}','20'),value:'-600,00 €'},
+        ]};
+        const page=within(canvasElement.ownerDocument.body);
+        infoSheet.current?.show({tile,chart:()=>undefined});
+        await waitFor(() => expect(page.getByRole('dialog')).toBeVisible(), {timeout:5000});
+        const rate=page.getByText('30,00 €/j');
+        await expect(rate).toHaveClass('privacy-blur');
+        await expect(rate.parentElement).toHaveTextContent('Rythme de dépenses habituel : 30,00 €/j');
+        await expect(page.getByText("Total estimé d'ici la fin de la période (20 j)")).toBeVisible();
+        await expect(page.getByText('Planifiées et récurrentes, à leur date')).not.toHaveClass('privacy-blur');
+        infoSheet.current?.close();
+    },
+};

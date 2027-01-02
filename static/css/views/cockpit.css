@@ -968,6 +968,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     font-size: 13px;
     padding: 10px 14px;
     border-radius: 10px;
@@ -978,9 +979,26 @@
 .cockpit-info-sheet-row-label {
     color: var(--text-muted);
     font-weight: 500;
+    min-width: 0;
+}
+
+/* Montant dans le libellé (rythme par jour) et précision sous le libellé */
+.cockpit-info-sheet-row-amount {
+    color: var(--text-main);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.cockpit-info-sheet-row-detail {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.35;
 }
 
 .cockpit-info-sheet-row-value {
+    flex: none;
     font-weight: 700;
     color: var(--text-main);
     text-align: right;

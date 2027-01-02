@@ -39,7 +39,8 @@ interface PendingTransaction {
 }
 export interface Tile {
     icon:string; title:string; value:string; valueClass:string; badge?:string; badgeClass?:string;
-    subtitle?:string; rows:{label:string; value:string; valueClass?:string}[]; text?:string;
+    // amount : un montant dans le libellé (flouté en mode privé) ; detail : une précision sous le libellé
+    subtitle?:string; rows:{label:string; amount?:string; detail?:string; value:string; valueClass?:string}[]; text?:string;
     actionBtnText?:string; onActionClick?():void;
 }
 export interface CockpitTileHost {
@@ -1002,13 +1003,18 @@ export const cockpitTiles = controllerMethods<CockpitTileHost & typeof cockpitFi
                     // Du solde pointé au chiffre annoncé : chaque ligne est dans le calcul, la dernière est leur somme
                     rows: cycleDetail ? [
                         { label: t('cockpit_sheet_balance_reconciled', 'Solde actuel pointé'), value: formatCurrency(cycleDetail.pointed_balance) },
-                        { label: t('cockpit_sheet_income_upcoming', 'Recettes à venir'), value: `+${formatCurrency(cycleDetail.planned_income)}`, valueClass: 'text-green' },
-                        { label: t('cockpit_sheet_expenses_upcoming', 'Dépenses à venir'), value: `-${formatCurrency(cycleDetail.planned_expenses)}`, valueClass: 'text-red' },
+                        { label: t('cockpit_sheet_income_upcoming', 'Recettes à venir'), detail: t('cockpit_projection_dated_detail', 'Planifiées et récurrentes, à leur date'),
+                          value: `+${formatCurrency(cycleDetail.planned_income)}`, valueClass: 'text-green' },
+                        { label: t('cockpit_sheet_expenses_upcoming', 'Dépenses à venir'), detail: t('cockpit_projection_dated_detail', 'Planifiées et récurrentes, à leur date'),
+                          value: `-${formatCurrency(cycleDetail.planned_expenses)}`, valueClass: 'text-red' },
                         ...(cycleDetail.recurrences_due > 0 ? [
                             { label: t('cockpit_projection_recurrences_row', 'Récurrences à venir, pas encore inscrites'), value: `-${formatCurrency(cycleDetail.recurrences_due)}`, valueClass: 'text-red' }
                         ] : []),
                         ...(cycleDetail.usual_net ? [
-                            { label: tp('cockpit_projection_usual_row', { days: cycleDetail.days_left }, `Dépenses courantes estimées sur ${cycleDetail.days_left} j`),
+                            // Le rythme par jour, puis ce qu'il donne sur les jours restants : c'est ce total qui entre dans le calcul
+                            { label: t(cycleDetail.usual_net > 0 ? 'cockpit_projection_usual_row_income' : 'cockpit_projection_usual_row', 'Rythme de dépenses habituel :'),
+                              amount: cycleDetail.days_left > 0 ? tp('cockpit_projection_usual_rate', { amount: formatCurrency(Math.abs(cycleDetail.usual_net) / cycleDetail.days_left) }) : undefined,
+                              detail: tp('cockpit_projection_usual_detail', { days: cycleDetail.days_left }, `Total estimé d'ici la fin de la période (${cycleDetail.days_left} j)`),
                               value: `${cycleDetail.usual_net > 0 ? '+' : ''}${formatCurrency(cycleDetail.usual_net)}`, valueClass: cycleDetail.usual_net > 0 ? 'text-green' : 'text-red' }
                         ] : []),
                         { label: t('cockpit_projection_total_row', 'Solde prévu en fin de période'), value: projValue, valueClass: projColorClass }

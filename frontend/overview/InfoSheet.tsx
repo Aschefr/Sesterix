@@ -63,7 +63,8 @@ export function InfoSheet({t}:{t(key:string):string}) {
                 <div className="cockpit-sheet-chart-canvas-wrapper"><canvas ref={canvas} id="ovSheetChartCanvas"/></div></div>
             <div className="cockpit-info-sheet-rows" id="ovSheetRows" style={{display:tile.rows?.length?'flex':'none'}}>
                 {tile.rows?.map((row,i)=><div className="cockpit-info-sheet-row" key={i}>
-                    <span className="cockpit-info-sheet-row-label">{row.label}</span>
+                    <span className="cockpit-info-sheet-row-label">{row.label}{row.amount && <> <span className="cockpit-info-sheet-row-amount privacy-blur">{row.amount}</span></>}
+                        {row.detail && <span className="cockpit-info-sheet-row-detail">{row.detail}</span>}</span>
                     <span className={'cockpit-info-sheet-row-value privacy-blur '+(row.valueClass || '')}>{row.value}</span></div>)}</div>
             <div className="cockpit-info-sheet-text" id="ovSheetText" style={{display:tile.text?'block':'none'}}><PrivateText text={tile.text}/></div>
             <div className="cockpit-info-sheet-actions">
